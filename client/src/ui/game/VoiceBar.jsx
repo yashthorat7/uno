@@ -6,7 +6,6 @@ export function VoiceBar() {
   const seats = useRoomStore((s) => s.seats);
   const voice = useRoomStore((s) => s.voice);
   const toggleMute = useRoomStore((s) => s.toggleMute);
-  const toggleDummySpeaker = useRoomStore((s) => s.toggleDummySpeaker);
   const leaveRoom = useRoomStore((s) => s.leaveRoom);
 
   if (!currentRoom) return null;
@@ -50,19 +49,17 @@ export function VoiceBar() {
           {seats.slice(0, 5).map((seat) => {
             const speaking = Boolean(voice.speakers[seat.id]);
             return (
-              <button
+              <span
                 key={seat.id}
-                type="button"
                 aria-label={`${seat.name} voice`}
-                onClick={() => toggleDummySpeaker(seat.id)}
-                className="relative flex h-5.5 w-5.5 cursor-pointer items-center justify-center rounded-full border border-white/60 text-[10px] font-bold text-white transition-transform active:scale-90"
+                className="relative flex h-5.5 w-5.5 items-center justify-center rounded-full border border-white/60 text-[10px] font-bold text-white"
                 style={{ backgroundColor: seat.avatarConfig?.accentColor || '#FF3B30' }}
               >
                 {seat.name.slice(0, 1).toUpperCase()}
                 {speaking && (
                   <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full border border-white bg-[#34C759]" />
                 )}
-              </button>
+              </span>
             );
           })}
         </div>

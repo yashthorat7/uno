@@ -10,6 +10,7 @@ const CARD_W = 0.265;
 const CARD_H = 0.39;
 const CARD_D = 0.0024;
 const CARD_R = 0.022;
+const CARD_FONT = '"Comic Neue", "Comic Sans MS", "Comic Sans", sans-serif';
 
 const VALUES = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'skip', 'reverse', '+2'];
 
@@ -119,7 +120,7 @@ function drawCardCell(ctx, ox, oy, key) {
     ctx.strokeStyle = 'rgba(255,255,255,0.22)';
     ctx.stroke();
     ctx.rotate(0.18);
-    ctx.font = '900 58px "Comic Sans MS", "Comic Sans", sans-serif';
+    ctx.font = `900 58px ${CARD_FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 11;
@@ -182,7 +183,7 @@ function drawCardCell(ctx, ox, oy, key) {
     ctx.fillStyle = '#FFFFFF';
     ctx.strokeStyle = 'rgba(0,0,0,0.35)';
     ctx.lineWidth = 9;
-    ctx.font = '900 62px "Comic Sans MS", "Comic Sans", sans-serif';
+    ctx.font = `900 62px ${CARD_FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.strokeText('+2', 0, 2);
@@ -190,7 +191,7 @@ function drawCardCell(ctx, ox, oy, key) {
   } else if (val !== 'wild') {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '900 120px "Comic Sans MS", "Comic Sans", sans-serif';
+    ctx.font = `900 120px ${CARD_FONT}`;
     ctx.fillStyle = 'rgba(0,0,0,0.2)';
     ctx.fillText(val, 4, 6);
     ctx.fillStyle = bg;
@@ -212,7 +213,7 @@ function drawCardCell(ctx, ox, oy, key) {
             ? '+4'
             : val;
 
-  ctx.font = '900 40px "Comic Sans MS", "Comic Sans", sans-serif';
+  ctx.font = `900 40px ${CARD_FONT}`;
   ctx.fillStyle = '#FFFFFF';
   ctx.strokeStyle = 'rgba(0,0,0,0.28)';
   ctx.lineWidth = 5;

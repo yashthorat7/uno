@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { EVENTS, LIMITS } from '@uno/shared';
+import { emitVolatile } from '@/net/socket.js';
 import { useGameStore } from '@/store/useGameStore.js';
 import { useProfileStore } from '@/store/useProfileStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
@@ -7,7 +9,7 @@ import { createFriendAvatar, createPaperCap } from './avatarBuilder.js';
 import { createCardAtlas } from './cardAtlas.js';
 import { createCardSystem } from './cardSystem.js';
 import { createEmoteSystem } from './emoteSystem.js';
-import { CAM_POS, createGazeController } from './gazeController.js';
+import { CAM_POS, DEFAULT_PITCH, createGazeController } from './gazeController.js';
 import { buildPropsAndShadows } from './propsAndShadows.js';
 import { createRaycaster } from './raycaster.js';
 import { buildCozyLivingRoom } from './roomScene.js';
@@ -276,8 +278,25 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
       const targetId = payload.playerId || avatars[0]?.id;
       const av = avatars.find((a) => a.id === targetId);
       emoteSystem.triggerEmote(av, payload);
+    }),
+    eventBus.on('avatar:look', (payload) => {
+      if (!payload?.playerId) return;
+      const av = avatars.find((a) => a.id === payload.playerId);
+      if (!av) return;
+      const yaw = Number(payload.yaw);
+      const pitch = Number(payload.pitch);
+      if (!Number.isFinite(yaw) || !Number.isFinite(pitch)) return;
+      av.remoteLookYaw = THREE.MathUtils.clamp(yaw, -0.65, 0.65);
+      av.remoteLookPitch = THREE.MathUtils.clamp(-pitch, -0.35, 0.38);
+      av.hasRemoteLook = true;
     })
   ];
+
+  const GAZE_INTERVAL_MS = 1000 / LIMITS.GAZE_HZ;
+  const GAZE_DEADBAND_RAD = THREE.MathUtils.degToRad(LIMITS.GAZE_DEADBAND_DEG);
+  let lastGazeSentAt = 0;
+  let lastGazeYaw = 0;
+  let lastGazePitch = 0;
 
   const unlockOnce = () => unlockAudio();
   window.addEventListener('touchstart', unlockOnce, { passive: true, once: true });
@@ -316,6 +335,22 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
       avatars,
       focusSeatIdx: activeSeat.seatIndex
     });
+
+    const curYaw = gazeController.camCtrl.yaw;
+    const curPitchDelta = gazeController.camCtrl.pitch - DEFAULT_PITCH;
+    if (
+      now - lastGazeSentAt >= GAZE_INTERVAL_MS &&
+      (Math.abs(curYaw - lastGazeYaw) >= GAZE_DEADBAND_RAD ||
+        Math.abs(curPitchDelta - lastGazePitch) >= GAZE_DEADBAND_RAD)
+    ) {
+      lastGazeSentAt = now;
+      lastGazeYaw = curYaw;
+      lastGazePitch = curPitchDelta;
+      emitVolatile(EVENTS.AVATAR_LOOK, {
+        yaw: Number(curYaw.toFixed(3)),
+        pitch: Number(curPitchDelta.toFixed(3))
+      });
+    }
 
     cardSystem.update(dt, {
       camYaw: gazeController.camCtrl.yaw,

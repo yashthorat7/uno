@@ -11,6 +11,7 @@ import { registerAuthRoutes, socketAuthMiddleware } from './auth.js';
 import { config } from './config.js';
 import { createRoomManager } from './roomManager.js';
 import { registerSocketHandlers } from './socketHandlers.js';
+import { clearVoiceRoom, registerVoiceRoutes } from './voice.js';
 import { createVoteManager } from './voteManager.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -49,6 +50,7 @@ const io = new Server(httpServer, {
 io.use(socketAuthMiddleware);
 
 const roomManager = createRoomManager();
+registerVoiceRoutes(app, roomManager);
 const voteManager = createVoteManager({
   onVoteState: (code, vote) => {
     io.to(code).emit(EVENTS.VOTE_STATE, vote);
@@ -69,6 +71,7 @@ const voteManager = createVoteManager({
     if (empty) {
       room.match?.dispose();
       voteManager.clearRoom(code);
+      clearVoiceRoom(code);
       io.emit(EVENTS.ROOMS_ACTIVE, roomManager.getActiveRooms());
       return;
     }

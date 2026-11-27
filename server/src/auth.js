@@ -41,6 +41,16 @@ export function socketAuthMiddleware(socket, next) {
   next();
 }
 
+export function requireAuth(req, res, next) {
+  const header = String(req.headers.authorization || '');
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  if (!verifyToken(token)) {
+    res.status(401).json({ ok: false });
+    return;
+  }
+  next();
+}
+
 export function registerAuthRoutes(app) {
   app.post('/api/passcode', (req, res) => {
     const passcode = String(req.body?.passcode ?? '').trim();
@@ -51,13 +61,7 @@ export function registerAuthRoutes(app) {
     res.status(200).json({ ok: true, token: signToken() });
   });
 
-  app.get('/api/auth/verify', (req, res) => {
-    const header = String(req.headers.authorization || '');
-    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-    if (!verifyToken(token)) {
-      res.status(401).json({ ok: false });
-      return;
-    }
+  app.get('/api/auth/verify', requireAuth, (_req, res) => {
     res.status(200).json({ ok: true });
   });
 }

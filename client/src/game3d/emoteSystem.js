@@ -72,6 +72,8 @@ export function createEmoteSystem() {
         av.upper.position.y = THREE.MathUtils.lerp(av.upper.position.y, 0.13, smooth);
         av.upper.rotation.z = THREE.MathUtils.lerp(av.upper.rotation.z, 0, smooth);
         av.headGrp.rotation.z = THREE.MathUtils.lerp(av.headGrp.rotation.z, 0, smooth);
+        av.armsGrp.position.y = THREE.MathUtils.lerp(av.armsGrp.position.y, 0, smooth);
+        av.armsGrp.rotation.x = THREE.MathUtils.lerp(av.armsGrp.rotation.x, 0, smooth);
       }
     }
   }

@@ -37,3 +37,26 @@ export async function submitPasscode(passcode) {
     return { ok: false };
   }
 }
+
+export async function fetchVoiceToken({ token, roomCode, playerId, name }) {
+  if (!token || !roomCode || !playerId) return { ok: false, enabled: false, token: null };
+  try {
+    const res = await fetch('/api/voice/token', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ roomCode, playerId, name })
+    });
+    if (!res.ok) return { ok: false, enabled: false, token: null };
+    const data = await res.json();
+    return {
+      ok: Boolean(data?.ok),
+      enabled: Boolean(data?.enabled),
+      token: data?.token || null
+    };
+  } catch {
+    return { ok: false, enabled: false, token: null };
+  }
+}

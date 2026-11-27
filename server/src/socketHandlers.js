@@ -1,5 +1,9 @@
-import { EVENTS } from '@uno/shared';
+import { DANCE_EMOTES, EVENTS, FACE_EMOTES } from '@uno/shared';
 import { createUnoMatch } from './unoEngine.js';
+import { clearVoiceRoom } from './voice.js';
+
+const VALID_FACES = new Set(FACE_EMOTES.map((f) => f.id));
+const VALID_DANCES = new Set(DANCE_EMOTES.map((d) => d.id));
 
 export function registerSocketHandlers(io, roomManager, voteManager) {
   function broadcastActiveRooms() {
@@ -76,6 +80,7 @@ export function registerSocketHandlers(io, roomManager, voteManager) {
         if (prev.empty) {
           prev.room.match?.dispose();
           voteManager.clearRoom(prev.room.code);
+          clearVoiceRoom(prev.room.code);
         } else {
           handlePlayerRemoval(prev.room, prev.playerId, 'left');
         }
@@ -94,6 +99,7 @@ export function registerSocketHandlers(io, roomManager, voteManager) {
         if (prev.empty) {
           prev.room.match?.dispose();
           voteManager.clearRoom(prev.room.code);
+          clearVoiceRoom(prev.room.code);
         } else {
           handlePlayerRemoval(prev.room, prev.playerId, 'left');
         }
@@ -122,6 +128,7 @@ export function registerSocketHandlers(io, roomManager, voteManager) {
       if (res.empty) {
         res.room.match?.dispose();
         voteManager.clearRoom(res.room.code);
+        clearVoiceRoom(res.room.code);
         broadcastActiveRooms();
         return;
       }
@@ -243,22 +250,36 @@ export function registerSocketHandlers(io, roomManager, voteManager) {
     socket.on(EVENTS.AVATAR_LOOK, (payload) => {
       const found = roomManager.getRoomBySocket(socket.id);
       if (!found) return;
+      const yaw = Number(payload?.yaw);
+      const pitch = Number(payload?.pitch);
+      if (!Number.isFinite(yaw) || !Number.isFinite(pitch)) return;
       socket.to(found.room.code).volatile.emit(EVENTS.AVATAR_LOOK, {
         playerId: found.playerId,
-        yaw: payload?.yaw,
-        pitch: payload?.pitch
+        yaw: Math.max(-1.4, Math.min(1.4, yaw)),
+        pitch: Math.max(-1.1, Math.min(1.1, pitch))
       });
     });
 
     socket.on(EVENTS.AVATAR_EMOTE, (payload) => {
       const found = roomManager.getRoomBySocket(socket.id);
       if (!found) return;
-      socket.to(found.room.code).emit(EVENTS.AVATAR_EMOTE, {
-        playerId: found.playerId,
-        type: payload?.type,
-        id: payload?.id,
-        glyph: payload?.glyph
-      });
+      const type = payload?.type;
+      const id = payload?.id;
+      if (type === 'face' && VALID_FACES.has(id)) {
+        const face = FACE_EMOTES.find((f) => f.id === id);
+        socket.to(found.room.code).emit(EVENTS.AVATAR_EMOTE, {
+          playerId: found.playerId,
+          type: 'face',
+          id: face.id,
+          glyph: face.glyph
+        });
+      } else if (type === 'dance' && VALID_DANCES.has(id)) {
+        socket.to(found.room.code).emit(EVENTS.AVATAR_EMOTE, {
+          playerId: found.playerId,
+          type: 'dance',
+          id
+        });
+      }
     });
 
     socket.on('disconnect', () => {
@@ -267,6 +288,7 @@ export function registerSocketHandlers(io, roomManager, voteManager) {
       if (res.empty) {
         res.room.match?.dispose();
         voteManager.clearRoom(res.room.code);
+        clearVoiceRoom(res.room.code);
         broadcastActiveRooms();
         return;
       }

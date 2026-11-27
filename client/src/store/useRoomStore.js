@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { arrayMove } from '@dnd-kit/sortable';
 import { EVENTS, LIMITS } from '@uno/shared';
 import { emitSocket, getClientId } from '@/net/socket.js';
+import { setVoiceMuted } from '@/net/voiceClient.js';
 
 export const useRoomStore = create((set, get) => ({
   activeRooms: [],
@@ -106,21 +107,23 @@ export const useRoomStore = create((set, get) => ({
   toggleMute() {
     const voice = get().voice;
     const muted = !voice.muted;
+    const nextSpeakers = { ...voice.speakers };
+    if (muted) delete nextSpeakers[get().myId];
     set({
       voice: {
         ...voice,
         muted,
-        speakers: { ...voice.speakers, [get().myId]: !muted && voice.speakers[get().myId] }
+        speakers: nextSpeakers
       }
     });
+    setVoiceMuted(muted);
   },
 
-  toggleDummySpeaker(playerId) {
-    const voice = get().voice;
+  setVoiceState(patch) {
     set({
       voice: {
-        ...voice,
-        speakers: { ...voice.speakers, [playerId]: !voice.speakers[playerId] }
+        ...get().voice,
+        ...patch
       }
     });
   }

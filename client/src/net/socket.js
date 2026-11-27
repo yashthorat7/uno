@@ -34,6 +34,14 @@ export function emitSocket(event, payload) {
   return false;
 }
 
+export function emitVolatile(event, payload) {
+  if (socket?.connected) {
+    socket.volatile.emit(event, payload);
+    return true;
+  }
+  return false;
+}
+
 export function disconnectSocket() {
   if (!socket) return;
   socket.disconnect();
