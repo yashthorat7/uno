@@ -11,10 +11,10 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
-        name: 'UNO WEB',
-        short_name: 'UNO',
-        theme_color: '#140F0D',
-        background_color: '#140F0D',
+        name: 'Uno',
+        short_name: 'Uno',
+        theme_color: '#FF443A',
+        background_color: '#FFF8E7',
         display: 'standalone'
       }
     })

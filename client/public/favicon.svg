@@ -1,6 +1,33 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#140F0D"/>
-  <rect x="6" y="6" width="52" height="52" rx="10" fill="#E53935" stroke="#140F0D" stroke-width="3"/>
-  <ellipse cx="32" cy="32" rx="22" ry="14" transform="rotate(-24 32 32)" fill="#FBC02D" stroke="#140F0D" stroke-width="3"/>
-  <text x="32" y="37" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="900" font-size="16" fill="#140F0D">UNO</text>
+  <defs>
+    <clipPath id="tile">
+      <rect width="64" height="64" rx="14"/>
+    </clipPath>
+    <linearGradient id="unoRed" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FF564A"/>
+      <stop offset="100%" stop-color="#E53935"/>
+    </linearGradient>
+    <linearGradient id="unoGold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFE45C"/>
+      <stop offset="100%" stop-color="#FFB800"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="64" height="64" fill="url(#unoGold)"/>
+    <polygon points="0,0 38,0 0,38" fill="#2997FF"/>
+    <polygon points="64,64 26,64 64,26" fill="#2ECC71"/>
+    <ellipse cx="32" cy="32" rx="31" ry="20.5" transform="rotate(-14 32 32)" fill="url(#unoRed)" stroke="#FFFFFF" stroke-width="2.6"/>
+    <g transform="translate(32 32) rotate(-13)">
+      <g transform="translate(1.8 2.2)" fill="none" stroke="#C62828" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M-21.5-7.5V2a5.5 5.5 0 0 0 11 0v-9.5"/>
+        <path d="M-4.2 7.8V-7.8L6.2 7.8V-7.8"/>
+        <ellipse cx="16.8" cy="0" rx="5.6" ry="7.8"/>
+      </g>
+      <g fill="none" stroke="#FFFFFF" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M-21.5-7.5V2a5.5 5.5 0 0 0 11 0v-9.5"/>
+        <path d="M-4.2 7.8V-7.8L6.2 7.8V-7.8"/>
+        <ellipse cx="16.8" cy="0" rx="5.6" ry="7.8"/>
+      </g>
+    </g>
+  </g>
 </svg>

@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: uno-web
+    name: uno
     runtime: node
     region: singapore
     plan: free

@@ -1,4 +1,3 @@
-import 'dotenv/config';
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -7,10 +6,11 @@ import compression from 'compression';
 import express from 'express';
 import helmet from 'helmet';
 import { Server } from 'socket.io';
+import { registerAuthRoutes } from './auth.js';
+import { config } from './config.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const clientDistDir = resolve(__dirname, '../../client/dist');
-const port = Number(process.env.PORT) || 3001;
 
 const app = express();
 app.use(helmet({ contentSecurityPolicy: false }));
@@ -20,6 +20,8 @@ app.use(express.json());
 app.get('/health', (_req, res) => {
   res.status(200).json({ ok: true });
 });
+
+registerAuthRoutes(app);
 
 if (process.env.NODE_ENV === 'production' && existsSync(clientDistDir)) {
   app.use(
@@ -42,4 +44,4 @@ const io = new Server(httpServer, {
 
 io.on('connection', () => {});
 
-httpServer.listen(port);
+httpServer.listen(config.port);
