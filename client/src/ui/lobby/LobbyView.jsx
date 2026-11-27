@@ -1,5 +1,4 @@
 import { LIMITS, MISTAKE_MODES, SEATING_MODES, TURN_TIMEOUTS } from '@uno/shared';
-import { useGameStore } from '@/store/useGameStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
 import { ComicButton } from '@/ui/shared/ComicButton.jsx';
 import { SeatList } from '@/ui/lobby/SeatList.jsx';
@@ -12,7 +11,6 @@ export function LobbyView() {
   const reorderSeats = useRoomStore((s) => s.reorderSeats);
   const toggleReady = useRoomStore((s) => s.toggleReady);
   const startMatch = useRoomStore((s) => s.startMatch);
-  const initDummyMatch = useGameStore((s) => s.initDummyMatch);
 
   if (!currentRoom) return null;
 
@@ -22,11 +20,6 @@ export function LobbyView() {
   const allOthersReady =
     seats.length >= LIMITS.MIN_PLAYERS && seats.every((s) => s.isHost || s.ready);
   const twoDeckShoe = seats.length * settings.startingCards > LIMITS.TWO_DECK_THRESHOLD;
-
-  function handleStart() {
-    initDummyMatch(seats, settings.turnTimeout);
-    startMatch();
-  }
 
   return (
     <main className="uno-bg relative flex min-h-dvh w-full flex-col items-center px-4 pt-20 pb-8">
@@ -89,10 +82,10 @@ export function LobbyView() {
             </button>
           </div>
 
-          <div className="flex items-center justify-between gap-2">
-            <div className="uno-pill flex flex-1 items-center justify-between rounded-2xl px-3.5 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="uno-pill flex items-center gap-3 rounded-2xl px-3.5 py-2">
               <span className="text-xs font-bold text-[#1D1D1F]">Cards</span>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   disabled={!isHost}
@@ -123,27 +116,31 @@ export function LobbyView() {
               </div>
             </div>
 
-            <button
-              type="button"
-              disabled={!isHost}
-              onClick={() => updateLiveSettings({ stackDraw: !settings.stackDraw })}
-              className={`uno-btn cursor-pointer rounded-2xl px-3.5 py-2.5 text-xs font-bold ${
-                settings.stackDraw ? 'uno-green' : 'uno-cream text-[#1D1D1F]/65'
-              }`}
-            >
-              Stack
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={!isHost}
+                onClick={() => updateLiveSettings({ stackDraw: !settings.stackDraw })}
+                className={`uno-btn cursor-pointer rounded-2xl px-3.5 py-2.5 text-xs font-bold whitespace-nowrap ${
+                  settings.stackDraw ? 'uno-green' : 'uno-cream text-[#1D1D1F]/65'
+                }`}
+              >
+                Stack
+              </button>
 
-            <button
-              type="button"
-              disabled={!isHost}
-              onClick={() => updateLiveSettings({ drawUntilPlayable: !settings.drawUntilPlayable })}
-              className={`uno-btn cursor-pointer rounded-2xl px-3.5 py-2.5 text-xs font-bold ${
-                settings.drawUntilPlayable ? 'uno-green' : 'uno-cream text-[#1D1D1F]/65'
-              }`}
-            >
-              Auto-Draw
-            </button>
+              <button
+                type="button"
+                disabled={!isHost}
+                onClick={() =>
+                  updateLiveSettings({ drawUntilPlayable: !settings.drawUntilPlayable })
+                }
+                className={`uno-btn cursor-pointer rounded-2xl px-3.5 py-2.5 text-xs font-bold whitespace-nowrap ${
+                  settings.drawUntilPlayable ? 'uno-green' : 'uno-cream text-[#1D1D1F]/65'
+                }`}
+              >
+                Auto-Draw
+              </button>
+            </div>
           </div>
         </section>
 
@@ -167,7 +164,7 @@ export function LobbyView() {
           <ComicButton
             variant="green"
             disabled={!allOthersReady}
-            onClick={handleStart}
+            onClick={startMatch}
             className="w-full py-4.5 text-lg"
           >
             Start Match
@@ -175,7 +172,7 @@ export function LobbyView() {
         ) : (
           <ComicButton
             variant={mySeat?.ready ? 'yellow' : 'green'}
-            onClick={() => toggleReady(myId)}
+            onClick={toggleReady}
             className="w-full py-4.5 text-lg"
           >
             {mySeat?.ready ? 'Ready' : 'Tap Ready'}

@@ -32,6 +32,15 @@ export function verifyToken(token) {
   return timingSafeEqual(actualBuf, expectedBuf);
 }
 
+export function socketAuthMiddleware(socket, next) {
+  const token = socket.handshake.auth?.token;
+  if (!verifyToken(token)) {
+    next(new Error('unauthorized'));
+    return;
+  }
+  next();
+}
+
 export function registerAuthRoutes(app) {
   app.post('/api/passcode', (req, res) => {
     const passcode = String(req.body?.passcode ?? '').trim();

@@ -6,18 +6,13 @@ import { Icon } from '@/ui/shared/Icon.jsx';
 export function VoteKickModal() {
   const activeVote = useGameStore((s) => s.activeVote);
   const castVote = useGameStore((s) => s.castVote);
-  const closeVote = useGameStore((s) => s.closeVote);
-  const kickSeat = useRoomStore((s) => s.kickSeat);
+  const myId = useRoomStore((s) => s.myId);
 
-  if (!activeVote) return null;
+  if (!activeVote || activeVote.targetId === myId) return null;
 
   const needed = Math.floor(activeVote.totalActive / 2) + 1;
-
-  function handleKickVote() {
-    castVote(true);
-    kickSeat(activeVote.targetId);
-    closeVote();
-  }
+  const votedYes = activeVote.yesIds.includes(myId);
+  const votedNo = activeVote.noIds.includes(myId);
 
   return (
     <div
@@ -37,10 +32,19 @@ export function VoteKickModal() {
         </p>
 
         <div className="mt-5 grid grid-cols-2 gap-2.5">
-          <ComicButton variant="cream" onClick={closeVote} className="py-3 text-sm">
+          <ComicButton
+            variant={votedNo ? 'blue' : 'cream'}
+            onClick={() => castVote(false)}
+            className="py-3 text-sm"
+          >
             Keep
           </ComicButton>
-          <ComicButton variant="red" onClick={handleKickVote} className="py-3 text-sm">
+          <ComicButton
+            variant="red"
+            disabled={votedYes}
+            onClick={() => castVote(true)}
+            className="py-3 text-sm"
+          >
             Kick
           </ComicButton>
         </div>

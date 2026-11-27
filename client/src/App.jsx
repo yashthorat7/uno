@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { verifySession, wakeServer } from '@/net/api.js';
+import { connectSocket, disconnectSocket } from '@/net/socket.js';
 import { useProfileStore } from '@/store/useProfileStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
 import { AvatarStudio } from '@/ui/entry/AvatarStudio.jsx';
@@ -50,13 +51,23 @@ export default function App() {
     };
   }, [clearSession]);
 
+  useEffect(() => {
+    if (checking) return;
+    if (sessionToken) {
+      connectSocket(sessionToken);
+    } else {
+      disconnectSocket();
+      useRoomStore.getState().clearCurrentRoom();
+    }
+  }, [checking, sessionToken]);
+
   if (checking) return <WakeupLoader />;
   if (!sessionToken) return <PasscodeScreen />;
 
   return (
     <>
       {currentRoom ? (
-        <RoomSession onOpenSettings={() => setModal('settings')} />
+        <RoomSession />
       ) : screen === 'avatar' ? (
         <AvatarStudio onBack={() => setScreen('home')} />
       ) : (

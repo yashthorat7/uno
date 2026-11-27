@@ -6,8 +6,12 @@ import compression from 'compression';
 import express from 'express';
 import helmet from 'helmet';
 import { Server } from 'socket.io';
-import { registerAuthRoutes } from './auth.js';
+import { EVENTS } from '@uno/shared';
+import { registerAuthRoutes, socketAuthMiddleware } from './auth.js';
 import { config } from './config.js';
+import { createRoomManager } from './roomManager.js';
+import { registerSocketHandlers } from './socketHandlers.js';
+import { createVoteManager } from './voteManager.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const clientDistDir = resolve(__dirname, '../../client/dist');
@@ -42,6 +46,42 @@ const io = new Server(httpServer, {
   transports: ['websocket']
 });
 
-io.on('connection', () => {});
+io.use(socketAuthMiddleware);
+
+const roomManager = createRoomManager();
+const voteManager = createVoteManager({
+  onVoteState: (code, vote) => {
+    io.to(code).emit(EVENTS.VOTE_STATE, vote);
+  },
+  onKickPassed: (code, targetId) => {
+    const room = roomManager.rooms.get(code);
+    if (!room) return;
+    const seat = room.seats.find((s) => s.id === targetId);
+    const { empty } = roomManager.removePlayerFromRoom(room, targetId);
+    const matchUpdate = room.match ? room.match.removePlayer(targetId) : null;
+
+    if (seat?.socketId) {
+      const targetSocket = io.sockets.sockets.get(seat.socketId);
+      targetSocket?.leave(code);
+      targetSocket?.emit(EVENTS.PLAYER_KICKED, { playerId: targetId, self: true });
+    }
+
+    if (empty) {
+      room.match?.dispose();
+      voteManager.clearRoom(code);
+      io.emit(EVENTS.ROOMS_ACTIVE, roomManager.getActiveRooms());
+      return;
+    }
+
+    io.to(code).emit(EVENTS.PLAYER_KICKED, { playerId: targetId });
+    io.to(code).emit(EVENTS.ROOM_STATE, roomManager.serializeRoom(room));
+    if (matchUpdate && room.match) {
+      io.to(code).emit(EVENTS.GAME_DELTA, { kind: 'sync', ...matchUpdate });
+    }
+    io.emit(EVENTS.ROOMS_ACTIVE, roomManager.getActiveRooms());
+  }
+});
+
+registerSocketHandlers(io, roomManager, voteManager);
 
 httpServer.listen(config.port);

@@ -7,6 +7,7 @@
   --uno-blue: #007aff;
   --uno-paper: #faf7f0;
   --uno-ink: #1d1d1f;
+  --uno-font: 'Comic Sans MS', 'Comic Sans', 'Chalkboard SE', cursive, sans-serif;
 }
 
 html,
@@ -15,6 +16,7 @@ body,
   height: 100%;
   margin: 0;
   padding: 0;
+  font-family: var(--uno-font);
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
 }
@@ -49,6 +51,26 @@ body,
 
 .uno-pill:active:not(:disabled) {
   transform: scale(0.97);
+}
+
+.hud-glass {
+  background: rgba(24, 18, 15, 0.68);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 224, 190, 0.16);
+  color: #fef3c7;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  transition:
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 140ms ease;
+}
+
+.hud-glass:hover:not(:disabled) {
+  background: rgba(38, 28, 23, 0.8);
+}
+
+.hud-glass:active:not(:disabled) {
+  transform: scale(0.95);
 }
 
 .uno-btn {

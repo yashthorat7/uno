@@ -9,11 +9,11 @@ const COLOR_TONES = {
 };
 
 export function WildColorPicker() {
-  const pendingWildCard = useGameStore((s) => s.pendingWildCard);
+  const pendingWildCardIds = useGameStore((s) => s.pendingWildCardIds);
   const pickWildColor = useGameStore((s) => s.pickWildColor);
   const cancelWildPick = useGameStore((s) => s.cancelWildPick);
 
-  if (!pendingWildCard) return null;
+  if (!pendingWildCardIds) return null;
 
   return (
     <div

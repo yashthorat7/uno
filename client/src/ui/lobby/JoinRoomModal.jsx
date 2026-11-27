@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { LIMITS } from '@uno/shared';
 import { useProfileStore } from '@/store/useProfileStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
@@ -7,26 +7,42 @@ import { Icon } from '@/ui/shared/Icon.jsx';
 
 export function JoinRoomModal({ onClose }) {
   const activeRooms = useRoomStore((s) => s.activeRooms);
+  const currentRoom = useRoomStore((s) => s.currentRoom);
+  const roomError = useRoomStore((s) => s.roomError);
   const joinRoom = useRoomStore((s) => s.joinRoom);
+  const requestRooms = useRoomStore((s) => s.requestRooms);
+  const setRoomError = useRoomStore((s) => s.setRoomError);
   const name = useProfileStore((s) => s.name);
   const avatarConfig = useProfileStore((s) => s.avatarConfig);
 
   const [code, setCode] = useState('');
   const [shaking, setShaking] = useState(false);
 
-  function handleCodeJoin(e) {
-    e.preventDefault();
-    if (joinRoom(code, { name, avatarConfig })) {
-      onClose();
-      return;
-    }
+  useEffect(() => {
+    setRoomError(null);
+    requestRooms();
+  }, [requestRooms, setRoomError]);
+
+  useEffect(() => {
+    if (currentRoom) onClose();
+  }, [currentRoom, onClose]);
+
+  useEffect(() => {
+    if (!roomError) return;
     setShaking(false);
     requestAnimationFrame(() => setShaking(true));
+  }, [roomError]);
+
+  function handleCodeJoin(e) {
+    e.preventDefault();
+    if (!joinRoom(code, { name, avatarConfig })) {
+      setShaking(false);
+      requestAnimationFrame(() => setShaking(true));
+    }
   }
 
   function handlePickRoom(roomCode) {
     joinRoom(roomCode, { name, avatarConfig });
-    onClose();
   }
 
   return (

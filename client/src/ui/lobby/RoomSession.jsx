@@ -3,13 +3,13 @@ import { LobbyView } from '@/ui/lobby/LobbyView.jsx';
 import { GameView } from '@/ui/game/GameView.jsx';
 import { VoiceBar } from '@/ui/game/VoiceBar.jsx';
 
-export function RoomSession({ onOpenSettings }) {
+export function RoomSession() {
   const status = useRoomStore((s) => s.currentRoom?.status);
 
   return (
     <div className="relative min-h-dvh w-full">
       <VoiceBar />
-      {status === 'playing' ? <GameView onOpenSettings={onOpenSettings} /> : <LobbyView />}
+      {status === 'playing' ? <GameView /> : <LobbyView />}
     </div>
   );
 }
