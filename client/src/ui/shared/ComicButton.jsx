@@ -1,3 +1,5 @@
+import { tapHaptic } from '@/utils/haptics.js';
+
 const VARIANTS = {
   red: 'uno-red',
   yellow: 'uno-yellow',
@@ -16,9 +18,7 @@ export function ComicButton({
 }) {
   function handleClick(e) {
     if (disabled) return;
-    if (typeof navigator !== 'undefined' && navigator.vibrate) {
-      navigator.vibrate(8);
-    }
+    tapHaptic(8);
     onClick?.(e);
   }
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createColorBatcher } from './batchUtils.js';
 import {
   ID_QUAT,
   SHARED_GEOS,
@@ -42,21 +43,6 @@ function getContactShadowTexture() {
   return new THREE.CanvasTexture(c);
 }
 
-function addBox(parent, w, h, d, mat, x, y, z, rx = 0, ry = 0, rz = 0) {
-  const m = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, mat);
-  m.scale.set(w, h, d);
-  m.position.set(x, y, z);
-  m.rotation.set(rx, ry, rz);
-  parent.add(m);
-}
-
-function addCyl(parent, r, h, mat, x, y, z) {
-  const m = new THREE.Mesh(SHARED_GEOS.UNIT_CYL, mat);
-  m.scale.set(r, h, r);
-  m.position.set(x, y, z);
-  parent.add(m);
-}
-
 export function buildPropsAndShadows(scene, seatLayouts = []) {
   const popGrp = new THREE.Group();
   popGrp.position.set(-1.76, 0, 0.42);
@@ -96,32 +82,22 @@ export function buildPropsAndShadows(scene, seatLayouts = []) {
   popGrp.add(popInst);
   scene.add(popGrp);
 
-  const silverM = new THREE.MeshLambertMaterial({
-    color: 0xdbe2ea,
-    emissive: 0x2a313b,
-    emissiveIntensity: 0.3
-  });
+  const propsBatch = createColorBatcher();
   [
     [0.64, -1.58, 0x26a69a],
     [0.78, -1.5, 0xd93832],
     [1.62, 0.42, 0xf57c00],
     [1.74, 0.3, 0xe53935]
   ].forEach(([cx, cz, col]) => {
-    const can = new THREE.Group();
-    can.position.set(cx, 0, cz);
-    addCyl(can, 0.036, 0.12, new THREE.MeshLambertMaterial({ color: col }), 0, 0.06, 0);
-    addCyl(can, 0.034, 0.01, silverM, 0, 0.122, 0);
-    scene.add(can);
+    propsBatch.add(SHARED_GEOS.UNIT_CYL, col, cx, 0.06, cz, 0.036, 0.12, 0.036);
+    propsBatch.add(SHARED_GEOS.UNIT_CYL, 0xdbe2ea, cx, 0.122, cz, 0.034, 0.01, 0.034);
   });
 
   const snackBowl = new THREE.Group();
   snackBowl.position.set(1.06, 0, 0.72);
-  const bowl = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.125, 0.078, 0.085, 9),
-    new THREE.MeshLambertMaterial({ color: 0xc45e38 })
-  );
-  bowl.position.y = 0.043;
-  snackBowl.add(bowl);
+  const bowlGeo = new THREE.CylinderGeometry(0.125, 0.078, 0.085, 9);
+  propsBatch.add(bowlGeo, 0xc45e38, 1.06, 0.043, 0.72);
+  bowlGeo.dispose();
   const chipInst = new THREE.InstancedMesh(
     SHARED_GEOS.UNIT_CONE4,
     new THREE.MeshLambertMaterial({ color: 0xebb94a }),
@@ -139,35 +115,29 @@ export function buildPropsAndShadows(scene, seatLayouts = []) {
   snackBowl.add(chipInst);
   scene.add(snackBowl);
 
-  const mug = new THREE.Group();
-  mug.position.set(-1.02, 0, 0.7);
-  const mugM = new THREE.MeshLambertMaterial({ color: 0x497363 });
-  addCyl(mug, 0.048, 0.095, mugM, 0, 0.048, 0);
-  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.025, 0.007, 5, 8, Math.PI), mugM);
-  handle.position.set(0.046, 0.05, 0);
-  handle.rotation.z = -Math.PI / 2;
-  const cocoa = new THREE.Mesh(
-    new THREE.CircleGeometry(0.042, 8),
-    new THREE.MeshBasicMaterial({ color: 0x341c10 })
-  );
-  cocoa.rotation.x = -Math.PI / 2;
-  cocoa.position.y = 0.096;
-  mug.add(handle, cocoa);
-  scene.add(mug);
+  propsBatch.add(SHARED_GEOS.UNIT_CYL, 0x497363, -1.02, 0.048, 0.7, 0.048, 0.095, 0.048);
+  const handleGeo = new THREE.TorusGeometry(0.025, 0.007, 5, 8, Math.PI);
+  propsBatch.add(handleGeo, 0x497363, -1.02 + 0.046, 0.05, 0.7, 1, 1, 1, 0, 0, -Math.PI / 2);
+  handleGeo.dispose();
+  const cocoaGeo = new THREE.CircleGeometry(0.042, 8);
+  propsBatch.add(cocoaGeo, 0x341c10, -1.02, 0.096, 0.7, 1, 1, 1, -Math.PI / 2, 0, 0);
+  cocoaGeo.dispose();
 
-  addBox(
-    scene,
-    0.42,
-    0.14,
-    0.4,
-    new THREE.MeshLambertMaterial({ color: 0xc2703a }),
+  propsBatch.add(
+    SHARED_GEOS.UNIT_BOX,
+    0xc2703a,
     -1.98,
     0.072,
     -1.32,
+    0.42,
+    0.14,
+    0.4,
     0.06,
     0.52,
     -0.05
   );
+  const propsMesh = propsBatch.buildMesh(new THREE.MeshLambertMaterial({ vertexColors: true }));
+  if (propsMesh) scene.add(propsMesh);
 
   const shadowSpecs = [
     { x: -0.2, z: PILE_Z, sx: 0.44, sz: 0.56 },

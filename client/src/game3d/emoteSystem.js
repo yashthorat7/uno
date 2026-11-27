@@ -67,13 +67,22 @@ export function createEmoteSystem() {
         } else if (av.danceId === 'cheer') {
           av.armsGrp.position.y = 0.12 + Math.abs(Math.sin(t)) * 0.06;
           av.armsGrp.rotation.x = -0.65;
+        } else if (av.danceId === 'spin') {
+          av.upper.rotation.y = (durationSec - av.danceTimer) * 5.4;
+          av.upper.position.y = 0.13 + Math.abs(Math.sin(t * 0.8)) * 0.035;
+        } else if (av.danceId === 'wave') {
+          av.armsGrp.position.y = 0.07;
+          av.armsGrp.rotation.z = Math.sin(t * 1.1) * 0.26;
+          av.headGrp.rotation.z = Math.sin(t * 1.1) * 0.1;
         }
       } else {
         av.upper.position.y = THREE.MathUtils.lerp(av.upper.position.y, 0.13, smooth);
         av.upper.rotation.z = THREE.MathUtils.lerp(av.upper.rotation.z, 0, smooth);
+        av.upper.rotation.y = THREE.MathUtils.lerp(av.upper.rotation.y, 0, smooth);
         av.headGrp.rotation.z = THREE.MathUtils.lerp(av.headGrp.rotation.z, 0, smooth);
         av.armsGrp.position.y = THREE.MathUtils.lerp(av.armsGrp.position.y, 0, smooth);
         av.armsGrp.rotation.x = THREE.MathUtils.lerp(av.armsGrp.rotation.x, 0, smooth);
+        av.armsGrp.rotation.z = THREE.MathUtils.lerp(av.armsGrp.rotation.z, 0, smooth);
       }
     }
   }

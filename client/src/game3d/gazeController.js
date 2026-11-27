@@ -190,8 +190,7 @@ export function createGazeController(camera) {
       if (av.blinkProg > 0) {
         av.blinkProg = Math.max(0, av.blinkProg - dt * 7.5);
         const eyeSY = 1 - Math.sin(av.blinkProg * Math.PI) * 0.9;
-        av.eyeGrps[0].scale.y = eyeSY;
-        av.eyeGrps[1].scale.y = eyeSY;
+        for (let i = 0; i < av.eyeGrps.length; i++) av.eyeGrps[i].scale.y = eyeSY;
       }
     }
   }

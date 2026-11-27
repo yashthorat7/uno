@@ -1,6 +1,8 @@
+import { useEffect } from 'react';
 import { LIMITS, MISTAKE_MODES, SEATING_MODES, TURN_TIMEOUTS } from '@uno/shared';
 import { useRoomStore } from '@/store/useRoomStore.js';
 import { ComicButton } from '@/ui/shared/ComicButton.jsx';
+import { FullscreenGate } from '@/ui/shared/FullscreenGate.jsx';
 import { SeatList } from '@/ui/lobby/SeatList.jsx';
 
 export function LobbyView() {
@@ -11,6 +13,16 @@ export function LobbyView() {
   const reorderSeats = useRoomStore((s) => s.reorderSeats);
   const toggleReady = useRoomStore((s) => s.toggleReady);
   const startMatch = useRoomStore((s) => s.startMatch);
+
+  useEffect(() => {
+    const prefetch = () => import('@/game3d/engine.js');
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(prefetch, { timeout: 1500 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = setTimeout(prefetch, 400);
+    return () => clearTimeout(timer);
+  }, []);
 
   if (!currentRoom) return null;
 
@@ -24,6 +36,7 @@ export function LobbyView() {
   return (
     <main className="uno-bg relative flex min-h-dvh w-full flex-col items-center px-4 pt-20 pb-8">
       <div className="uno-grain pointer-events-none absolute inset-0" />
+      <FullscreenGate />
 
       <div className="relative flex w-full max-w-md flex-col gap-4">
         <div className="uno-panel flex items-center justify-between rounded-3xl px-5 py-4">

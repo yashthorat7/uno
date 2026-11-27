@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { UNO_HEX } from '@uno/shared';
 import { useGameStore } from '@/store/useGameStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
+import { eventBus } from '@/utils/eventBus.js';
 import { ComicButton } from '@/ui/shared/ComicButton.jsx';
 import { Icon } from '@/ui/shared/Icon.jsx';
 import { DiscardHistoryDrawer } from '@/ui/game/DiscardHistoryDrawer.jsx';
@@ -20,6 +22,8 @@ export function GameView() {
 
   const [historyOpen, setHistoryOpen] = useState(false);
   const [emotesOpen, setEmotesOpen] = useState(false);
+  const [unoBanner, setUnoBanner] = useState(null);
+  const [wildCall, setWildCall] = useState(null);
   const sceneRef = useRef(null);
 
   const isHost = currentRoom?.hostId === myId;
@@ -48,6 +52,27 @@ export function GameView() {
     return () => clearInterval(timer);
   }, [tickTurnTimer]);
 
+  useEffect(() => {
+    let unoT = null;
+    let wildT = null;
+    const unsubUno = eventBus.on('game:uno', (payload) => {
+      setUnoBanner(payload?.playerName || 'UNO');
+      clearTimeout(unoT);
+      unoT = setTimeout(() => setUnoBanner(null), 2600);
+    });
+    const unsubWild = eventBus.on('game:wild', (payload) => {
+      setWildCall({ color: payload?.color || 'red', name: payload?.playerName || '' });
+      clearTimeout(wildT);
+      wildT = setTimeout(() => setWildCall(null), 3500);
+    });
+    return () => {
+      clearTimeout(unoT);
+      clearTimeout(wildT);
+      unsubUno();
+      unsubWild();
+    };
+  }, []);
+
   return (
     <main className="relative h-dvh w-full overflow-hidden bg-[#140f0d]">
       <div id="scene-container" ref={sceneRef} className="fixed inset-0 h-full w-full touch-none" />
@@ -56,6 +81,22 @@ export function GameView() {
         onOpenHistory={() => setHistoryOpen(true)}
         onToggleEmotes={() => setEmotesOpen((v) => !v)}
       />
+
+      {unoBanner && (
+        <div className="animate-comic-pop uno-red pointer-events-none fixed top-16 left-1/2 z-40 -translate-x-1/2 rounded-full px-5 py-2 text-sm font-black tracking-wider uppercase">
+          UNO · {unoBanner}
+        </div>
+      )}
+
+      {wildCall && (
+        <div className="hud-glass animate-comic-pop pointer-events-none fixed top-3 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full px-4 py-1.5 text-xs font-bold">
+          <span
+            className="h-3 w-3 rounded-full"
+            style={{ backgroundColor: UNO_HEX[wildCall.color] || UNO_HEX.red }}
+          />
+          <span>{wildCall.name}</span>
+        </div>
+      )}
 
       <WildColorPicker />
       <EmoteWheel open={emotesOpen} onClose={() => setEmotesOpen(false)} />

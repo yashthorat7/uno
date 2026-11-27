@@ -6,14 +6,16 @@ export const ACCENT_PALETTE = Object.freeze([
   UNO_HEX.green,
   UNO_HEX.blue,
   '#FF7043',
-  '#AB47BC'
+  '#AB47BC',
+  '#26C6DA',
+  '#EC407A'
 ]);
 
 export const AVATAR_PRESETS = Object.freeze({
-  headgear: ['short', 'bob', 'puffs', 'cap'],
-  top: ['tee', 'hoodie', 'sweater'],
-  pants: ['dark', 'denim', 'warm'],
-  accessory: ['none', 'glasses', 'wristband']
+  headgear: ['short', 'bob', 'puffs', 'spiky', 'cap', 'beanie'],
+  top: ['tee', 'hoodie', 'sweater', 'vest'],
+  pants: ['dark', 'denim', 'warm', 'olive'],
+  accessory: ['none', 'glasses', 'shades', 'wristband', 'watch']
 });
 
 export const DEFAULT_AVATAR_CONFIG = Object.freeze({

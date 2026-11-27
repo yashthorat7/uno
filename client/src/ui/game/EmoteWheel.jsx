@@ -16,7 +16,7 @@ export function EmoteWheel({ open, onClose }) {
     <div className="fixed inset-0 z-40" onClick={onClose}>
       <div
         onClick={(e) => e.stopPropagation()}
-        className="hud-glass animate-comic-pop fixed right-3.5 bottom-17 w-56 rounded-3xl p-3"
+        className="hud-glass animate-comic-pop fixed right-3.5 bottom-17 w-52 rounded-3xl p-3"
       >
         <div className="mb-2 grid grid-cols-3 gap-1.5">
           {FACE_EMOTES.map((face) => (
@@ -32,7 +32,7 @@ export function EmoteWheel({ open, onClose }) {
           ))}
         </div>
 
-        <div className="grid grid-cols-4 gap-1.5">
+        <div className="grid grid-cols-3 gap-1.5">
           {DANCE_EMOTES.map((dance) => (
             <button
               key={dance.id}

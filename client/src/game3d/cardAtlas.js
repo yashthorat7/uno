@@ -253,6 +253,7 @@ function buildRoundedCardBase() {
     curveSegments: 4
   });
   raw.translate(0, 0, -CARD_D / 2);
+  if (!raw.index) return raw;
   const nonIdx = raw.toNonIndexed();
   raw.dispose();
   return nonIdx;
@@ -270,21 +271,20 @@ export function createCardAtlas() {
     drawCardCell(ctx, col * CELL_W, row * CELL_H, key);
   }
 
+  // fill unused cell 55 with card-edge paper color so edge faces share the single atlas material
+  const edgeCell = 55;
+  ctx.fillStyle = '#f4efe8';
+  ctx.fillRect((edgeCell % COLS) * CELL_W, Math.floor(edgeCell / COLS) * CELL_H, CELL_W, CELL_H);
+
   const atlasTex = new THREE.CanvasTexture(canvas);
   atlasTex.colorSpace = THREE.SRGBColorSpace;
   atlasTex.anisotropy = 4;
 
-  const frontMat = new THREE.MeshLambertMaterial({
+  const singleMat = new THREE.MeshLambertMaterial({
     map: atlasTex,
-    emissive: 0x161210,
-    emissiveIntensity: 0.25
+    emissive: 0x151110,
+    emissiveIntensity: 0.23
   });
-  const backMat = new THREE.MeshLambertMaterial({
-    map: atlasTex,
-    emissive: 0x120f14,
-    emissiveIntensity: 0.2
-  });
-  const edgeMat = new THREE.MeshLambertMaterial({ color: 0xf4efe8 });
 
   const baseGeo = buildRoundedCardBase();
   const basePos = baseGeo.attributes.position;
@@ -324,9 +324,9 @@ export function createCardAtlas() {
   const edgeVerts = edgeTris.length * 3;
 
   const geoCache = new Map();
-  const faceMats = [frontMat, backMat, edgeMat];
-  const backOnlyMats = [backMat, backMat, edgeMat];
   const backSlot = SLOT_INDEX.get('back');
+  const edgeU = ((edgeCell % COLS) * CELL_W + CELL_W * 0.5) / canvas.width;
+  const edgeV = 1 - (Math.floor(edgeCell / COLS) * CELL_H + CELL_H * 0.5) / canvas.height;
 
   function writeRectUVs(uvArr, startVert, vertCount, slotIdx, mirrorX) {
     const col = slotIdx % COLS;
@@ -355,17 +355,19 @@ export function createCardAtlas() {
     const frontSlot = SLOT_INDEX.has(key) ? SLOT_INDEX.get(key) : backSlot;
     writeRectUVs(uvs, 0, frontVerts, frontSlot, false);
     writeRectUVs(uvs, frontVerts, backVerts, backSlot, true);
+    for (let i = 0; i < edgeVerts; i++) {
+      const vi = frontVerts + backVerts + i;
+      uvs[vi * 2] = edgeU;
+      uvs[vi * 2 + 1] = edgeV;
+    }
     geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-    geo.addGroup(0, frontVerts, 0);
-    geo.addGroup(frontVerts, backVerts, 1);
-    geo.addGroup(frontVerts + backVerts, edgeVerts, 2);
     geoCache.set(key, geo);
     return geo;
   }
 
   function makeCardMesh(card, scaleVec, showFront = true) {
     const key = showFront ? `${card.color}_${card.value}` : 'back';
-    const mesh = new THREE.Mesh(getCardGeometry(key), showFront ? faceMats : backOnlyMats);
+    const mesh = new THREE.Mesh(getCardGeometry(key), singleMat);
     mesh.scale.copy(scaleVec);
     return mesh;
   }
@@ -373,16 +375,14 @@ export function createCardAtlas() {
   function dispose() {
     for (const g of geoCache.values()) g.dispose();
     geoCache.clear();
-    frontMat.dispose();
-    backMat.dispose();
-    edgeMat.dispose();
+    singleMat.dispose();
     atlasTex.dispose();
   }
 
   return {
     makeCardMesh,
     getBackGeometry: () => getCardGeometry('back'),
-    getBackMaterials: () => backOnlyMats,
+    getBackMaterials: () => singleMat,
     dispose
   };
 }

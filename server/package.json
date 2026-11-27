@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node --watch src/index.js",
-    "start": "node src/index.js"
+    "start": "node -e \"process.env.NODE_ENV ||= 'production'; import('./src/index.js');\""
   },
   "dependencies": {
     "@uno/shared": "workspace:*",

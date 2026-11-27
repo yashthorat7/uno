@@ -3,6 +3,7 @@ import { EVENTS, MISTAKE_MODES, canTwinMerge, isLegalPlay } from '@uno/shared';
 import { emitSocket } from '@/net/socket.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
 import { eventBus } from '@/utils/eventBus.js';
+import { tapHaptic } from '@/utils/haptics.js';
 
 export const useGameStore = create((set, get) => ({
   hand: [],
@@ -165,6 +166,7 @@ export const useGameStore = create((set, get) => ({
   rollbackRejected(payload) {
     const state = get();
     const rb = state.optimisticRollback;
+    tapHaptic([22, 35, 22]);
     eventBus.emit('game:penalty');
     set({
       hand: payload?.hand || rb?.hand || state.hand,
@@ -229,6 +231,7 @@ export const useGameStore = create((set, get) => ({
       activeColor: card.color
     });
     eventBus.emit('game:play', { seatId: myId, cards: cardIds, cardObjs: played });
+    tapHaptic(10);
     emitSocket(EVENTS.GAME_PLAY, { cardIds });
   },
 
@@ -257,6 +260,7 @@ export const useGameStore = create((set, get) => ({
     if (played.length) {
       eventBus.emit('game:play', { seatId: myId, cards: cardIds, cardObjs: played });
     }
+    tapHaptic(12);
     emitSocket(EVENTS.GAME_PICK_WILD, { cardIds, wildColor: color });
   },
 
@@ -268,6 +272,7 @@ export const useGameStore = create((set, get) => ({
     const state = get();
     const myId = useRoomStore.getState().myId;
     if (state.over || state.turnSeatId !== myId || state.hasDrawn) return;
+    tapHaptic(8);
     emitSocket(EVENTS.GAME_DRAW);
   },
 
@@ -275,14 +280,17 @@ export const useGameStore = create((set, get) => ({
     const state = get();
     const myId = useRoomStore.getState().myId;
     if (state.over || state.turnSeatId !== myId || !state.hasDrawn) return;
+    tapHaptic(6);
     emitSocket(EVENTS.GAME_PASS);
   },
 
   toggleMergeTwins() {
+    tapHaptic(6);
     set({ mergeTwins: !get().mergeTwins });
   },
 
   callUno() {
+    tapHaptic([14, 24, 18]);
     emitSocket(EVENTS.GAME_CALL_UNO);
   },
 

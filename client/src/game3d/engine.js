@@ -145,10 +145,18 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
     renderer.setSize(cw, ch);
   }
 
+  let dprCap = 1.0;
+  let adaptiveDpr = 1.0;
+  let perfWindowSec = 0;
+  let perfWindowFrames = 0;
+
   function applyQuality() {
     const { graphics, gyro } = useProfileStore.getState().settings;
-    const dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP[graphics] || 1.0);
-    renderer.setPixelRatio(dpr);
+    dprCap = Math.min(window.devicePixelRatio || 1, DPR_CAP[graphics] || 1.0);
+    adaptiveDpr = dprCap;
+    perfWindowSec = 0;
+    perfWindowFrames = 0;
+    renderer.setPixelRatio(adaptiveDpr);
     const high = graphics === 'high';
     renderer.shadowMap.enabled = high;
     overheadLight.castShadow = high;
@@ -322,9 +330,24 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
     if (disposed || paused) return;
     rafId = requestAnimationFrame(animate);
 
-    const dt = Math.min(0.05, (now - lastT) / 1000 || 0.016);
+    const rawDt = (now - lastT) / 1000 || 0.016;
+    const dt = Math.min(0.05, rawDt);
     lastT = now;
     const sec = now * 0.001;
+
+    if (rawDt > 0 && rawDt < 0.2) {
+      perfWindowSec += rawDt;
+      perfWindowFrames++;
+      if (perfWindowSec >= 2.0) {
+        const avgMs = (perfWindowSec * 1000) / perfWindowFrames;
+        if (avgMs > 18 && adaptiveDpr > 0.75) {
+          adaptiveDpr = Math.max(0.75, Number((adaptiveDpr - 0.25).toFixed(2)));
+          renderer.setPixelRatio(adaptiveDpr);
+        }
+        perfWindowSec = 0;
+        perfWindowFrames = 0;
+      }
+    }
 
     const g = useGameStore.getState();
     const rayState = raycaster.getState();

@@ -32,12 +32,30 @@ if (process.env.NODE_ENV === 'production' && existsSync(clientDistDir)) {
   app.use(
     '/assets',
     express.static(resolve(clientDistDir, 'assets'), {
-      immutable: true,
-      maxAge: '365d'
+      setHeaders: (res) => {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      }
     })
   );
-  app.use(express.static(clientDistDir));
+  app.use(
+    '/icons',
+    express.static(resolve(clientDistDir, 'icons'), {
+      setHeaders: (res) => {
+        res.setHeader('Cache-Control', 'public, max-age=604800');
+      }
+    })
+  );
+  app.use(
+    express.static(clientDistDir, {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('sw.js') || filePath.endsWith('index.html')) {
+          res.setHeader('Cache-Control', 'no-cache');
+        }
+      }
+    })
+  );
   app.get('*', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(resolve(clientDistDir, 'index.html'));
   });
 }

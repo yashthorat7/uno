@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { UNO_HEX } from '@uno/shared';
-import { tmpColorA, tmpColorB } from './scratch.js';
+import { tmpColorA, tmpColorB, tmpE1, tmpM4, tmpQ1, tmpScale, tmpV1 } from './scratch.js';
 import { PILE_Z } from './seatingLayout.js';
 
 const texCache = new Map();
@@ -117,18 +118,31 @@ export function createTableIndicators(scene, wildGlowLight) {
     opacity: 0.78,
     side: THREE.DoubleSide
   });
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.49, 0.535, 36), dirRingMat);
-  ring.rotation.x = -Math.PI / 2;
-  dirRingGroup.add(ring);
+  const ringRaw = new THREE.RingGeometry(0.49, 0.535, 36);
+  const ringGeo = ringRaw.index ? ringRaw.toNonIndexed() : ringRaw;
+  if (ringGeo !== ringRaw) ringRaw.dispose();
+  ringGeo.rotateX(-Math.PI / 2);
 
-  const flowGeo = new THREE.ConeGeometry(0.036, 0.088, 3);
+  const flowRaw = new THREE.ConeGeometry(0.036, 0.088, 3);
+  const flowBase = flowRaw.index ? flowRaw.toNonIndexed() : flowRaw;
+  if (flowBase !== flowRaw) flowRaw.dispose();
+
+  const ringParts = [ringGeo];
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2;
-    const tick = new THREE.Mesh(flowGeo, dirRingMat);
-    tick.position.set(Math.cos(a) * 0.512, 0.003, Math.sin(a) * 0.512);
-    tick.rotation.set(Math.PI / 2, 0, a);
-    dirRingGroup.add(tick);
+    const part = flowBase.clone();
+    tmpV1.set(Math.cos(a) * 0.512, 0.003, Math.sin(a) * 0.512);
+    tmpE1.set(Math.PI / 2, 0, a);
+    tmpQ1.setFromEuler(tmpE1);
+    tmpScale.set(1, 1, 1);
+    tmpM4.compose(tmpV1, tmpQ1, tmpScale);
+    part.applyMatrix4(tmpM4);
+    ringParts.push(part);
   }
+  flowBase.dispose();
+  const mergedRingGeo = mergeGeometries(ringParts, false);
+  for (const p of ringParts) p.dispose();
+  dirRingGroup.add(new THREE.Mesh(mergedRingGeo, dirRingMat));
   scene.add(dirRingGroup);
 
   const turnPointerPivot = new THREE.Group();

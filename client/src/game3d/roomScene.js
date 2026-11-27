@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createColorBatcher } from './batchUtils.js';
 import {
   ID_QUAT,
   SHARED_GEOS,
@@ -120,24 +121,6 @@ function createArtPrintTexture(variant) {
   return tex;
 }
 
-function addBox(parent, w, h, d, mat, x, y, z, rx = 0, ry = 0, rz = 0) {
-  const m = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, mat);
-  m.scale.set(w, h, d);
-  m.position.set(x, y, z);
-  if (rx || ry || rz) m.rotation.set(rx, ry, rz);
-  parent.add(m);
-  return m;
-}
-
-function addCyl(parent, r, h, mat, x, y, z, rx = 0, ry = 0, rz = 0) {
-  const m = new THREE.Mesh(SHARED_GEOS.UNIT_CYL, mat);
-  m.scale.set(r, h, r);
-  m.position.set(x, y, z);
-  if (rx || ry || rz) m.rotation.set(rx, ry, rz);
-  parent.add(m);
-  return m;
-}
-
 function createWarmGlowTexture() {
   const c = document.createElement('canvas');
   c.width = 128;
@@ -169,7 +152,29 @@ function addLampBloom(parent, tex, x, y, z, scale, colorHex, opacity = 0.65) {
   sprite.position.set(x, y, z);
   sprite.scale.set(scale, scale, 1);
   parent.add(sprite);
-  return sprite;
+}
+
+function addGroupedPart(
+  batch,
+  parentMatrix,
+  geo,
+  hex,
+  x,
+  y,
+  z,
+  sx,
+  sy,
+  sz,
+  rx = 0,
+  ry = 0,
+  rz = 0
+) {
+  tmpV1.set(x, y, z);
+  tmpE1.set(rx, ry, rz);
+  tmpQ1.setFromEuler(tmpE1);
+  tmpScale.set(sx, sy, sz);
+  tmpM4.compose(tmpV1, tmpQ1, tmpScale).premultiply(parentMatrix);
+  batch.addTransformed(geo, hex, tmpM4);
 }
 
 export function buildCozyLivingRoom(scene) {
@@ -177,16 +182,8 @@ export function buildCozyLivingRoom(scene) {
   const D = 6.4;
   const H = 3.0;
 
-  const wallM = new THREE.MeshLambertMaterial({ color: 0x6b5347 });
-  const backWallM = new THREE.MeshLambertMaterial({ color: 0x624a3f });
-  const alcoveM = new THREE.MeshLambertMaterial({ color: 0x7a5e4f });
-  const woodM = new THREE.MeshLambertMaterial({ color: 0x68432b });
-  const darkWoodM = new THREE.MeshLambertMaterial({ color: 0x3c2518 });
-  const brassM = new THREE.MeshLambertMaterial({
-    color: 0xd9aa52,
-    emissive: 0x452d0a,
-    emissiveIntensity: 0.45
-  });
+  const lambertBatch = createColorBatcher();
+  const basicBatch = createColorBatcher();
   const bloomTex = createWarmGlowTexture();
 
   const floor = new THREE.Mesh(
@@ -206,8 +203,11 @@ export function buildCozyLivingRoom(scene) {
   rug.receiveShadow = true;
   scene.add(rug);
 
-  const dashMat = new THREE.MeshBasicMaterial({ color: 0xb3553c });
-  const dashInst = new THREE.InstancedMesh(SHARED_GEOS.UNIT_PLANE, dashMat, 24);
+  const dashInst = new THREE.InstancedMesh(
+    SHARED_GEOS.UNIT_PLANE,
+    new THREE.MeshBasicMaterial({ color: 0xb3553c }),
+    24
+  );
   for (let i = 0; i < 24; i++) {
     const a = (i / 24) * Math.PI * 2;
     tmpV1.set(Math.cos(a) * 1.52, 0.0035, 0.1 + Math.sin(a) * 1.52);
@@ -223,125 +223,216 @@ export function buildCozyLivingRoom(scene) {
   const wallPlaneBack = new THREE.PlaneGeometry(W, H);
   const wallPlaneSide = new THREE.PlaneGeometry(D, H);
   [
-    { x: 0, z: -D / 2, ry: 0, g: wallPlaneBack, w: W, m: backWallM },
-    { x: 0, z: D / 2, ry: Math.PI, g: wallPlaneBack, w: W, m: wallM },
-    { x: -W / 2, z: 0, ry: Math.PI / 2, g: wallPlaneSide, w: D, m: wallM },
-    { x: W / 2, z: 0, ry: -Math.PI / 2, g: wallPlaneSide, w: D, m: wallM }
+    { x: 0, z: -D / 2, ry: 0, g: wallPlaneBack, w: W, c: 0x624a3f },
+    { x: 0, z: D / 2, ry: Math.PI, g: wallPlaneBack, w: W, c: 0x6b5347 },
+    { x: -W / 2, z: 0, ry: Math.PI / 2, g: wallPlaneSide, w: D, c: 0x6b5347 },
+    { x: W / 2, z: 0, ry: -Math.PI / 2, g: wallPlaneSide, w: D, c: 0x6b5347 }
   ].forEach((s) => {
-    const wall = new THREE.Mesh(s.g, s.m);
-    wall.position.set(s.x, H / 2, s.z);
-    wall.rotation.y = s.ry;
-    scene.add(wall);
-    addBox(scene, s.w, 0.13, 0.05, darkWoodM, s.x, 0.065, s.z, 0, s.ry, 0);
+    lambertBatch.add(s.g, s.c, s.x, H / 2, s.z, 1, 1, 1, 0, s.ry, 0);
+    lambertBatch.add(SHARED_GEOS.UNIT_BOX, 0x3c2518, s.x, 0.065, s.z, s.w, 0.13, 0.05, 0, s.ry, 0);
   });
+  wallPlaneBack.dispose();
+  wallPlaneSide.dispose();
 
-  const ceil = new THREE.Mesh(
-    new THREE.PlaneGeometry(W, D),
-    new THREE.MeshLambertMaterial({ color: 0x352923 })
-  );
-  ceil.rotation.x = Math.PI / 2;
-  ceil.position.y = H;
-  scene.add(ceil);
+  const ceilGeo = new THREE.PlaneGeometry(W, D);
+  lambertBatch.add(ceilGeo, 0x352923, 0, H, 0, 1, 1, 1, Math.PI / 2, 0, 0);
+  ceilGeo.dispose();
 
-  addCyl(scene, 0.012, 0.34, darkWoodM, 0, H - 0.17, 0.05);
-  const shade = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.24, 0.32, 0.22, 12, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xffd596, side: THREE.DoubleSide })
-  );
-  shade.position.set(0, H - 0.36, 0.05);
-  scene.add(shade);
+  lambertBatch.add(SHARED_GEOS.UNIT_CYL, 0x3c2518, 0, H - 0.17, 0.05, 0.012, 0.34, 0.012);
+  const shadeGeo = new THREE.CylinderGeometry(0.24, 0.32, 0.22, 12, 1, true);
+  basicBatch.add(shadeGeo, 0xffd596, 0, H - 0.36, 0.05);
+  shadeGeo.dispose();
   addLampBloom(scene, bloomTex, 0, H - 0.36, 0.05, 1.45, 0xffd596, 0.45);
 
-  const alcoveGrp = new THREE.Group();
-  alcoveGrp.position.set(0, 0, -D / 2 + 0.025);
-  const alcRect = new THREE.Mesh(SHARED_GEOS.UNIT_PLANE, alcoveM);
-  alcRect.scale.set(2.24, 1.48, 1);
-  alcRect.position.set(0, 0.74, 0);
-  const alcArch = new THREE.Mesh(new THREE.CircleGeometry(1.12, 22, 0, Math.PI), alcoveM);
-  alcArch.position.set(0, 1.48, 0);
-  const archTrim = new THREE.Mesh(new THREE.TorusGeometry(1.12, 0.034, 6, 22, Math.PI), darkWoodM);
-  archTrim.position.set(0, 1.48, 0.015);
-  addBox(alcoveGrp, 0.068, 1.48, 0.045, darkWoodM, -1.12, 0.74, 0.015);
-  addBox(alcoveGrp, 0.068, 1.48, 0.045, darkWoodM, 1.12, 0.74, 0.015);
-  alcoveGrp.add(alcRect, alcArch, archTrim);
-  scene.add(alcoveGrp);
+  const pm = new THREE.Matrix4().makeTranslation(0, 0, -D / 2 + 0.025);
+  addGroupedPart(lambertBatch, pm, SHARED_GEOS.UNIT_PLANE, 0x7a5e4f, 0, 0.74, 0, 2.24, 1.48, 1);
+  const alcArchGeo = new THREE.CircleGeometry(1.12, 22, 0, Math.PI);
+  const archTrimGeo = new THREE.TorusGeometry(1.12, 0.034, 6, 22, Math.PI);
+  addGroupedPart(lambertBatch, pm, alcArchGeo, 0x7a5e4f, 0, 1.48, 0, 1, 1, 1);
+  addGroupedPart(lambertBatch, pm, archTrimGeo, 0x3c2518, 0, 1.48, 0.015, 1, 1, 1);
+  addGroupedPart(
+    lambertBatch,
+    pm,
+    SHARED_GEOS.UNIT_BOX,
+    0x3c2518,
+    -1.12,
+    0.74,
+    0.015,
+    0.068,
+    1.48,
+    0.045
+  );
+  addGroupedPart(
+    lambertBatch,
+    pm,
+    SHARED_GEOS.UNIT_BOX,
+    0x3c2518,
+    1.12,
+    0.74,
+    0.015,
+    0.068,
+    1.48,
+    0.045
+  );
+  alcArchGeo.dispose();
+  archTrimGeo.dispose();
 
-  const sofa = new THREE.Group();
-  sofa.position.set(0, 0, -2.54);
-  const fabricM = new THREE.MeshLambertMaterial({ color: 0x6b5a52 });
-  const cushionM = new THREE.MeshLambertMaterial({ color: 0x7a685e });
-  addBox(sofa, 2.14, 0.24, 0.84, fabricM, 0, 0.24, 0);
+  pm.makeTranslation(0, 0, -2.54);
+  addGroupedPart(lambertBatch, pm, SHARED_GEOS.UNIT_BOX, 0x6b5a52, 0, 0.24, 0, 2.14, 0.24, 0.84);
   [-0.96, 0.96].forEach((lx) => {
-    [-0.33, 0.33].forEach((lz) => addCyl(sofa, 0.028, 0.14, darkWoodM, lx, 0.07, lz));
+    [-0.33, 0.33].forEach((lz) =>
+      addGroupedPart(
+        lambertBatch,
+        pm,
+        SHARED_GEOS.UNIT_CYL,
+        0x3c2518,
+        lx,
+        0.07,
+        lz,
+        0.028,
+        0.14,
+        0.028
+      )
+    );
   });
   [-0.48, 0.48].forEach((cx) => {
-    addBox(sofa, 0.92, 0.16, 0.76, cushionM, cx, 0.42, 0.03);
-    addBox(sofa, 0.9, 0.46, 0.22, cushionM, cx, 0.66, -0.26, -0.14, 0, 0);
+    addGroupedPart(
+      lambertBatch,
+      pm,
+      SHARED_GEOS.UNIT_BOX,
+      0x7a685e,
+      cx,
+      0.42,
+      0.03,
+      0.92,
+      0.16,
+      0.76
+    );
+    addGroupedPart(
+      lambertBatch,
+      pm,
+      SHARED_GEOS.UNIT_BOX,
+      0x7a685e,
+      cx,
+      0.66,
+      -0.26,
+      0.9,
+      0.46,
+      0.22,
+      -0.14,
+      0,
+      0
+    );
   });
-  addBox(sofa, 2.16, 0.56, 0.16, fabricM, 0, 0.6, -0.37);
+  addGroupedPart(lambertBatch, pm, SHARED_GEOS.UNIT_BOX, 0x6b5a52, 0, 0.6, -0.37, 2.16, 0.56, 0.16);
   [-1.06, 1.06].forEach((ax) => {
-    addBox(sofa, 0.22, 0.34, 0.84, fabricM, ax, 0.44, 0);
-    addCyl(sofa, 0.115, 0.84, fabricM, ax, 0.61, 0, Math.PI / 2, 0, 0);
+    addGroupedPart(lambertBatch, pm, SHARED_GEOS.UNIT_BOX, 0x6b5a52, ax, 0.44, 0, 0.22, 0.34, 0.84);
+    addGroupedPart(
+      lambertBatch,
+      pm,
+      SHARED_GEOS.UNIT_CYL,
+      0x6b5a52,
+      ax,
+      0.61,
+      0,
+      0.115,
+      0.84,
+      0.115,
+      Math.PI / 2,
+      0,
+      0
+    );
   });
   [
     { x: -0.74, y: 0.6, z: -0.06, col: 0xc96444, rz: 0.22, ry: 0.28 },
     { x: 0.02, y: 0.59, z: -0.09, col: 0xd9a848, rz: -0.08, ry: 0.04 },
     { x: 0.72, y: 0.6, z: -0.07, col: 0x56776a, rz: -0.24, ry: -0.25 }
   ].forEach((p) => {
-    addBox(
-      sofa,
-      0.32,
-      0.3,
-      0.13,
-      new THREE.MeshLambertMaterial({ color: p.col }),
+    addGroupedPart(
+      lambertBatch,
+      pm,
+      SHARED_GEOS.UNIT_BOX,
+      p.col,
       p.x,
       p.y,
       p.z,
+      0.32,
+      0.3,
+      0.13,
       -0.18,
       p.ry,
       p.rz
     );
   });
-  const knitM = new THREE.MeshLambertMaterial({ color: 0xb85c3e });
-  addBox(sofa, 0.34, 0.05, 0.56, knitM, 1.04, 0.725, 0.05, 0, 0, -0.1);
-  addBox(sofa, 0.05, 0.46, 0.54, knitM, 1.19, 0.48, 0.05, 0, 0, 0.05);
-  addBox(sofa, 0.05, 0.26, 0.52, knitM, 0.91, 0.58, 0.05, 0, 0, -0.08);
-  scene.add(sofa);
+  addGroupedPart(
+    lambertBatch,
+    pm,
+    SHARED_GEOS.UNIT_BOX,
+    0xb85c3e,
+    1.04,
+    0.725,
+    0.05,
+    0.34,
+    0.05,
+    0.56,
+    0,
+    0,
+    -0.1
+  );
+  addGroupedPart(
+    lambertBatch,
+    pm,
+    SHARED_GEOS.UNIT_BOX,
+    0xb85c3e,
+    1.19,
+    0.48,
+    0.05,
+    0.05,
+    0.46,
+    0.54,
+    0,
+    0,
+    0.05
+  );
+  addGroupedPart(
+    lambertBatch,
+    pm,
+    SHARED_GEOS.UNIT_BOX,
+    0xb85c3e,
+    0.91,
+    0.58,
+    0.05,
+    0.05,
+    0.26,
+    0.52,
+    0,
+    0,
+    -0.08
+  );
 
-  const arcLamp = new THREE.Group();
-  arcLamp.position.set(1.76, 0, -2.55);
-  addCyl(arcLamp, 0.19, 0.05, darkWoodM, 0, 0.025, 0);
-  addCyl(arcLamp, 0.02, 1.72, brassM, 0, 0.88, 0);
-  const aCurve = new THREE.Mesh(
-    new THREE.TorusGeometry(0.36, 0.017, 6, 12, Math.PI * 0.85),
-    brassM
-  );
-  aCurve.position.set(-0.36, 1.72, 0.14);
-  aCurve.rotation.y = -0.35;
-  const aShade = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.13, 0.21, 0.22, 10),
-    new THREE.MeshBasicMaterial({ color: 0xffcf82 })
-  );
-  aShade.position.set(-0.62, 1.74, 0.24);
-  arcLamp.add(aCurve, aShade);
-  addLampBloom(arcLamp, bloomTex, -0.62, 1.72, 0.24, 1.15, 0xffd188, 0.55);
-  scene.add(arcLamp);
+  pm.makeTranslation(1.76, 0, -2.55);
+  addGroupedPart(lambertBatch, pm, SHARED_GEOS.UNIT_CYL, 0x3c2518, 0, 0.025, 0, 0.19, 0.05, 0.19);
+  addGroupedPart(lambertBatch, pm, SHARED_GEOS.UNIT_CYL, 0xd9aa52, 0, 0.88, 0, 0.02, 1.72, 0.02);
+  const aCurveGeo = new THREE.TorusGeometry(0.36, 0.017, 6, 12, Math.PI * 0.85);
+  addGroupedPart(lambertBatch, pm, aCurveGeo, 0xd9aa52, -0.36, 1.72, 0.14, 1, 1, 1, 0, -0.35, 0);
+  aCurveGeo.dispose();
+  const aShadeGeo = new THREE.CylinderGeometry(0.13, 0.21, 0.22, 10);
+  addGroupedPart(basicBatch, pm, aShadeGeo, 0xffcf82, -0.62, 1.74, 0.24, 1, 1, 1);
+  aShadeGeo.dispose();
+  addLampBloom(scene, bloomTex, 1.76 - 0.62, 1.72, -2.55 + 0.24, 1.15, 0xffd188, 0.55);
 
   [
     [-1.82, 1.66, 0],
     [1.82, 1.66, 1]
   ].forEach(([px, py, v]) => {
-    const grp = new THREE.Group();
-    grp.position.set(px, py, -D / 2 + 0.028);
-    addBox(grp, 0.52, 0.68, 0.032, darkWoodM, 0, 0, 0);
+    lambertBatch.add(SHARED_GEOS.UNIT_BOX, 0x3c2518, px, py, -D / 2 + 0.028, 0.52, 0.68, 0.032);
     const art = new THREE.Mesh(
       SHARED_GEOS.UNIT_PLANE,
       new THREE.MeshLambertMaterial({ map: createArtPrintTexture(v) })
     );
     art.scale.set(0.45, 0.61, 1);
-    art.position.z = 0.018;
-    grp.add(art);
-    scene.add(grp);
+    art.position.set(px, py, -D / 2 + 0.046);
+    scene.add(art);
   });
 
   const fairyPts = [];
@@ -379,17 +470,12 @@ export function buildCozyLivingRoom(scene) {
   const winGrp = new THREE.Group();
   winGrp.position.set(-W / 2 + 0.03, 1.56, -0.55);
   winGrp.rotation.y = Math.PI / 2;
-  const sky = new THREE.Mesh(
-    SHARED_GEOS.UNIT_PLANE,
-    new THREE.MeshBasicMaterial({ color: 0x0c142a })
-  );
-  sky.scale.set(1.56, 1.28, 1);
-  const moon = new THREE.Mesh(
-    new THREE.CircleGeometry(0.125, 14),
-    new THREE.MeshBasicMaterial({ color: 0xfff0b8 })
-  );
-  moon.position.set(0.36, 0.3, 0.01);
-  winGrp.add(sky, moon);
+  winGrp.updateMatrix();
+  const winMat = winGrp.matrix;
+  addGroupedPart(basicBatch, winMat, SHARED_GEOS.UNIT_PLANE, 0x0c142a, 0, 0, 0, 1.56, 1.28, 1);
+  const moonGeo = new THREE.CircleGeometry(0.125, 14);
+  addGroupedPart(basicBatch, winMat, moonGeo, 0xfff0b8, 0.36, 0.3, 0.01, 1, 1, 1);
+  moonGeo.dispose();
 
   const starCoords = [
     [-0.54, 0.42],
@@ -420,6 +506,7 @@ export function buildCozyLivingRoom(scene) {
   });
   starInst.instanceMatrix.needsUpdate = true;
   winGrp.add(starInst);
+  scene.add(winGrp);
 
   [
     [0, 0.66, 1.68, 0.068],
@@ -428,20 +515,116 @@ export function buildCozyLivingRoom(scene) {
     [0.8, 0, 0.068, 1.38],
     [0, 0, 1.58, 0.038],
     [0, 0, 0.038, 1.28]
-  ].forEach(([fx, fy, fw, fh]) => addBox(winGrp, fw, fh, 0.055, darkWoodM, fx, fy, 0.02));
-  addCyl(winGrp, 0.018, 2.25, brassM, 0, 0.78, 0.08, 0, 0, Math.PI / 2);
-  const curtM = new THREE.MeshLambertMaterial({ color: 0x8f7462 });
-  addBox(winGrp, 0.32, 1.72, 0.11, curtM, -0.94, -0.08, 0.07);
-  addBox(winGrp, 0.32, 1.72, 0.11, curtM, 0.94, -0.08, 0.07);
-  scene.add(winGrp);
+  ].forEach(([fx, fy, fw, fh]) =>
+    addGroupedPart(
+      lambertBatch,
+      winMat,
+      SHARED_GEOS.UNIT_BOX,
+      0x3c2518,
+      fx,
+      fy,
+      0.02,
+      fw,
+      fh,
+      0.055
+    )
+  );
+  addGroupedPart(
+    lambertBatch,
+    winMat,
+    SHARED_GEOS.UNIT_CYL,
+    0xd9aa52,
+    0,
+    0.78,
+    0.08,
+    0.018,
+    2.25,
+    0.018,
+    0,
+    0,
+    Math.PI / 2
+  );
+  addGroupedPart(
+    lambertBatch,
+    winMat,
+    SHARED_GEOS.UNIT_BOX,
+    0x8f7462,
+    -0.94,
+    -0.08,
+    0.07,
+    0.32,
+    1.72,
+    0.11
+  );
+  addGroupedPart(
+    lambertBatch,
+    winMat,
+    SHARED_GEOS.UNIT_BOX,
+    0x8f7462,
+    0.94,
+    -0.08,
+    0.07,
+    0.32,
+    1.72,
+    0.11
+  );
 
   const shelf = new THREE.Group();
   shelf.position.set(-3.04, 0, -2.32);
   shelf.rotation.y = Math.PI / 2;
-  addBox(shelf, 0.96, 1.32, 0.03, darkWoodM, 0, 0.66, -0.17);
-  addBox(shelf, 0.045, 1.32, 0.36, woodM, -0.46, 0.66, 0);
-  addBox(shelf, 0.045, 1.32, 0.36, woodM, 0.46, 0.66, 0);
-  [0.08, 0.48, 0.88, 1.3].forEach((sy) => addBox(shelf, 0.94, 0.04, 0.35, woodM, 0, sy, 0));
+  shelf.updateMatrix();
+  const sm = shelf.matrix;
+  addGroupedPart(
+    lambertBatch,
+    sm,
+    SHARED_GEOS.UNIT_BOX,
+    0x3c2518,
+    0,
+    0.66,
+    -0.17,
+    0.96,
+    1.32,
+    0.03
+  );
+  addGroupedPart(
+    lambertBatch,
+    sm,
+    SHARED_GEOS.UNIT_BOX,
+    0x68432b,
+    -0.46,
+    0.66,
+    0,
+    0.045,
+    1.32,
+    0.36
+  );
+  addGroupedPart(
+    lambertBatch,
+    sm,
+    SHARED_GEOS.UNIT_BOX,
+    0x68432b,
+    0.46,
+    0.66,
+    0,
+    0.045,
+    1.32,
+    0.36
+  );
+  [0.08, 0.48, 0.88, 1.3].forEach((sy) =>
+    addGroupedPart(lambertBatch, sm, SHARED_GEOS.UNIT_BOX, 0x68432b, 0, sy, 0, 0.94, 0.04, 0.35)
+  );
+  addGroupedPart(
+    lambertBatch,
+    sm,
+    SHARED_GEOS.UNIT_CYL,
+    0xb85e40,
+    0.24,
+    1.39,
+    0.02,
+    0.084,
+    0.14,
+    0.084
+  );
 
   const bkCols = [0xc24a40, 0xd8a13f, 0x4b7d5b, 0x456d99, 0x855c9e, 0xce7548];
   const booksInst = new THREE.InstancedMesh(
@@ -469,7 +652,6 @@ export function buildCozyLivingRoom(scene) {
   if (booksInst.instanceColor) booksInst.instanceColor.needsUpdate = true;
   shelf.add(booksInst);
 
-  addCyl(shelf, 0.084, 0.14, new THREE.MeshLambertMaterial({ color: 0xb85e40 }), 0.24, 1.39, 0.02);
   const leafCoords = [
     [0.24, 1.49, 0.02, 0.068],
     [0.16, 1.48, 0.06, 0.058],
@@ -496,71 +678,141 @@ export function buildCozyLivingRoom(scene) {
   shelf.add(leafInst);
   scene.add(shelf);
 
-  const consoleGrp = new THREE.Group();
-  consoleGrp.position.set(2.98, 0, -0.35);
-  consoleGrp.rotation.y = -Math.PI / 2;
-  addBox(consoleGrp, 1.52, 0.44, 0.46, woodM, 0, 0.44, 0);
+  tmpV1.set(2.98, 0, -0.35);
+  tmpE1.set(0, -Math.PI / 2, 0);
+  tmpQ1.setFromEuler(tmpE1);
+  tmpScale.set(1, 1, 1);
+  const cm = new THREE.Matrix4().compose(tmpV1, tmpQ1, tmpScale);
+  addGroupedPart(lambertBatch, cm, SHARED_GEOS.UNIT_BOX, 0x68432b, 0, 0.44, 0, 1.52, 0.44, 0.46);
   [-0.64, 0.64].forEach((lx) => {
-    [-0.17, 0.17].forEach((lz) => addCyl(consoleGrp, 0.022, 0.22, darkWoodM, lx, 0.11, lz));
+    [-0.17, 0.17].forEach((lz) =>
+      addGroupedPart(
+        lambertBatch,
+        cm,
+        SHARED_GEOS.UNIT_CYL,
+        0x3c2518,
+        lx,
+        0.11,
+        lz,
+        0.022,
+        0.22,
+        0.022
+      )
+    );
   });
   [-0.48, 0, 0.48].forEach((dx) => {
-    addBox(consoleGrp, 0.44, 0.36, 0.03, darkWoodM, dx, 0.44, 0.225);
+    addGroupedPart(
+      lambertBatch,
+      cm,
+      SHARED_GEOS.UNIT_BOX,
+      0x3c2518,
+      dx,
+      0.44,
+      0.225,
+      0.44,
+      0.36,
+      0.03
+    );
   });
-
-  addCyl(consoleGrp, 0.076, 0.04, darkWoodM, -0.46, 0.68, -0.02);
-  const saltGlow = new THREE.Mesh(
-    SHARED_GEOS.UNIT_DODECA0,
-    new THREE.MeshBasicMaterial({ color: 0xffa04a })
+  addGroupedPart(
+    lambertBatch,
+    cm,
+    SHARED_GEOS.UNIT_CYL,
+    0x3c2518,
+    -0.46,
+    0.68,
+    -0.02,
+    0.076,
+    0.04,
+    0.076
   );
-  saltGlow.scale.set(0.1, 0.155, 0.1);
-  saltGlow.position.set(-0.46, 0.82, -0.02);
-  consoleGrp.add(saltGlow);
-  addLampBloom(consoleGrp, bloomTex, -0.46, 0.82, -0.02, 0.72, 0xff9f45, 0.65);
+  addGroupedPart(
+    basicBatch,
+    cm,
+    SHARED_GEOS.UNIT_DODECA0,
+    0xffa04a,
+    -0.46,
+    0.82,
+    -0.02,
+    0.1,
+    0.155,
+    0.1
+  );
+  addLampBloom(scene, bloomTex, 2.98 + 0.02, 0.82, -0.35 - 0.46, 0.72, 0xff9f45, 0.65);
 
-  addCyl(
-    consoleGrp,
-    0.055,
-    0.085,
-    new THREE.MeshLambertMaterial({ color: 0xc26946 }),
+  addGroupedPart(
+    lambertBatch,
+    cm,
+    SHARED_GEOS.UNIT_CYL,
+    0xc26946,
     0.04,
     0.7,
-    0.04
+    0.04,
+    0.055,
+    0.085,
+    0.055
   );
-  const succTop = new THREE.Mesh(
+  addGroupedPart(
+    lambertBatch,
+    cm,
     SHARED_GEOS.UNIT_DODECA0,
-    new THREE.MeshLambertMaterial({ color: 0x5c9665 })
+    0x5c9665,
+    0.04,
+    0.76,
+    0.04,
+    0.068,
+    0.052,
+    0.068
   );
-  succTop.scale.set(0.068, 0.052, 0.068);
-  succTop.position.set(0.04, 0.76, 0.04);
-  consoleGrp.add(succTop);
-
-  addBox(consoleGrp, 0.32, 0.19, 0.17, darkWoodM, 0.46, 0.755, 0, 0, -0.18, 0);
-  addBox(
-    consoleGrp,
-    0.27,
-    0.13,
-    0.016,
-    new THREE.MeshLambertMaterial({ color: 0x262220 }),
+  addGroupedPart(
+    lambertBatch,
+    cm,
+    SHARED_GEOS.UNIT_BOX,
+    0x3c2518,
     0.46,
     0.755,
-    0.086,
+    0,
+    0.32,
+    0.19,
+    0.17,
     0,
     -0.18,
     0
   );
-  scene.add(consoleGrp);
-
-  const mirrorGrp = new THREE.Group();
-  mirrorGrp.position.set(W / 2 - 0.035, 1.7, -0.35);
-  mirrorGrp.rotation.y = -Math.PI / 2;
-  const mRing = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.03, 8, 24), brassM);
-  const mGlass = new THREE.Mesh(
-    new THREE.CircleGeometry(0.43, 24),
-    new THREE.MeshLambertMaterial({ color: 0x7b6a5e, emissive: 0x251d17, emissiveIntensity: 0.4 })
+  addGroupedPart(
+    lambertBatch,
+    cm,
+    SHARED_GEOS.UNIT_BOX,
+    0x262220,
+    0.46,
+    0.755,
+    0.086,
+    0.27,
+    0.13,
+    0.016,
+    0,
+    -0.18,
+    0
   );
-  mGlass.position.z = -0.005;
-  mirrorGrp.add(mRing, mGlass);
-  scene.add(mirrorGrp);
+
+  tmpV1.set(W / 2 - 0.035, 1.7, -0.35);
+  const mm = new THREE.Matrix4().compose(tmpV1, tmpQ1, tmpScale);
+  const mRingGeo = new THREE.TorusGeometry(0.44, 0.03, 8, 24);
+  const mGlassGeo = new THREE.CircleGeometry(0.43, 24);
+  addGroupedPart(lambertBatch, mm, mRingGeo, 0xd9aa52, 0, 0, 0, 1, 1, 1);
+  addGroupedPart(lambertBatch, mm, mGlassGeo, 0x7b6a5e, 0, 0, -0.005, 1, 1, 1);
+  mRingGeo.dispose();
+  mGlassGeo.dispose();
+
+  const roomSolidMesh = lambertBatch.buildMesh(
+    new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })
+  );
+  if (roomSolidMesh) scene.add(roomSolidMesh);
+
+  const roomGlowMesh = basicBatch.buildMesh(
+    new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })
+  );
+  if (roomGlowMesh) scene.add(roomGlowMesh);
 
   return function updateRoomLights(sec) {
     for (let i = 0; i < fairyData.length; i++) {

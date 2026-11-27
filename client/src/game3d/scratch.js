@@ -39,9 +39,7 @@ export const SHARED_GEOS = {
 };
 
 export const HIT_PLANE_MAT = new THREE.MeshBasicMaterial({
-  transparent: true,
-  opacity: 0,
-  depthWrite: false,
+  visible: false,
   side: THREE.DoubleSide
 });
 
