@@ -1,0 +1,9 @@
+node_modules/
+pnpm-lock.yaml
+dist/
+client/dist/
+client/dev-dist/
+coverage/
+.agents/
+AGENTS.md
+prompt.md

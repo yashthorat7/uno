@@ -1,0 +1,52 @@
+export const UNO_COLORS = Object.freeze(['red', 'yellow', 'green', 'blue']);
+
+export const UNO_HEX = Object.freeze({
+  red: '#E53935',
+  yellow: '#FBC02D',
+  green: '#43A047',
+  blue: '#1E88E5',
+  wild: '#191720',
+  ink: '#140F0D'
+});
+
+export const MISTAKE_MODES = Object.freeze({
+  FREE_FORM: 'free-form',
+  STRICT: 'strict'
+});
+
+export const SEATING_MODES = Object.freeze({
+  RANDOMIZED: 'randomized',
+  MANUAL: 'manual'
+});
+
+export const TURN_TIMEOUTS = Object.freeze([0, 15, 30, 45]);
+
+export const GRAPHICS_MODES = Object.freeze(['eco', 'med', 'high']);
+
+export const LIMITS = Object.freeze({
+  MIN_PLAYERS: 2,
+  MAX_PLAYERS: 10,
+  MIN_STARTING_CARDS: 3,
+  MAX_STARTING_CARDS: 15,
+  TWO_DECK_THRESHOLD: 75,
+  ROOM_CODE_LEN: 5,
+  NAME_MAX_LEN: 16,
+  PENALTY_CARDS: 2,
+  MAX_VISUAL_DISCARD: 14,
+  WILD_CALL_SEC: 10,
+  VOTE_WINDOW_MS: 20000,
+  VOTE_COOLDOWN_MS: 60000,
+  VOTE_THRESHOLD: 0.5,
+  GAZE_HZ: 12,
+  GAZE_DEADBAND_DEG: 2
+});
+
+export const DEFAULT_ROOM_SETTINGS = Object.freeze({
+  roomSize: 5,
+  seatingMode: SEATING_MODES.RANDOMIZED,
+  mistakeMode: MISTAKE_MODES.FREE_FORM,
+  startingCards: 7,
+  turnTimeout: 30,
+  stackDraw: false,
+  drawUntilPlayable: false
+});

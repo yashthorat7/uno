@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: uno-web
+    runtime: node
+    region: singapore
+    plan: free
+    buildCommand: pnpm install --frozen-lockfile && pnpm build
+    startCommand: pnpm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 22
+      - key: FAMILY_PASSCODE
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: CF_REALTIME_APP_ID
+        sync: false
+      - key: CF_REALTIME_API_TOKEN
+        sync: false
