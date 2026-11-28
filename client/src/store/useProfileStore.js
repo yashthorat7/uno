@@ -2,14 +2,11 @@ import { create } from 'zustand';
 import {
   DEFAULT_ROOM_SETTINGS,
   GRAPHICS_MODES,
-  LIMITS,
-  MISTAKE_MODES,
-  SEATING_MODES,
-  TURN_TIMEOUTS,
   createRandomAvatarConfig,
-  getAvatarAccent,
   pickRandomAnimalName,
-  sanitizeAvatarConfig
+  sanitizeAvatarConfig,
+  sanitizePlayerName,
+  sanitizeRoomSettings
 } from '@uno/shared';
 import { readStorage, writeStorage } from '@/utils/storage.js';
 
@@ -22,27 +19,13 @@ const DEFAULT_SETTINGS = {
 };
 
 function sanitizeRoomPrefs(raw = {}) {
+  const sanitized = sanitizeRoomSettings(raw, DEFAULT_ROOM_SETTINGS);
   return {
-    roomSize: Math.max(
-      LIMITS.MIN_PLAYERS,
-      Math.min(LIMITS.MAX_PLAYERS, Number(raw.roomSize) || DEFAULT_ROOM_SETTINGS.roomSize)
-    ),
-    startingCards: Math.max(
-      LIMITS.MIN_STARTING_CARDS,
-      Math.min(
-        LIMITS.MAX_STARTING_CARDS,
-        Number(raw.startingCards) || DEFAULT_ROOM_SETTINGS.startingCards
-      )
-    ),
-    turnTimeout: TURN_TIMEOUTS.includes(Number(raw.turnTimeout))
-      ? Number(raw.turnTimeout)
-      : DEFAULT_ROOM_SETTINGS.turnTimeout,
-    seatingMode: Object.values(SEATING_MODES).includes(raw.seatingMode)
-      ? raw.seatingMode
-      : DEFAULT_ROOM_SETTINGS.seatingMode,
-    mistakeMode: Object.values(MISTAKE_MODES).includes(raw.mistakeMode)
-      ? raw.mistakeMode
-      : DEFAULT_ROOM_SETTINGS.mistakeMode,
+    roomSize: sanitized.roomSize,
+    startingCards: sanitized.startingCards,
+    turnTimeout: sanitized.turnTimeout,
+    seatingMode: sanitized.seatingMode,
+    mistakeMode: sanitized.mistakeMode,
     voiceCall:
       raw.voiceDefaulted && typeof raw.voiceCall === 'boolean'
         ? raw.voiceCall
@@ -52,16 +35,25 @@ function sanitizeRoomPrefs(raw = {}) {
 }
 
 function createFreshProfile() {
-  const avatarConfig = createRandomAvatarConfig();
   return {
     sessionToken: null,
     isFirstUser: true,
     name: pickRandomAnimalName(),
-    accentColor: getAvatarAccent(avatarConfig),
-    avatarConfig,
+    avatarConfig: createRandomAvatarConfig(),
     settings: { ...DEFAULT_SETTINGS },
     roomPrefs: sanitizeRoomPrefs()
   };
+}
+
+function persist(state) {
+  writeStorage(PROFILE_KEY, {
+    sessionToken: state.sessionToken,
+    isFirstUser: state.isFirstUser,
+    name: state.name,
+    avatarConfig: state.avatarConfig,
+    settings: state.settings,
+    roomPrefs: state.roomPrefs
+  });
 }
 
 function loadInitialProfile() {
@@ -74,17 +66,12 @@ function loadInitialProfile() {
     return fresh;
   }
 
-  const avatarConfig = sanitizeAvatarConfig(saved.avatarConfig || createRandomAvatarConfig());
   const rawSettings = saved.settings || {};
   return {
     sessionToken: typeof saved.sessionToken === 'string' ? saved.sessionToken : null,
     isFirstUser: typeof saved.isFirstUser === 'boolean' ? saved.isFirstUser : false,
-    name:
-      typeof saved.name === 'string' && saved.name.trim()
-        ? saved.name.trim().slice(0, LIMITS.NAME_MAX_LEN)
-        : pickRandomAnimalName(),
-    accentColor: getAvatarAccent(avatarConfig),
-    avatarConfig,
+    name: sanitizePlayerName(saved.name, pickRandomAnimalName()),
+    avatarConfig: sanitizeAvatarConfig(saved.avatarConfig || createRandomAvatarConfig()),
     settings: {
       gyro: Boolean(rawSettings.gyro),
       sfx: rawSettings.sfx === undefined ? DEFAULT_SETTINGS.sfx : Boolean(rawSettings.sfx),
@@ -94,18 +81,6 @@ function loadInitialProfile() {
     },
     roomPrefs: sanitizeRoomPrefs(saved.roomPrefs)
   };
-}
-
-function persist(state) {
-  writeStorage(PROFILE_KEY, {
-    sessionToken: state.sessionToken,
-    isFirstUser: state.isFirstUser,
-    name: state.name,
-    accentColor: state.accentColor,
-    avatarConfig: state.avatarConfig,
-    settings: state.settings,
-    roomPrefs: state.roomPrefs
-  });
 }
 
 export const useProfileStore = create((set, get) => ({
@@ -129,12 +104,7 @@ export const useProfileStore = create((set, get) => ({
 
   setName(rawName) {
     const prevName = get().name;
-    const clean =
-      String(rawName || '')
-        .trim()
-        .slice(0, LIMITS.NAME_MAX_LEN) ||
-      prevName ||
-      pickRandomAnimalName();
+    const clean = sanitizePlayerName(rawName, prevName || pickRandomAnimalName());
     if (clean === prevName) return;
     set({ name: clean, isFirstUser: false });
     persist({ ...get(), name: clean, isFirstUser: false });
@@ -151,9 +121,8 @@ export const useProfileStore = create((set, get) => ({
       (k) => avatarConfig[k]?.s !== prev[k]?.s || avatarConfig[k]?.c !== prev[k]?.c
     );
     if (!changed) return;
-    const accentColor = getAvatarAccent(avatarConfig);
-    set({ avatarConfig, accentColor, isFirstUser: false });
-    persist({ ...get(), avatarConfig, accentColor, isFirstUser: false });
+    set({ avatarConfig, isFirstUser: false });
+    persist({ ...get(), avatarConfig, isFirstUser: false });
   },
 
   updateSettings(patch) {

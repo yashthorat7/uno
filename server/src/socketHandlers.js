@@ -1,109 +1,46 @@
-import { DANCE_EMOTES, EVENTS, FACE_EMOTES } from '@uno/shared';
+import { EVENTS, FACE_EMOTES, normalizeRoomCode } from '@uno/shared';
 import { verifyToken } from './auth.js';
 import { config } from './config.js';
+import { createRoomCoordinator } from './roomCoordinator.js';
 import { createUnoMatch } from './unoEngine.js';
 import { createVoiceRoomRegistry } from './voice.js';
 
-const VALID_FACES = new Set(FACE_EMOTES.map((f) => f.id));
-const VALID_DANCES = new Set(DANCE_EMOTES.map((d) => d.id));
+const FACE_BY_ID = new Map(FACE_EMOTES.map((f) => [f.id, f]));
 
 export function registerSocketHandlers(
   io,
   roomManager,
   voteManager,
-  voiceRegistry = createVoiceRoomRegistry()
+  voiceRegistry = createVoiceRoomRegistry(),
+  coordinator = createRoomCoordinator({
+    io,
+    roomManager,
+    voiceRegistry,
+    getVoteManager: () => voteManager
+  })
 ) {
   const activeSocketsByClient = new Map();
 
-  function broadcastActiveRooms() {
-    io.emit?.(EVENTS.ROOMS_ACTIVE, roomManager.getActiveRooms());
-  }
-
-  function broadcastRoomState(room) {
-    io.to(room.code).emit(EVENTS.ROOM_STATE, roomManager.serializeRoom(room));
-  }
-
-  function sendSnapshots(room) {
-    if (!room.match) return;
-    for (const seat of room.seats) {
-      if (!seat.socketId) continue;
-      io.to(seat.socketId).emit(EVENTS.GAME_SNAPSHOT, room.match.getSnapshotFor(seat.id));
-    }
-  }
-
-  function emitDelta(room, result) {
-    if (!result || !room.match) return;
-    const affectedSet = new Set(result.affectedIds || []);
-    const base = { ...result };
-    delete base.affectedIds;
-
-    for (const seat of room.seats) {
-      if (!seat.socketId) continue;
-      const payload = affectedSet.has(seat.id)
-        ? {
-            ...base,
-            hand: room.match.getHand(seat.id),
-            unoCalled: room.match.isUnoCalled(seat.id)
-          }
-        : base;
-      io.to(seat.socketId).emit(EVENTS.GAME_DELTA, payload);
-    }
-
-    if (result.kind === 'play' && result.card?.color === 'wild') {
-      io.to(room.code).emit(EVENTS.GAME_WILD_CALL, {
-        playerId: result.actorId,
-        playerName: result.actorName,
-        color: result.activeColor
-      });
-    }
-
-    if (result.over && result.podium?.length) {
-      io.to(room.code).emit(EVENTS.GAME_OVER, { podium: result.podium });
-      voteManager.clearRoom(room.code);
-    }
-  }
-
-  function syncVoiceLeave(code, playerId) {
-    const peers = voiceRegistry.leave(code, playerId);
-    if (peers) io.to(code).emit(EVENTS.VOICE_PEERS, { peers });
-  }
-
-  function cleanupRoomResources(room) {
-    room.match?.dispose();
-    voteManager.clearRoom(room.code);
-    voiceRegistry.clearRoom(room.code);
-  }
-
-  function finalizeDeparture(res) {
-    if (!res) return;
-    if (res.empty) {
-      if (!res.retained) {
-        cleanupRoomResources(res.room);
-      } else {
-        syncVoiceLeave(res.room.code, res.playerId);
-      }
-      broadcastActiveRooms();
-      return;
-    }
-    handlePlayerRemoval(res.room, res.playerId, 'left');
-  }
-
   roomManager.setOnRoomExpired?.((room) => {
-    cleanupRoomResources(room);
-    broadcastActiveRooms();
+    coordinator.cleanupRoomResources(room);
   });
 
-  function handlePlayerRemoval(room, playerId, reason) {
-    syncVoiceLeave(room.code, playerId);
-    const matchUpdate = room.match ? room.match.removePlayer(playerId) : null;
-    if (reason === 'kicked') {
-      io.to(room.code).emit(EVENTS.PLAYER_KICKED, { playerId });
+  function startRoomMatch(room) {
+    room.match = createUnoMatch(room.seats, room.settings, {
+      onTurnTimeout: (timeoutRes) => coordinator.emitDelta(room, timeoutRes)
+    });
+  }
+
+  function rejectOrEmitPlay(socket, room, playerId, payload) {
+    const res = room.match.playCards(playerId, payload);
+    if (res.status === 'rejected') {
+      socket.emit(EVENTS.GAME_REJECTED, {
+        hand: room.match.getHand(playerId),
+        unoCalled: room.match.isUnoCalled(playerId)
+      });
+      return;
     }
-    broadcastRoomState(room);
-    if (matchUpdate && room.match) {
-      emitDelta(room, { kind: 'sync', ...matchUpdate, affectedIds: [] });
-    }
-    broadcastActiveRooms();
+    coordinator.emitDelta(room, res);
   }
 
   io.on('connection', (socket) => {
@@ -113,7 +50,7 @@ export function registerSocketHandlers(
       const prevRoom = roomManager.leaveRoom(prevSocket.id, { keepEmptyLobby: true });
       if (prevRoom) {
         prevSocket.leave(prevRoom.room.code);
-        finalizeDeparture(prevRoom);
+        coordinator.finalizeDeparture(prevRoom);
       }
       prevSocket.emit(EVENTS.TAB_REPLACED);
       prevSocket.disconnect(true);
@@ -145,35 +82,26 @@ export function registerSocketHandlers(
       }
     });
 
-    socket.emit(EVENTS.ROOMS_ACTIVE, roomManager.getActiveRooms());
-
-    socket.on(EVENTS.ROOMS_LIST, () => {
-      socket.emit(EVENTS.ROOMS_ACTIVE, roomManager.getActiveRooms());
-    });
-
     socket.on(EVENTS.ROOM_CREATE, ({ settings, profile } = {}) => {
       const prev = roomManager.leaveRoom(socket.id);
       if (prev) {
         socket.leave(prev.room.code);
-        finalizeDeparture(prev);
+        coordinator.finalizeDeparture(prev);
       }
 
       const room = roomManager.createRoom(socket.id, { id: clientId, ...profile }, settings);
       socket.join(room.code);
-      broadcastRoomState(room);
-      broadcastActiveRooms();
+      coordinator.broadcastRoomState(room);
     });
 
     socket.on(EVENTS.ROOM_JOIN, ({ code, profile } = {}) => {
-      const cleanCode = String(code || '')
-        .trim()
-        .toUpperCase();
+      const cleanCode = normalizeRoomCode(code);
       const current = roomManager.getRoomBySocket(socket.id);
       if (current && current.room.code !== cleanCode) {
         const prev = roomManager.leaveRoom(socket.id, { keepEmptyLobby: true });
         if (prev) {
           socket.leave(prev.room.code);
-          finalizeDeparture(prev);
+          coordinator.finalizeDeparture(prev);
         }
       }
 
@@ -184,20 +112,15 @@ export function registerSocketHandlers(
       }
 
       socket.join(res.room.code);
-      broadcastRoomState(res.room);
-      broadcastActiveRooms();
-      if (res.room.status === 'playing' && res.room.match) {
-        socket.emit(EVENTS.GAME_SNAPSHOT, res.room.match.getSnapshotFor(clientId));
-        const activeVote = voteManager.getActiveVote(res.room.code);
-        if (activeVote) socket.emit(EVENTS.VOTE_STATE, activeVote);
-      }
+      coordinator.broadcastRoomState(res.room);
+      coordinator.syncActiveMatchToSocket(socket, res.room, clientId);
     });
 
     socket.on(EVENTS.ROOM_LEAVE, () => {
       const res = roomManager.leaveRoom(socket.id, { keepEmptyLobby: true });
       if (!res) return;
       socket.leave(res.room.code);
-      finalizeDeparture(res);
+      coordinator.finalizeDeparture(res);
     });
 
     socket.on(EVENTS.ROOM_UPDATE_SETTINGS, (patch) => {
@@ -207,43 +130,29 @@ export function registerSocketHandlers(
         voiceRegistry.clearRoom(room.code);
         io.to(room.code).emit(EVENTS.VOICE_PEERS, { peers: [] });
       }
-      broadcastRoomState(room);
+      coordinator.broadcastRoomState(room);
     });
 
     socket.on(EVENTS.ROOM_REORDER_SEATS, (payload) => {
       const room = roomManager.reorderSeats(socket.id, payload || {});
-      if (room) broadcastRoomState(room);
+      if (room) coordinator.broadcastRoomState(room);
     });
 
     socket.on(EVENTS.ROOM_KICK, ({ targetId } = {}) => {
       const res = roomManager.kickPlayer(socket.id, targetId);
       if (!res) return;
       const { room, target, empty } = res;
-      if (target.socketId) {
-        const targetSocket = io.sockets.sockets.get(target.socketId);
-        targetSocket?.leave(room.code);
-        targetSocket?.emit(EVENTS.PLAYER_KICKED, { playerId: target.id, self: true });
-      }
-      syncVoiceLeave(room.code, target.id);
-      const matchUpdate = room.match ? room.match.removePlayer(target.id) : null;
+      coordinator.notifyAndDetachSocket(room.code, target.socketId, target.id);
       if (empty) {
-        room.match?.dispose();
-        voteManager.clearRoom(room.code);
-        voiceRegistry.clearRoom(room.code);
-        broadcastActiveRooms();
+        coordinator.cleanupRoomResources(room);
         return;
       }
-      io.to(room.code).emit(EVENTS.PLAYER_KICKED, { playerId: target.id });
-      broadcastRoomState(room);
-      if (matchUpdate && room.match) {
-        emitDelta(room, { kind: 'sync', ...matchUpdate, affectedIds: [] });
-      }
-      broadcastActiveRooms();
+      coordinator.handlePlayerRemoval(room, target.id, 'kicked');
     });
 
     socket.on(EVENTS.ROOM_SET_READY, () => {
       const room = roomManager.toggleReady(socket.id);
-      if (room) broadcastRoomState(room);
+      if (room) coordinator.broadcastRoomState(room);
     });
 
     socket.on(EVENTS.ROOM_START, () => {
@@ -253,10 +162,8 @@ export function registerSocketHandlers(
 
       if (room.status === 'playing' && room.match?.isOver() && room.hostId === playerId) {
         room.match.dispose();
-        room.match = createUnoMatch(room.seats, room.settings, {
-          onTurnTimeout: (timeoutRes) => emitDelta(room, timeoutRes)
-        });
-        sendSnapshots(room);
+        startRoomMatch(room);
+        coordinator.sendSnapshots(room);
         return;
       }
 
@@ -266,12 +173,9 @@ export function registerSocketHandlers(
         return;
       }
 
-      room.match = createUnoMatch(room.seats, room.settings, {
-        onTurnTimeout: (timeoutRes) => emitDelta(room, timeoutRes)
-      });
-      sendSnapshots(room);
-      broadcastRoomState(room);
-      broadcastActiveRooms();
+      startRoomMatch(room);
+      coordinator.sendSnapshots(room);
+      coordinator.broadcastRoomState(room);
     });
 
     socket.on(EVENTS.GAME_SYNC, () => {
@@ -279,58 +183,36 @@ export function registerSocketHandlers(
       if (!found) return;
       const { room, playerId } = found;
       socket.emit(EVENTS.ROOM_STATE, roomManager.serializeRoom(room));
-      if (room.status === 'playing' && room.match) {
-        socket.emit(EVENTS.GAME_SNAPSHOT, room.match.getSnapshotFor(playerId));
-        const activeVote = voteManager.getActiveVote(room.code);
-        if (activeVote) socket.emit(EVENTS.VOTE_STATE, activeVote);
-      }
+      coordinator.syncActiveMatchToSocket(socket, room, playerId);
     });
 
     socket.on(EVENTS.GAME_PLAY, (payload) => {
       const found = roomManager.getRoomBySocket(socket.id);
-      if (!found || !found.room.match) return;
-      const res = found.room.match.playCards(found.playerId, payload);
-      if (res.status === 'rejected') {
-        socket.emit(EVENTS.GAME_REJECTED, {
-          hand: found.room.match.getHand(found.playerId),
-          unoCalled: found.room.match.isUnoCalled(found.playerId)
-        });
-        return;
-      }
-      emitDelta(found.room, res);
+      if (found?.room.match) rejectOrEmitPlay(socket, found.room, found.playerId, payload);
     });
 
     socket.on(EVENTS.GAME_PICK_WILD, (payload) => {
       const found = roomManager.getRoomBySocket(socket.id);
-      if (!found || !found.room.match) return;
-      const res = found.room.match.playCards(found.playerId, payload);
-      if (res.status === 'rejected') {
-        socket.emit(EVENTS.GAME_REJECTED, {
-          hand: found.room.match.getHand(found.playerId),
-          unoCalled: found.room.match.isUnoCalled(found.playerId)
-        });
-        return;
-      }
-      emitDelta(found.room, res);
+      if (found?.room.match) rejectOrEmitPlay(socket, found.room, found.playerId, payload);
     });
 
     socket.on(EVENTS.GAME_DRAW, () => {
       const found = roomManager.getRoomBySocket(socket.id);
-      if (!found || !found.room.match) return;
+      if (!found?.room.match) return;
       const res = found.room.match.draw(found.playerId);
-      if (res) emitDelta(found.room, res);
+      if (res) coordinator.emitDelta(found.room, res);
     });
 
     socket.on(EVENTS.GAME_PASS, () => {
       const found = roomManager.getRoomBySocket(socket.id);
-      if (!found || !found.room.match) return;
+      if (!found?.room.match) return;
       const res = found.room.match.pass(found.playerId);
-      if (res) emitDelta(found.room, res);
+      if (res) coordinator.emitDelta(found.room, res);
     });
 
     socket.on(EVENTS.GAME_CALL_UNO, () => {
       const found = roomManager.getRoomBySocket(socket.id);
-      if (!found || !found.room.match) return;
+      if (!found?.room.match) return;
       const res = found.room.match.callUno(found.playerId);
       if (!res) return;
       if (res.kind === 'uno') {
@@ -340,7 +222,7 @@ export function registerSocketHandlers(
         });
         return;
       }
-      emitDelta(found.room, res);
+      coordinator.emitDelta(found.room, res);
     });
 
     socket.on(EVENTS.VOTE_START, ({ targetId, kind } = {}) => {
@@ -375,24 +257,15 @@ export function registerSocketHandlers(
 
     socket.on(EVENTS.AVATAR_EMOTE, (payload) => {
       const found = roomManager.getRoomBySocket(socket.id);
-      if (!found) return;
-      const type = payload?.type;
-      const id = payload?.id;
-      if (type === 'face' && VALID_FACES.has(id)) {
-        const face = FACE_EMOTES.find((f) => f.id === id);
-        socket.to(found.room.code).emit(EVENTS.AVATAR_EMOTE, {
-          playerId: found.playerId,
-          type: 'face',
-          id: face.id,
-          glyph: face.glyph
-        });
-      } else if (type === 'dance' && VALID_DANCES.has(id)) {
-        socket.to(found.room.code).emit(EVENTS.AVATAR_EMOTE, {
-          playerId: found.playerId,
-          type: 'dance',
-          id
-        });
-      }
+      if (!found || payload?.type !== 'face') return;
+      const face = FACE_BY_ID.get(payload.id);
+      if (!face) return;
+      socket.to(found.room.code).emit(EVENTS.AVATAR_EMOTE, {
+        playerId: found.playerId,
+        type: 'face',
+        id: face.id,
+        glyph: face.glyph
+      });
     });
 
     socket.on(EVENTS.VOICE_JOIN, () => {
@@ -405,7 +278,7 @@ export function registerSocketHandlers(
     socket.on(EVENTS.VOICE_LEAVE, () => {
       const found = roomManager.getRoomBySocket(socket.id);
       if (!found) return;
-      syncVoiceLeave(found.room.code, found.playerId);
+      coordinator.syncVoiceLeave(found.room.code, found.playerId);
     });
 
     socket.on(EVENTS.VOICE_SIGNAL, ({ targetId, description, candidate } = {}) => {
@@ -427,7 +300,7 @@ export function registerSocketHandlers(
       if (activeSocketsByClient.get(clientId) === socket) {
         activeSocketsByClient.delete(clientId);
       }
-      roomManager.disconnectPlayer(socket.id, finalizeDeparture);
+      roomManager.disconnectPlayer(socket.id, coordinator.finalizeDeparture);
     });
   });
 }

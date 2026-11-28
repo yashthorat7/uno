@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeSeatingLayout } from '../client/src/game3d/seatingLayout.js';
+import { computeSeatingLayout } from '../client/src/game3d/room/seatingLayout.js';
 
 describe('computeSeatingLayout', () => {
   it('places exactly 2 players when 2 seats exist and never pads with 4 default players', () => {

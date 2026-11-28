@@ -1,5 +1,12 @@
 import { create } from 'zustand';
-import { EVENTS, LIMITS } from '@uno/shared';
+import {
+  EVENTS,
+  LIMITS,
+  clampInt,
+  normalizeRoomCode,
+  normalizeSeatSlots,
+  reorderSeatList
+} from '@uno/shared';
 import { createBotMatch, stopBotMatch } from '@/game/botMatch.js';
 import { emitSocket } from '@/net/socket.js';
 import { setVoiceMuted, syncSpeakerSuppression } from '@/net/voiceClient.js';
@@ -15,33 +22,23 @@ import {
 
 let pendingHostKey = null;
 
-function moveItem(list, fromIdx, toIdx) {
-  const next = [...list];
-  const [item] = next.splice(fromIdx, 1);
-  next.splice(toIdx, 0, item);
-  return next;
-}
+const INITIAL_VOICE = {
+  muted: false,
+  speakerMuted: false,
+  mutedPeers: {},
+  connected: false,
+  speakers: {}
+};
 
 export const useRoomStore = create((set, get) => ({
-  activeRooms: [],
   currentRoom: null,
   seats: [],
   myId: getClientId(),
   roomError: null,
-  voice: {
-    muted: false,
-    speakerMuted: false,
-    mutedPeers: {},
-    connected: false,
-    speakers: {}
-  },
+  voice: { ...INITIAL_VOICE },
 
   setMyId(myId) {
     set({ myId });
-  },
-
-  setActiveRooms(activeRooms) {
-    set({ activeRooms });
   },
 
   setRoomState(room) {
@@ -87,12 +84,8 @@ export const useRoomStore = create((set, get) => ({
       currentRoom: null,
       seats: [],
       roomError: null,
-      voice: { muted: false, speakerMuted: false, mutedPeers: {}, connected: false, speakers: {} }
+      voice: { ...INITIAL_VOICE }
     });
-  },
-
-  requestRooms() {
-    emitSocket(EVENTS.ROOMS_LIST);
   },
 
   createRoom(settings, profile) {
@@ -133,10 +126,7 @@ export const useRoomStore = create((set, get) => ({
 
   joinRoom(rawCode, profile) {
     stopBotMatch();
-    const code = String(rawCode || '')
-      .trim()
-      .toUpperCase()
-      .slice(0, LIMITS.ROOM_CODE_LEN);
+    const code = normalizeRoomCode(rawCode);
     if (code.length !== LIMITS.ROOM_CODE_LEN) return false;
     set({ roomError: null });
     const lastRoom = readLastRoom();
@@ -158,12 +148,14 @@ export const useRoomStore = create((set, get) => ({
     const cur = room.settings || {};
     const nextRoomSize =
       patch.roomSize !== undefined
-        ? Math.max(
-            minRoomSize,
-            Math.min(LIMITS.MAX_PLAYERS, Math.round(Number(patch.roomSize) || cur.roomSize))
-          )
+        ? clampInt(patch.roomSize, minRoomSize, LIMITS.MAX_PLAYERS, cur.roomSize)
         : cur.roomSize;
+    const nextSeats = normalizeSeatSlots(
+      get().seats.map((s) => ({ ...s })),
+      nextRoomSize
+    );
     set({
+      seats: nextSeats,
       currentRoom: {
         ...room,
         settings: { ...cur, ...patch, roomSize: nextRoomSize }
@@ -178,15 +170,15 @@ export const useRoomStore = create((set, get) => ({
     emitSocket(EVENTS.ROOM_KICK, { targetId });
   },
 
-  reorderSeats(activeId, overId) {
-    if (!activeId || !overId || activeId === overId) return;
-    const seats = get().seats;
-    const oldIndex = seats.findIndex((s) => s.id === activeId);
-    const newIndex = seats.findIndex((s) => s.id === overId);
-    if (oldIndex >= 0 && newIndex >= 0) {
-      set({ seats: moveItem(seats, oldIndex, newIndex) });
-      emitSocket(EVENTS.ROOM_REORDER_SEATS, { activeId, overId });
-    }
+  reorderSeats(activeId, target) {
+    const room = get().currentRoom;
+    if (!activeId || !room) return;
+    const payload =
+      typeof target === 'number' ? { activeId, toSlot: target } : { activeId, overId: target };
+    const nextSeats = reorderSeatList(get().seats, room.settings?.roomSize || 10, payload);
+    if (!nextSeats) return;
+    set({ seats: nextSeats });
+    emitSocket(EVENTS.ROOM_REORDER_SEATS, payload);
   },
 
   toggleReady() {

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AVATAR_CATEGORIES, LIMITS, getAvailableColors, isEyesHiddenByFace } from '@uno/shared';
-import { NoneIcon, PencilIcon } from '@/components/Icons.jsx';
-import { HeaderBar, PageShell } from '@/components/PageShell.jsx';
-import { PatternBackdrop } from '@/components/PatternBackdrop.jsx';
+import { NoneIcon, PencilIcon } from '@/components/icons/index.js';
+import { HeaderBar, PageShell } from '@/components/layout/PageShell.jsx';
+import { PatternBackdrop } from '@/components/layout/PatternBackdrop.jsx';
 import { useProfileStore } from '@/store/useProfileStore.js';
 import { tapHaptic } from '@/utils/haptics.js';
 
@@ -113,16 +113,17 @@ export function AvatarPage({ onBack }) {
     let instance = null;
     let thumbInst = null;
 
-    Promise.all([import('@/game3d/avatarBuilder.js'), import('@/game3d/avatarThumbnails.js')]).then(
-      ([{ createAvatarPreview }, { createThumbnailRenderer }]) => {
-        if (!mounted || !stageRef.current) return;
-        instance = createAvatarPreview(stageRef.current, useProfileStore.getState().avatarConfig);
-        previewRef.current = instance;
-        thumbInst = createThumbnailRenderer();
-        thumbRendererRef.current = thumbInst;
-        setStageReady(true);
-      }
-    );
+    Promise.all([
+      import('@/game3d/avatar/avatarBuilder.js'),
+      import('@/game3d/avatar/avatarThumbnails.js')
+    ]).then(([{ createAvatarPreview }, { createThumbnailRenderer }]) => {
+      if (!mounted || !stageRef.current) return;
+      instance = createAvatarPreview(stageRef.current, useProfileStore.getState().avatarConfig);
+      previewRef.current = instance;
+      thumbInst = createThumbnailRenderer();
+      thumbRendererRef.current = thumbInst;
+      setStageReady(true);
+    });
 
     return () => {
       mounted = false;

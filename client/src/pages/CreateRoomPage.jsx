@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { HeaderBar, PageShell } from '@/components/PageShell.jsx';
-import { PatternBackdrop } from '@/components/PatternBackdrop.jsx';
-import { PushButton } from '@/components/PushButton.jsx';
-import { RoomSettingsFields } from '@/components/RoomSettingsFields.jsx';
+import { HeaderBar, PageShell } from '@/components/layout/PageShell.jsx';
+import { PatternBackdrop } from '@/components/layout/PatternBackdrop.jsx';
+import { PushButton } from '@/components/ui/PushButton.jsx';
+import { RoomSettingsFields } from '@/components/ui/RoomSettingsFields.jsx';
+import { useCyclingDots } from '@/hooks/useCyclingDots.js';
 import { useProfileStore } from '@/store/useProfileStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
 
@@ -18,23 +19,11 @@ export function CreateRoomPage({ mode = 'multiplayer', onBack }) {
 
   const [draft, setDraft] = useState(() => ({ ...roomPrefs }));
   const [busy, setBusy] = useState(false);
-  const [dots, setDots] = useState(0);
+  const dots = useCyclingDots(busy);
 
   useEffect(() => {
     if (roomError) setBusy(false);
   }, [roomError]);
-
-  useEffect(() => {
-    if (!busy) {
-      setDots(0);
-      return undefined;
-    }
-    setDots(1);
-    const id = setInterval(() => {
-      setDots((d) => (d + 1) % 4);
-    }, 350);
-    return () => clearInterval(id);
-  }, [busy]);
 
   function handlePatch(patch) {
     setDraft((prev) => {

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { AVATAR_CATEGORIES } from '@uno/shared';
-import { getAvatarGeos } from '../client/src/game3d/avatarGeos.js';
-import { buildStylizedAvatar } from '../client/src/game3d/avatarModel.js';
-import { getThumbCameraFraming } from '../client/src/game3d/avatarThumbnails.js';
+import { getAvatarGeos } from '../client/src/game3d/avatar/avatarGeos.js';
+import { buildStylizedAvatar } from '../client/src/game3d/avatar/avatarModel.js';
+import { getThumbCameraFraming } from '../client/src/game3d/avatar/avatarThumbnails.js';
 
 describe('avatar 3D geometry & thumbnail framing invariants', () => {
   it('keeps monkey cap cutout completely clear of eyes, nose, and smile', () => {

@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { createGazeController, DEFAULT_PITCH } from '../client/src/game3d/gazeController.js';
+import {
+  createGazeController,
+  DEFAULT_PITCH
+} from '../client/src/game3d/interaction/gazeController.js';
 
 describe('gazeController gyro', () => {
   let listeners;

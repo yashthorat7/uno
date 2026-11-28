@@ -1,0 +1,60 @@
+{
+  "ghostConfig": {
+    "skin": { "s": 1, "c": "#DCE2EC" },
+    "head": { "s": 0, "c": "#CFD7E5" },
+    "eyes": { "s": 1, "c": "#B9C4D6" },
+    "face": { "s": 1, "c": "#B9C4D6" },
+    "body": { "s": 1, "c": "#CFD7E5" },
+    "wrist": { "s": 0, "c": "#CFD7E5" },
+    "legs": { "s": 1, "c": "#C5CEDF" }
+  },
+  "neutralThumbBase": {
+    "skin": { "s": 1, "c": "#F2C8AA" },
+    "head": { "s": 0, "c": "#2C1D17" },
+    "eyes": { "s": 1, "c": "#1A1C24" },
+    "face": { "s": 1, "c": "#1E202B" },
+    "body": { "s": 1, "c": "#CBD5E1" },
+    "wrist": { "s": 0, "c": "#E5A93B" },
+    "legs": { "s": 1, "c": "#64748B" }
+  },
+  "ghostColorsHex": {
+    "skin": 14212841,
+    "nose": 13621221,
+    "body": 13621221,
+    "bodyTrim": 12831964,
+    "legs": 12963551,
+    "legsTrim": 12174550,
+    "head": 13621221,
+    "headTrim": 12831964,
+    "underHair": 13621221,
+    "eyes": 12174550,
+    "face": 12174550,
+    "faceTrim": 12174550,
+    "wrist": 12831964,
+    "wristTrim": 12174550,
+    "sock": 14212841,
+    "dark": 12174550,
+    "white": 14212841
+  },
+  "paperCapPalettes": {
+    "1": { "color": 16173124, "emissive": 8015878 },
+    "2": { "color": 14476526, "emissive": 3885144 },
+    "3": { "color": 13665084, "emissive": 5384200 }
+  },
+  "thumbFraming": {
+    "skin": { "fov": 28, "pos": [0.22, 0.76, 0.94], "look": [0, 0.69, 0.02] },
+    "headBack": { "fov": 28, "pos": [0.7, 0.82, 0.78], "look": [0, 0.71, -0.04] },
+    "headMask": { "fov": 28, "pos": [0.3, 0.78, 1.02], "look": [0, 0.7, 0.01] },
+    "headPhones": { "fov": 28, "pos": [0.46, 0.84, 0.94], "look": [0, 0.74, 0] },
+    "headDefault": { "fov": 28, "pos": [0.34, 0.84, 1.04], "look": [0, 0.74, 0] },
+    "eyesVisor": { "fov": 25, "pos": [0.18, 0.04, 0.98], "look": [0, 0.012, 0.14] },
+    "eyesDefault": { "fov": 24, "pos": [0.05, 0.024, 0.92], "look": [0, 0.012, 0.2] },
+    "faceOxygen": { "fov": 28, "pos": [0.24, 0.67, 0.96], "look": [0, 0.62, 0.14] },
+    "faceMask": { "fov": 27, "pos": [0.24, 0.7, 0.92], "look": [0, 0.66, 0.1] },
+    "faceDefault": { "fov": 26, "pos": [0.18, 0.68, 0.84], "look": [0, 0.64, 0.14] },
+    "body": { "fov": 29, "pos": [0.28, 0.48, 1.28], "look": [0, 0.35, 0.02] },
+    "wristDual": { "fov": 24, "pos": [0, 0.36, 0.86], "look": [0, 0.22, 0.18] },
+    "wristDefault": { "fov": 20, "pos": [0.58, 0.34, 0.56], "look": [0.23, 0.22, 0.185] },
+    "legs": { "fov": 30, "pos": [0.3, 0.44, 1.24], "look": [0, 0.12, 0.12] }
+  }
+}

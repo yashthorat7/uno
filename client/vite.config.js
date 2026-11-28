@@ -10,7 +10,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'robots.txt', 'icons/*.png'],
+      includeAssets: ['favicon.svg', 'robots.txt', 'icons/*.png', 'svg/**/*.svg'],
       manifest: {
         name: 'Uno',
         short_name: 'Uno',

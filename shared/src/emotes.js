@@ -8,12 +8,3 @@ export const FACE_EMOTES = Object.freeze([
   { id: 'love', glyph: '😍' },
   { id: 'sleep', glyph: '😴' }
 ]);
-
-export const DANCE_EMOTES = Object.freeze([
-  { id: 'bounce', label: 'Bounce' },
-  { id: 'wiggle', label: 'Wiggle' },
-  { id: 'nod', label: 'Nod' },
-  { id: 'cheer', label: 'Cheer' },
-  { id: 'spin', label: 'Spin' },
-  { id: 'wave', label: 'Wave' }
-]);

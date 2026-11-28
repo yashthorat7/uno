@@ -1,4 +1,4 @@
-import { LIMITS, UNO_COLORS } from './constants.js';
+import { LIMITS, MISTAKE_MODES, UNO_COLORS } from './constants.js';
 
 export const NUMBER_VALUES = Object.freeze(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
 export const ACTION_VALUES = Object.freeze(['skip', 'reverse', '+2']);
@@ -46,10 +46,40 @@ export function createShoe(playerCount, startingCards) {
   return shuffleCards(shoe);
 }
 
+export function pullCardsFromShoe(deck, discardPile, count) {
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    if (deck.length === 0 && discardPile.length > 1) {
+      const top = discardPile.pop();
+      const recycled = discardPile.splice(0);
+      discardPile.push(top);
+      shuffleCards(recycled);
+      deck.push(...recycled);
+    }
+    const card = deck.pop();
+    if (card) out.push(card);
+  }
+  return out;
+}
+
 export function isLegalPlay(card, topCard, activeColor) {
   if (!card) return false;
   if (!topCard || card.color === 'wild') return true;
   return card.color === activeColor || card.value === topCard.value;
+}
+
+export function isStackPlayable(card, topCard, pendingDraw, settings) {
+  if (!card || !topCard || !settings?.stackDraw || pendingDraw <= 0) return false;
+  if (topCard.value === '+2') return card.value === '+2' || card.value === 'wild4';
+  if (topCard.value === 'wild4') return card.value === 'wild4';
+  return false;
+}
+
+export function isPlayLegalForSettings(card, topCard, activeColor, pendingDraw, settings) {
+  if (!card) return false;
+  if (settings?.mistakeMode === MISTAKE_MODES.FULL_FREEDOM) return true;
+  if (pendingDraw > 0) return isStackPlayable(card, topCard, pendingDraw, settings);
+  return isLegalPlay(card, topCard, activeColor);
 }
 
 export function canTwinMerge(first, second) {

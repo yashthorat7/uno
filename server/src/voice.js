@@ -1,11 +1,6 @@
+import { DEFAULT_ICE_SERVERS } from '@uno/shared';
 import { requireAuth } from './auth.js';
 import { config } from './config.js';
-
-export const DEFAULT_ICE_SERVERS = Object.freeze([
-  { urls: 'stun:stun.cloudflare.com:3478' },
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' }
-]);
 
 const METERED_CACHE_TTL_MS = 10 * 60_000;
 let meteredCache = { expiresAt: 0, servers: null };
@@ -83,8 +78,7 @@ export function createVoiceRoomRegistry() {
     },
 
     clearRoom(code) {
-      if (!code) return;
-      rooms.delete(code);
+      if (code) rooms.delete(code);
     },
 
     getPeers(code) {

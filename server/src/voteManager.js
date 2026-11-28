@@ -37,6 +37,13 @@ export function createVoteManager({ onVoteState, onKickPassed, onPenaltyPassed }
     votes.delete(code);
   }
 
+  function resolveVotePassed(code, kind, targetId) {
+    clearVote(code, false);
+    onVoteState(code, null);
+    if (kind === 'penalty') onPenaltyPassed?.(code, targetId);
+    else onKickPassed?.(code, targetId);
+  }
+
   function clearRoom(code) {
     clearVote(code, false);
     cooldowns.delete(code);
@@ -85,10 +92,7 @@ export function createVoteManager({ onVoteState, onKickPassed, onPenaltyPassed }
     votes.set(room.code, vote);
 
     if (vote.yesIds.size >= vote.needed) {
-      clearVote(room.code, false);
-      onVoteState(room.code, null);
-      if (kind === 'penalty') onPenaltyPassed?.(room.code, targetId);
-      else onKickPassed?.(room.code, targetId);
+      resolveVotePassed(room.code, kind, targetId);
       return { ok: true };
     }
 
@@ -113,18 +117,12 @@ export function createVoteManager({ onVoteState, onKickPassed, onPenaltyPassed }
     }
 
     if (vote.yesIds.size >= vote.needed) {
-      const targetId = vote.targetId;
-      const kind = vote.kind;
-      clearVote(room.code, false);
-      onVoteState(room.code, null);
-      if (kind === 'penalty') onPenaltyPassed?.(room.code, targetId);
-      else onKickPassed?.(room.code, targetId);
+      resolveVotePassed(room.code, vote.kind, vote.targetId);
       return;
     }
 
     const votersPool = vote.kind === 'penalty' ? vote.totalActive - 1 : vote.totalActive;
-    const maxPossibleYes = votersPool - vote.noIds.size;
-    if (maxPossibleYes < vote.needed) {
+    if (votersPool - vote.noIds.size < vote.needed) {
       clearVote(room.code, true);
       onVoteState(room.code, null);
       return;

@@ -24,18 +24,22 @@ export const TURN_TIMEOUTS = Object.freeze([0, 15, 30, 45]);
 
 export const GRAPHICS_MODES = Object.freeze(['eco', 'med', 'high']);
 
+export const DEFAULT_ICE_SERVERS = Object.freeze([
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' }
+]);
+
 export const LIMITS = Object.freeze({
   MIN_PLAYERS: 2,
   MAX_PLAYERS: 10,
   MIN_STARTING_CARDS: 3,
   MAX_STARTING_CARDS: 15,
   DECK_DEAL_CAP: 74,
-  TWO_DECK_THRESHOLD: 75,
   ROOM_CODE_LEN: 5,
   NAME_MAX_LEN: 12,
   PENALTY_CARDS: 2,
   MAX_VISUAL_DISCARD: 14,
-  WILD_CALL_SEC: 10,
   VOTE_WINDOW_MS: 20000,
   VOTE_COOLDOWN_MS: 60000,
   VOTE_THRESHOLD: 0.5,
@@ -50,6 +54,5 @@ export const DEFAULT_ROOM_SETTINGS = Object.freeze({
   startingCards: 7,
   turnTimeout: 30,
   stackDraw: true,
-  drawUntilPlayable: false,
   voiceCall: true
 });

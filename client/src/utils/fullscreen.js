@@ -6,15 +6,6 @@ export function isStandalonePwa() {
   );
 }
 
-export function isIosSafari() {
-  if (typeof navigator === 'undefined') return false;
-  const ua = navigator.userAgent || '';
-  const iDevice =
-    /iPad|iPhone|iPod/.test(ua) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  return iDevice && !window.MSStream;
-}
-
 export function isFullscreen() {
   if (typeof document === 'undefined') return false;
   return Boolean(

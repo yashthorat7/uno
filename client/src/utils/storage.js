@@ -1,3 +1,5 @@
+import { LIMITS, normalizeRoomCode } from '@uno/shared';
+
 const STORAGE_PREFIX = 'uno:v1:';
 const TAB_ID_KEY = 'uno:tabId';
 const PENDING_ROOM_KEY = 'uno:pendingRoom';
@@ -51,26 +53,19 @@ export function clearLastRoom(expectedCode = '') {
   removeStorage(LAST_ROOM_KEY);
 }
 
-export function readRoomFromUrl(maxLen = 5) {
+export function readRoomFromUrl(maxLen = LIMITS.ROOM_CODE_LEN) {
   try {
     const params = new URLSearchParams(window.location.search);
-    const code = (params.get('room') || '')
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, '')
-      .slice(0, maxLen);
+    const code = normalizeRoomCode(params.get('room'), maxLen);
     return code.length === maxLen ? code : '';
   } catch {
     return '';
   }
 }
 
-export function readPendingRoom(maxLen = 5) {
+export function readPendingRoom(maxLen = LIMITS.ROOM_CODE_LEN) {
   try {
-    const raw = window.sessionStorage.getItem(PENDING_ROOM_KEY) || '';
-    const code = raw
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, '')
-      .slice(0, maxLen);
+    const code = normalizeRoomCode(window.sessionStorage.getItem(PENDING_ROOM_KEY), maxLen);
     return code.length === maxLen ? code : '';
   } catch {
     return '';

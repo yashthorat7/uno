@@ -1,3 +1,5 @@
+import { DEFAULT_ICE_SERVERS } from '@uno/shared';
+
 let cachedPasscodeLength = null;
 let wakeInFlight = null;
 
@@ -64,24 +66,18 @@ export async function submitPasscode(passcode) {
   }
 }
 
-const FALLBACK_ICE_SERVERS = [
-  { urls: 'stun:stun.cloudflare.com:3478' },
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' }
-];
-
 export async function fetchIceServers(token) {
-  if (!token) return FALLBACK_ICE_SERVERS;
+  if (!token) return [...DEFAULT_ICE_SERVERS];
   try {
     const res = await fetch('/api/voice/ice', {
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) return FALLBACK_ICE_SERVERS;
+    if (!res.ok) return [...DEFAULT_ICE_SERVERS];
     const data = await res.json();
     return Array.isArray(data?.iceServers) && data.iceServers.length > 0
       ? data.iceServers
-      : FALLBACK_ICE_SERVERS;
+      : [...DEFAULT_ICE_SERVERS];
   } catch {
-    return FALLBACK_ICE_SERVERS;
+    return [...DEFAULT_ICE_SERVERS];
   }
 }

@@ -1,5 +1,4 @@
 export const CLIENT = Object.freeze({
-  ROOMS_LIST: 'rooms:list',
   ROOM_CREATE: 'room:create',
   ROOM_JOIN: 'room:join',
   ROOM_LEAVE: 'room:leave',
@@ -25,7 +24,6 @@ export const CLIENT = Object.freeze({
 });
 
 export const SERVER = Object.freeze({
-  ROOMS_ACTIVE: 'rooms:active',
   ROOM_STATE: 'room:state',
   ROOM_ERROR: 'room:error',
   GAME_SNAPSHOT: 'game:snapshot',

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { LIMITS } from '@uno/shared';
-import { ChevronRightIcon } from '@/components/Icons.jsx';
-import { Loader } from '@/components/Loader.jsx';
-import { HeaderBar, PageShell } from '@/components/PageShell.jsx';
-import { PatternBackdrop } from '@/components/PatternBackdrop.jsx';
-import { PushButton } from '@/components/PushButton.jsx';
+import { useEffect, useRef, useState } from 'react';
+import { LIMITS, normalizeRoomCode } from '@uno/shared';
+import { ChevronRightIcon } from '@/components/icons/index.js';
+import { HeaderBar, PageShell } from '@/components/layout/PageShell.jsx';
+import { PatternBackdrop } from '@/components/layout/PatternBackdrop.jsx';
+import { CodeMirrorInput } from '@/components/ui/CodeMirrorInput.jsx';
+import { PushButton } from '@/components/ui/PushButton.jsx';
+import { Spinner } from '@/components/ui/Spinner.jsx';
 import { useProfileStore } from '@/store/useProfileStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
 import { clearLastRoom, readLastRoom } from '@/utils/storage.js';
@@ -18,35 +19,22 @@ export function JoinRoomPage({ initialCode = '', onBack }) {
   const setRoomError = useRoomStore((s) => s.setRoomError);
 
   const [code, setCode] = useState(() =>
-    String(initialCode || readLastRoom()?.code || '')
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, '')
-      .slice(0, LIMITS.ROOM_CODE_LEN)
+    normalizeRoomCode(initialCode || readLastRoom()?.code || '')
   );
   const [busy, setBusy] = useState(false);
   const [hasError, setHasError] = useState(false);
-  const [focused, setFocused] = useState(false);
   const [caretPos, setCaretPos] = useState(() => code.length);
   const inputRef = useRef(null);
 
   useEffect(() => {
     setRoomError(null);
     const el = inputRef.current;
-    setFocused(document.activeElement === el);
     if (el && el.value) {
       const len = el.value.length;
       el.setSelectionRange?.(len, len);
       setCaretPos(len);
     }
   }, [setRoomError]);
-
-  const syncCaret = useCallback(() => {
-    const el = inputRef.current;
-    if (!el) return;
-    const start = el.selectionStart ?? el.value.length;
-    const end = el.selectionEnd ?? start;
-    setCaretPos(start === end ? start : null);
-  }, []);
 
   useEffect(() => {
     if (!roomError) return;
@@ -86,10 +74,6 @@ export function JoinRoomPage({ initialCode = '', onBack }) {
     }
   }
 
-  const cursorIndex = caretPos ?? code.length;
-  const indentInputClass = code ? 'indent-[0.14em]' : '';
-  const indentMirrorClass = code ? 'pl-[0.14em]' : '';
-
   return (
     <div
       onMouseDown={(e) => {
@@ -104,71 +88,41 @@ export function JoinRoomPage({ initialCode = '', onBack }) {
 
         <section className="flex-1 min-h-0 flex flex-col items-center justify-center">
           <form onSubmit={handleSubmit} className="w-full max-w-[276px] flex items-center gap-3">
-            <div className="relative flex-1 min-w-0">
-              <input
-                ref={inputRef}
-                type="text"
-                inputMode="text"
-                enterKeyHint="go"
-                maxLength={LIMITS.ROOM_CODE_LEN}
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="characters"
-                spellCheck={false}
-                autoFocus
-                readOnly={busy}
-                aria-label="Room Code"
-                value={code}
-                onChange={handleChange}
-                onFocus={() => {
-                  setFocused(true);
-                  syncCaret();
-                }}
-                onBlur={() => setFocused(false)}
-                onSelect={syncCaret}
-                onKeyUp={syncCaret}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  syncCaret();
-                }}
-                className={`w-full h-16 px-4 rounded-[18px] bg-white border-2 ${
-                  hasError ? 'border-[#E53935]' : 'border-[#E3E7F0]'
-                } outline-none no-underline text-center font-medium text-[26px] sm:text-[28px] leading-none tracking-[0.14em] ${indentInputClass} uppercase text-transparent caret-transparent cursor-default select-text`}
-              />
+            <CodeMirrorInput
+              inputRef={inputRef}
+              code={code}
+              caretPos={caretPos}
+              onCaretChange={setCaretPos}
+              onChange={handleChange}
+              ariaLabel="Room Code"
+              enterKeyHint="go"
+              maxLength={LIMITS.ROOM_CODE_LEN}
+              readOnly={busy}
+              trackingClass="tracking-[0.14em]"
+              indentInputClass={code ? 'indent-[0.14em]' : ''}
+              indentMirrorClass={code ? 'pl-[0.14em]' : ''}
+              wrapperClassName="relative flex-1 min-w-0"
+              inputBoxClassName={`px-4 bg-white ${hasError ? 'border-[#E53935]' : 'border-[#E3E7F0]'}`}
+              mirrorBoxClassName="px-4"
+              mirrorTextColor="text-[#1E202B]"
+              caretBgClass="bg-[#1E202B]/45"
+            />
 
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 px-4 flex items-center justify-center overflow-hidden"
-              >
-                <span
-                  className={`relative inline-flex items-center font-medium text-[26px] sm:text-[28px] leading-none tracking-[0.14em] ${indentMirrorClass} uppercase whitespace-pre text-[#1E202B]`}
-                >
-                  <span>{code.slice(0, cursorIndex)}</span>
-                  {focused && caretPos !== null && (
-                    <span className="relative flex items-center w-0 h-[1.08em]">
-                      <span className="absolute -left-[0.75px] w-[1.5px] h-full rounded-full bg-[#1E202B]/45" />
-                    </span>
-                  )}
-                  <span>{code.slice(cursorIndex)}</span>
-                </span>
-              </div>
-            </div>
-
-            {busy ? (
-              <div className="w-16 h-16 shrink-0 flex items-center justify-center">
-                <Loader compact />
-              </div>
-            ) : (
-              <PushButton
-                type="submit"
-                color="green"
-                aria-label="Join Room"
-                className="w-16 h-16 shrink-0"
-                topClassName="w-16 !h-16"
-              >
+            <PushButton
+              type="submit"
+              color="green"
+              disabled={busy}
+              keepOpacity
+              aria-label="Join Room"
+              className="w-16 h-16 shrink-0"
+              topClassName="w-16 !h-16"
+            >
+              {busy ? (
+                <Spinner className="w-6 h-6 text-white" />
+              ) : (
                 <ChevronRightIcon className="w-6 h-6" />
-              </PushButton>
-            )}
+              )}
+            </PushButton>
           </form>
         </section>
 

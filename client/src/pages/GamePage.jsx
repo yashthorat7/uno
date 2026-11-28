@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { EVENTS, MISTAKE_MODES, UNO_HEX } from '@uno/shared';
-import { GameHud } from '@/components/GameHud.jsx';
+import { GameHud } from '@/components/game/GameHud.jsx';
 import {
   MoveHistoryModal,
   OppActionModal,
   PodiumModal,
   VoteKickModal,
   WildColorPicker
-} from '@/components/GameModals.jsx';
+} from '@/components/game/GameModals.jsx';
 import { emitSocket } from '@/net/socket.js';
 import { useGameStore } from '@/store/useGameStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';

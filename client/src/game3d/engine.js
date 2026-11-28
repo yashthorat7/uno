@@ -5,42 +5,24 @@ import { useGameStore } from '@/store/useGameStore.js';
 import { useProfileStore } from '@/store/useProfileStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
 import { eventBus } from '@/utils/eventBus.js';
-import { createFriendAvatar, createPaperCap } from './avatarBuilder.js';
-import { createCardAtlas } from './cardAtlas.js';
-import { createCardSystem } from './cardSystem.js';
-import { createEmoteSystem } from './emoteSystem.js';
-import { CAM_POS, DEFAULT_PITCH, createGazeController } from './gazeController.js';
-import { buildPropsAndShadows } from './propsAndShadows.js';
-import { createRaycaster } from './raycaster.js';
-import { buildCozyLivingRoom } from './roomScene.js';
-import { SHARED_GEOS, disposeSceneObject } from './scratch.js';
-import { computeSeatingLayout } from './seatingLayout.js';
-import { playSound, unlockAudio } from './sfx.js';
-import { createTableIndicators } from './tableIndicators.js';
+import { createFriendAvatar, createPaperCap } from './avatar/avatarBuilder.js';
+import { getAvatarSharedSet } from './avatar/avatarGeos.js';
+import { createCardAtlas } from './cards/cardAtlas.js';
+import { createCardSystem } from './cards/cardSystem.js';
+import { buildSharedGeoSet, disposeSceneObject } from './core/scratch.js';
+import { createWebGLViewport, startVisibilityRaf } from './core/viewport.js';
+import { createEmoteSystem } from './interaction/emoteSystem.js';
+import { CAM_POS, DEFAULT_PITCH, createGazeController } from './interaction/gazeController.js';
+import { createRaycaster } from './interaction/raycaster.js';
+import { playSound, unlockAudio } from './interaction/sfx.js';
+import { createTableIndicators } from './interaction/tableIndicators.js';
+import { buildPropsAndShadows } from './room/propsAndShadows.js';
+import { buildCozyLivingRoom } from './room/roomScene.js';
+import { computeSeatingLayout } from './room/seatingLayout.js';
 
 const DPR_CAP = { eco: 1.5, med: 2.25, high: 3.0 };
 
-export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x1b130f);
-  scene.fog = new THREE.FogExp2(0x1b130f, 0.036);
-
-  const w = container.clientWidth || window.innerWidth || 800;
-  const h = container.clientHeight || window.innerHeight || 600;
-  const camera = new THREE.PerspectiveCamera(52, w / h, 0.05, 22);
-  camera.position.copy(CAM_POS);
-  camera.rotation.order = 'YXZ';
-
-  const renderer = new THREE.WebGLRenderer({
-    antialias: true,
-    powerPreference: 'high-performance'
-  });
-  renderer.shadowMap.type = THREE.BasicShadowMap;
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.18;
-  container.appendChild(renderer.domElement);
-
+function createSceneLights(scene) {
   scene.add(new THREE.HemisphereLight(0xffe7cc, 0x3b2419, 1.55));
 
   const overheadLight = new THREE.PointLight(0xffdfb8, 12.5, 11, 1.35);
@@ -58,6 +40,27 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
   const wildGlowLight = new THREE.PointLight(0xffffff, 0, 2.6, 1.3);
   wildGlowLight.position.set(0, -10, 0);
   scene.add(wildGlowLight);
+
+  return { overheadLight, wildGlowLight };
+}
+
+export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x1b130f);
+  scene.fog = new THREE.FogExp2(0x1b130f, 0.036);
+
+  const w = container.clientWidth || window.innerWidth || 800;
+  const h = container.clientHeight || window.innerHeight || 600;
+  const camera = new THREE.PerspectiveCamera(52, w / h, 0.05, 22);
+  camera.position.copy(CAM_POS);
+  camera.rotation.order = 'YXZ';
+
+  const renderer = createWebGLViewport({ pixelRatioCap: null, exposure: 1.18 });
+  renderer.shadowMap.type = THREE.BasicShadowMap;
+  container.appendChild(renderer.domElement);
+
+  const { overheadLight, wildGlowLight } = createSceneLights(scene);
+  const sharedGeoSet = buildSharedGeoSet(getAvatarSharedSet());
 
   function resolvePlayers() {
     const rs = useRoomStore.getState();
@@ -109,7 +112,10 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
     updateSeatShadows(seatLayouts);
 
     if (nextOppSig !== curOppSig) {
-      for (const av of avatars) scene.remove(av.root);
+      for (const av of avatars) {
+        scene.remove(av.root);
+        disposeSceneObject(av.root, sharedGeoSet);
+      }
       avatars = seatLayouts
         .filter((s) => s.seatIndex > 0)
         .map((seat) => {
@@ -212,6 +218,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
   let perfWindowSec = 0;
   let perfWindowFrames = 0;
   let slowWindows = 0;
+  let disposed = false;
 
   function applyQuality() {
     const { graphics, gyro } = useProfileStore.getState().settings;
@@ -275,7 +282,11 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
         av.hasCap = false;
         av.capPop = 0;
         av.capMount.visible = false;
-        while (av.capMount.children.length) av.capMount.remove(av.capMount.children[0]);
+        while (av.capMount.children.length) {
+          const oldCap = av.capMount.children[0];
+          av.capMount.remove(oldCap);
+          disposeSceneObject(oldCap, sharedGeoSet);
+        }
       }
     }),
     eventBus.on('game:play', (payload) => {
@@ -334,7 +345,11 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
       const av = avatars.find((a) => a.id === payload.playerId);
       if (av && !av.hasCap) {
         playSound('cap');
-        while (av.capMount.children.length) av.capMount.remove(av.capMount.children[0]);
+        while (av.capMount.children.length) {
+          const oldCap = av.capMount.children[0];
+          av.capMount.remove(oldCap);
+          disposeSceneObject(oldCap, sharedGeoSet);
+        }
         av.capMount.add(createPaperCap(payload.rank || 1));
         av.capMount.visible = true;
         av.capPop = 0.001;
@@ -374,31 +389,8 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
   window.addEventListener('touchstart', unlockOnce, { passive: true, once: true });
   window.addEventListener('resize', onResize);
 
-  let rafId = 0;
-  let lastT = performance.now();
-  let paused = false;
-  let disposed = false;
-
-  function onVisibility() {
-    if (document.hidden) {
-      paused = true;
-    } else {
-      paused = false;
-      lastT = performance.now();
-      rafId = requestAnimationFrame(animate);
-    }
-  }
-  document.addEventListener('visibilitychange', onVisibility);
-
-  function animate(now = 0) {
-    if (disposed || paused) return;
-    rafId = requestAnimationFrame(animate);
-
-    const rawDt = (now - lastT) / 1000 || 0.016;
-    const dt = Math.min(0.05, rawDt);
-    lastT = now;
-    const sec = now * 0.001;
-
+  renderer.render(scene, camera);
+  const stopLoop = startVisibilityRaf((dt, sec, rawDt, now) => {
     if (rawDt > 0 && rawDt < 0.2) {
       perfWindowSec += rawDt;
       perfWindowFrames++;
@@ -462,7 +454,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
       avatars
     });
 
-    emoteSystem.update(dt, sec, avatars);
+    emoteSystem.update(dt, avatars);
     updateRoomLights(sec);
 
     for (const av of avatars) {
@@ -481,32 +473,25 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
     }
 
     renderer.render(scene, camera);
-  }
-
-  renderer.render(scene, camera);
-  rafId = requestAnimationFrame(animate);
+  });
 
   return {
-    getRenderStats: () => ({
-      calls: renderer.info.render.calls,
-      triangles: renderer.info.render.triangles
-    }),
     dispose() {
       disposed = true;
-      cancelAnimationFrame(rafId);
+      stopLoop();
       unsubProfile();
       unsubRoom();
       unsubGame();
       unsubs.forEach((fn) => fn());
-      document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('touchstart', unlockOnce);
       raycaster.dispose();
       gazeController.dispose();
+      cardSystem.dispose();
       indicators.dispose();
       emoteSystem.dispose();
       cardAtlas.dispose();
-      disposeSceneObject(scene, new Set(Object.values(SHARED_GEOS)));
+      disposeSceneObject(scene, sharedGeoSet);
       renderer.dispose();
       renderer.domElement.remove();
     }

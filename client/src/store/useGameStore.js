@@ -1,15 +1,81 @@
 import { create } from 'zustand';
-import { EVENTS, MISTAKE_MODES, canTwinMerge, isLegalPlay } from '@uno/shared';
+import { EVENTS, MISTAKE_MODES, canTwinMerge, isPlayLegalForSettings } from '@uno/shared';
 import { getActiveBotMatch } from '@/game/botMatch.js';
 import { emitSocket } from '@/net/socket.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
 import { eventBus } from '@/utils/eventBus.js';
 import { tapHaptic } from '@/utils/haptics.js';
 
+const DEFAULT_TOP_CARD = { id: 0, color: 'red', value: '0' };
+
+function computeSecondsLeft(expiresAt, fallback = 0) {
+  return expiresAt ? Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000)) : fallback;
+}
+
+function buildRollback(state) {
+  return {
+    hand: state.hand,
+    discardTop: state.discardTop,
+    activeColor: state.activeColor,
+    turnSeatId: state.turnSeatId,
+    hasDrawn: state.hasDrawn
+  };
+}
+
+function activeBot() {
+  return useRoomStore.getState().currentRoom?.isBotMatch ? getActiveBotMatch() : null;
+}
+
+function emitDeltaEffects(delta, myId, newlyDrawn) {
+  if (delta.kind === 'play') {
+    if (delta.actorId !== myId) {
+      eventBus.emit('game:play', {
+        seatId: delta.actorId,
+        cardObj: delta.card,
+        cards: delta.twinCount > 1 ? [1, 2] : [1]
+      });
+    }
+    if (delta.unoPenalty && delta.actorId === myId) {
+      eventBus.emit('game:penalty');
+      if (newlyDrawn.length) {
+        eventBus.emit('game:draw', { seatId: myId, cards: newlyDrawn, count: newlyDrawn.length });
+      }
+    }
+    if (delta.victimId && delta.victimDrawnCount > 0) {
+      eventBus.emit('game:draw', {
+        seatId: delta.victimId,
+        cards: delta.victimId === myId ? newlyDrawn : [],
+        count: delta.victimDrawnCount
+      });
+    }
+    if (delta.winnerRank) {
+      eventBus.emit('game:win', { playerId: delta.actorId, rank: delta.winnerRank });
+    }
+    return;
+  }
+
+  if (delta.kind === 'bounce') {
+    eventBus.emit('game:play', { seatId: delta.actorId, cardObj: delta.card, illegal: true });
+  } else if (delta.kind === 'uno_penalty' && delta.actorId === myId) {
+    eventBus.emit('game:penalty');
+  }
+
+  if (
+    (delta.kind === 'bounce' || delta.kind === 'draw' || delta.kind === 'uno_penalty') &&
+    (newlyDrawn.length || (delta.actorId !== myId && delta.drawnCount > 0))
+  ) {
+    eventBus.emit('game:draw', {
+      seatId: delta.actorId,
+      cards: delta.actorId === myId ? newlyDrawn : [],
+      count: delta.drawnCount || newlyDrawn.length
+    });
+  }
+}
+
 export const useGameStore = create((set, get) => ({
   hand: [],
   opponents: [],
-  discardTop: { id: 0, color: 'red', value: '0' },
+  discardTop: DEFAULT_TOP_CARD,
   history: [],
   turnSeatId: null,
   turnExpiresAt: null,
@@ -48,19 +114,16 @@ export const useGameStore = create((set, get) => ({
 
   applySnapshot(snapshot) {
     if (!snapshot) return;
-    const turnSecondsLeft = snapshot.turnExpiresAt
-      ? Math.max(0, Math.ceil((snapshot.turnExpiresAt - Date.now()) / 1000))
-      : snapshot.turnLimit || 0;
-
+    const turnLimit = snapshot.turnLimit || 0;
     set({
       hand: snapshot.hand || [],
       opponents: snapshot.opponents || [],
-      discardTop: snapshot.discardTop || { id: 0, color: 'red', value: '0' },
+      discardTop: snapshot.discardTop || DEFAULT_TOP_CARD,
       history: snapshot.history || [],
       turnSeatId: snapshot.turnSeatId,
       turnExpiresAt: snapshot.turnExpiresAt || null,
-      turnLimit: snapshot.turnLimit || 0,
-      turnSecondsLeft,
+      turnLimit,
+      turnSecondsLeft: computeSecondsLeft(snapshot.turnExpiresAt, turnLimit),
       direction: snapshot.direction || 1,
       activeColor: snapshot.activeColor || 'red',
       hasDrawn: Boolean(snapshot.hasDrawn),
@@ -91,59 +154,10 @@ export const useGameStore = create((set, get) => ({
       : state.opponents;
 
     const newlyDrawn = delta.hand ? delta.hand.filter((c) => !prevHandIds.has(c.id)) : [];
-
-    if (delta.kind === 'play') {
-      if (delta.actorId !== myId) {
-        eventBus.emit('game:play', {
-          seatId: delta.actorId,
-          cardObj: delta.card,
-          cards: delta.twinCount > 1 ? [1, 2] : [1]
-        });
-      }
-      if (delta.unoPenalty) {
-        if (delta.actorId === myId) eventBus.emit('game:penalty');
-        if (delta.actorId === myId && newlyDrawn.length) {
-          eventBus.emit('game:draw', { seatId: myId, cards: newlyDrawn, count: newlyDrawn.length });
-        }
-      }
-      if (delta.victimId && delta.victimDrawnCount > 0) {
-        eventBus.emit('game:draw', {
-          seatId: delta.victimId,
-          cards: delta.victimId === myId ? newlyDrawn : [],
-          count: delta.victimDrawnCount
-        });
-      }
-      if (delta.winnerRank) {
-        eventBus.emit('game:win', { playerId: delta.actorId, rank: delta.winnerRank });
-      }
-    } else if (delta.kind === 'bounce') {
-      eventBus.emit('game:play', { seatId: delta.actorId, cardObj: delta.card, illegal: true });
-      if (newlyDrawn.length || (delta.actorId !== myId && delta.drawnCount > 0)) {
-        eventBus.emit('game:draw', {
-          seatId: delta.actorId,
-          cards: delta.actorId === myId ? newlyDrawn : [],
-          count: delta.drawnCount || newlyDrawn.length
-        });
-      }
-    } else if (delta.kind === 'draw' || delta.kind === 'uno_penalty') {
-      if (delta.kind === 'uno_penalty' && delta.actorId === myId) {
-        eventBus.emit('game:penalty');
-      }
-      if (newlyDrawn.length || (delta.actorId !== myId && delta.drawnCount > 0)) {
-        eventBus.emit('game:draw', {
-          seatId: delta.actorId,
-          cards: delta.actorId === myId ? newlyDrawn : [],
-          count: delta.drawnCount || newlyDrawn.length
-        });
-      }
-    }
+    emitDeltaEffects(delta, myId, newlyDrawn);
 
     const turnExpiresAt =
       delta.turnExpiresAt !== undefined ? delta.turnExpiresAt : state.turnExpiresAt;
-    const turnSecondsLeft = turnExpiresAt
-      ? Math.max(0, Math.ceil((turnExpiresAt - Date.now()) / 1000))
-      : state.turnLimit;
-
     set({
       hand: nextHand,
       opponents,
@@ -151,7 +165,7 @@ export const useGameStore = create((set, get) => ({
       history: delta.historyEntry ? [delta.historyEntry, ...state.history] : state.history,
       turnSeatId: delta.turnSeatId || state.turnSeatId,
       turnExpiresAt,
-      turnSecondsLeft,
+      turnSecondsLeft: computeSecondsLeft(turnExpiresAt, state.turnLimit),
       direction: delta.direction ?? state.direction,
       activeColor: delta.activeColor || state.activeColor,
       hasDrawn:
@@ -193,25 +207,18 @@ export const useGameStore = create((set, get) => ({
       if (twin) played.push(twin);
     }
     const cardIds = played.map((c) => c.id);
+    const roomSettings = useRoomStore.getState().currentRoom?.settings;
+    const legal = isPlayLegalForSettings(
+      card,
+      state.discardTop,
+      state.activeColor,
+      state.pendingDraw,
+      roomSettings
+    );
 
-    const room = useRoomStore.getState().currentRoom;
-    const roomSettings = room?.settings;
-    const mistakeMode = roomSettings?.mistakeMode || MISTAKE_MODES.FREE_FORM;
-    const fullFreedom = mistakeMode === MISTAKE_MODES.FULL_FREEDOM;
-    const stackLegal =
-      state.pendingDraw > 0 &&
-      roomSettings?.stackDraw &&
-      ((state.discardTop?.value === '+2' && (card.value === '+2' || card.value === 'wild4')) ||
-        (state.discardTop?.value === 'wild4' && card.value === 'wild4'));
-    const legal = fullFreedom
-      ? true
-      : state.pendingDraw > 0
-        ? stackLegal
-        : isLegalPlay(card, state.discardTop, state.activeColor);
-
-    const bot = room?.isBotMatch ? getActiveBotMatch() : null;
+    const bot = activeBot();
     if (!legal) {
-      if (mistakeMode === MISTAKE_MODES.STRICT) {
+      if (roomSettings?.mistakeMode === MISTAKE_MODES.STRICT) {
         eventBus.emit('game:penalty');
         return;
       }
@@ -227,13 +234,7 @@ export const useGameStore = create((set, get) => ({
 
     const playedSet = new Set(cardIds);
     set({
-      optimisticRollback: {
-        hand: state.hand,
-        discardTop: state.discardTop,
-        activeColor: state.activeColor,
-        turnSeatId: state.turnSeatId,
-        hasDrawn: state.hasDrawn
-      },
+      optimisticRollback: buildRollback(state),
       hand: state.hand.filter((c) => !playedSet.has(c.id)),
       discardTop: played[played.length - 1],
       activeColor: card.color
@@ -246,7 +247,6 @@ export const useGameStore = create((set, get) => ({
 
   pickWildColor(color) {
     const state = get();
-    const room = useRoomStore.getState().currentRoom;
     const myId = useRoomStore.getState().myId;
     const cardIds = state.pendingWildCardIds;
     if (!cardIds?.length) return;
@@ -254,13 +254,7 @@ export const useGameStore = create((set, get) => ({
     const playedSet = new Set(cardIds);
 
     set({
-      optimisticRollback: {
-        hand: state.hand,
-        discardTop: state.discardTop,
-        activeColor: state.activeColor,
-        turnSeatId: state.turnSeatId,
-        hasDrawn: state.hasDrawn
-      },
+      optimisticRollback: buildRollback(state),
       hand: state.hand.filter((c) => !playedSet.has(c.id)),
       discardTop: played[played.length - 1] || state.discardTop,
       activeColor: color,
@@ -271,7 +265,7 @@ export const useGameStore = create((set, get) => ({
       eventBus.emit('game:play', { seatId: myId, cards: cardIds, cardObjs: played });
     }
     tapHaptic(12);
-    const bot = room?.isBotMatch ? getActiveBotMatch() : null;
+    const bot = activeBot();
     if (bot) bot.playCards({ cardIds, wildColor: color });
     else emitSocket(EVENTS.GAME_PICK_WILD, { cardIds, wildColor: color });
   },
@@ -287,7 +281,7 @@ export const useGameStore = create((set, get) => ({
     const fullFreedom = room?.settings?.mistakeMode === MISTAKE_MODES.FULL_FREEDOM;
     if (state.over || state.turnSeatId !== myId || (state.hasDrawn && !fullFreedom)) return;
     tapHaptic(8);
-    const bot = room?.isBotMatch ? getActiveBotMatch() : null;
+    const bot = activeBot();
     if (bot) bot.draw();
     else emitSocket(EVENTS.GAME_DRAW);
   },
@@ -299,7 +293,7 @@ export const useGameStore = create((set, get) => ({
     const fullFreedom = room?.settings?.mistakeMode === MISTAKE_MODES.FULL_FREEDOM;
     if (state.over || state.turnSeatId !== myId || (!state.hasDrawn && !fullFreedom)) return;
     tapHaptic(6);
-    const bot = room?.isBotMatch ? getActiveBotMatch() : null;
+    const bot = activeBot();
     if (bot) bot.pass();
     else emitSocket(EVENTS.GAME_PASS);
   },
@@ -311,14 +305,14 @@ export const useGameStore = create((set, get) => ({
 
   callUno() {
     tapHaptic([14, 24, 18]);
-    const bot = useRoomStore.getState().currentRoom?.isBotMatch ? getActiveBotMatch() : null;
+    const bot = activeBot();
     if (bot) bot.callUno();
     else emitSocket(EVENTS.GAME_CALL_UNO);
   },
 
   startVoteKick(opponent, kind = 'kick') {
     if (!opponent?.id) return;
-    const bot = useRoomStore.getState().currentRoom?.isBotMatch ? getActiveBotMatch() : null;
+    const bot = activeBot();
     if (bot) {
       if (kind === 'penalty') bot.penalizeTarget(opponent.id);
       return;
@@ -349,7 +343,7 @@ export const useGameStore = create((set, get) => ({
   tickTurnTimer() {
     const state = get();
     if (!state.turnExpiresAt || state.over) return;
-    const left = Math.max(0, Math.ceil((state.turnExpiresAt - Date.now()) / 1000));
+    const left = computeSecondsLeft(state.turnExpiresAt);
     if (left !== state.turnSecondsLeft) set({ turnSecondsLeft: left });
   }
 }));

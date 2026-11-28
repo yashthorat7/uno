@@ -1,9 +1,9 @@
-import { FirstUserPointer } from '@/components/Icons.jsx';
-import { HeaderBar, PageShell } from '@/components/PageShell.jsx';
-import { PatternBackdrop } from '@/components/PatternBackdrop.jsx';
-import { PushButton } from '@/components/PushButton.jsx';
-import { QuickSettings } from '@/components/QuickSettings.jsx';
-import { UnoLogoHero } from '@/components/UnoLogoHero.jsx';
+import { FirstUserPointer } from '@/components/icons/index.js';
+import { HeaderBar, PageShell } from '@/components/layout/PageShell.jsx';
+import { PatternBackdrop } from '@/components/layout/PatternBackdrop.jsx';
+import { PushButton } from '@/components/ui/PushButton.jsx';
+import { QuickSettings } from '@/components/ui/QuickSettings.jsx';
+import { UnoLogoHero } from '@/components/ui/UnoLogoHero.jsx';
 import { useProfileStore } from '@/store/useProfileStore.js';
 import { requestGameFullscreen } from '@/utils/fullscreen.js';
 import { tapHaptic } from '@/utils/haptics.js';

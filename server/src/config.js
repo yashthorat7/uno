@@ -30,36 +30,34 @@ function refreshEnvIfChanged() {
   }
 }
 
+function envStr(key, fallback = '') {
+  refreshEnvIfChanged();
+  return String(process.env[key] || fallback).trim();
+}
+
 export const config = Object.freeze({
   get port() {
     return Number(process.env.PORT) || 3001;
   },
   get familyPasscode() {
-    refreshEnvIfChanged();
-    return String(process.env.FAMILY_PASSCODE || '').trim();
+    return envStr('FAMILY_PASSCODE');
   },
   get sessionSecret() {
-    refreshEnvIfChanged();
-    return String(process.env.SESSION_SECRET || 'uno-dev-secret').trim();
+    return envStr('SESSION_SECRET', 'uno-dev-secret');
   },
   get turnUrls() {
-    refreshEnvIfChanged();
-    return String(process.env.TURN_URLS || '').trim();
+    return envStr('TURN_URLS');
   },
   get turnUsername() {
-    refreshEnvIfChanged();
-    return String(process.env.TURN_USERNAME || '').trim();
+    return envStr('TURN_USERNAME');
   },
   get turnCredential() {
-    refreshEnvIfChanged();
-    return String(process.env.TURN_CREDENTIAL || '').trim();
+    return envStr('TURN_CREDENTIAL');
   },
   get meteredDomain() {
-    refreshEnvIfChanged();
-    return String(process.env.METERED_TURN_DOMAIN || '').trim();
+    return envStr('METERED_TURN_DOMAIN');
   },
   get meteredApiKey() {
-    refreshEnvIfChanged();
-    return String(process.env.METERED_TURN_API_KEY || '').trim();
+    return envStr('METERED_TURN_API_KEY');
   }
 });

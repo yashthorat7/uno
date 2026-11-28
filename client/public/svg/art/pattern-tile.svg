@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 180 180">
+  <g fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(38 42) rotate(-14)">
+      <rect x="-15" y="-22" width="30" height="44" rx="6" />
+      <ellipse cx="0" cy="0" rx="8" ry="15" transform="rotate(20)" />
+    </g>
+    <g transform="translate(132 46) rotate(12)">
+      <circle cx="0" cy="0" r="13" />
+      <line x1="-9" y1="9" x2="9" y2="-9" />
+    </g>
+    <g transform="translate(46 134) rotate(-8)">
+      <path d="M-11 -4 H9 M4 -9 L9 -4 L4 1 M11 5 H-9 M-4 0 L-9 5 L-4 10" />
+    </g>
+    <g transform="translate(134 134) rotate(14)">
+      <rect x="-13" y="-19" width="26" height="38" rx="5" />
+      <path d="M-4 0 H4 M0 -4 V4" />
+    </g>
+  </g>
+</svg>

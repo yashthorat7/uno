@@ -1,113 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_ROOM_SETTINGS, LIMITS, SEATING_MODES } from '@uno/shared';
-import {
-  CheckIcon,
-  CloseIcon,
-  InfoIcon,
-  MicIcon,
-  ShareIcon,
-  SoundIcon
-} from '@/components/Icons.jsx';
-import { LobbyBackdrop } from '@/components/LobbyBackdrop.jsx';
-import { HeaderBar, PageShell } from '@/components/PageShell.jsx';
-import { PushButton } from '@/components/PushButton.jsx';
-import { RoomSettingsFields } from '@/components/RoomSettingsFields.jsx';
+import { DEFAULT_ROOM_SETTINGS, LIMITS, SEATING_MODES, buildSeatSlots } from '@uno/shared';
+import { CheckIcon, InfoIcon, ShareIcon } from '@/components/icons/index.js';
+import { LobbyBackdrop } from '@/components/layout/LobbyBackdrop.jsx';
+import { HeaderBar, PageShell } from '@/components/layout/PageShell.jsx';
+import { PushButton } from '@/components/ui/PushButton.jsx';
+import { useCyclingDots } from '@/hooks/useCyclingDots.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
 import { requestGameFullscreen } from '@/utils/fullscreen.js';
 import { tapHaptic } from '@/utils/haptics.js';
-
-const THEMES = [
-  {
-    top: '#4F6DF5',
-    bot: '#3B57E0',
-    dot: 'rgba(18, 28, 94, 0.22)',
-    ray: 'rgba(255, 255, 255, 0.055)',
-    ripple: 'rgba(255, 255, 255, 0.05)',
-    nav: '#FFFFFF',
-    speak: '#FFE047'
-  },
-  {
-    top: '#F7C11A',
-    bot: '#E5A400',
-    dot: 'rgba(122, 74, 0, 0.16)',
-    ray: 'rgba(255, 255, 255, 0.09)',
-    ripple: 'rgba(255, 255, 255, 0.075)',
-    nav: '#1E202B',
-    speak: '#1E202B'
-  },
-  {
-    top: '#F25C9A',
-    bot: '#D93F7E',
-    dot: 'rgba(104, 15, 56, 0.2)',
-    ray: 'rgba(255, 255, 255, 0.06)',
-    ripple: 'rgba(255, 255, 255, 0.055)',
-    nav: '#FFFFFF',
-    speak: '#FFE047'
-  },
-  {
-    top: '#18B8CC',
-    bot: '#0C99AE',
-    dot: 'rgba(8, 66, 82, 0.2)',
-    ray: 'rgba(255, 255, 255, 0.065)',
-    ripple: 'rgba(255, 255, 255, 0.06)',
-    nav: '#FFFFFF',
-    speak: '#FFE047'
-  },
-  {
-    top: '#8B5CF6',
-    bot: '#6D3CE0',
-    dot: 'rgba(42, 16, 108, 0.22)',
-    ray: 'rgba(255, 255, 255, 0.055)',
-    ripple: 'rgba(255, 255, 255, 0.05)',
-    nav: '#FFFFFF',
-    speak: '#FFE047'
-  }
-];
-
-function pickLobbyTheme() {
-  let prevIdx = -1;
-  try {
-    prevIdx = Number(window.sessionStorage.getItem('uno_lobby_theme'));
-  } catch {
-    // ignore sessionStorage failure
-  }
-  const pool = THEMES.map((_, i) => i).filter((i) => i !== prevIdx);
-  const nextIdx = pool[Math.floor(Math.random() * pool.length)] ?? 0;
-  try {
-    window.sessionStorage.setItem('uno_lobby_theme', String(nextIdx));
-  } catch {
-    // ignore sessionStorage failure
-  }
-  return THEMES[nextIdx];
-}
-
-function getLobbyLayout(w, h, n) {
-  const cx = w / 2;
-  const cy = h / 2;
-  const maxR = Math.min(w * 0.365, h * 0.36, 196);
-  const idealR = 110 + Math.max(0, n - 2) * 11;
-  const r = Math.max(108, Math.min(idealR, maxR));
-  const mobile = w < 440;
-  const seatScale = n >= 8 ? (mobile ? 84 : 96) : n >= 6 ? (mobile ? 96 : 110) : mobile ? 106 : 122;
-  const hitSize = Math.round(seatScale * 0.8);
-  const labelOffset = hitSize * 0.54 + 16;
-
-  const coords = Array.from({ length: n }, (_, i) => {
-    const theta = (i / n) * Math.PI * 2 + Math.PI / 2;
-    const cos = Math.cos(theta);
-    const sin = Math.sin(theta);
-    const x = cx + r * cos;
-    const y = cy + r * sin;
-    const rawLx = cx + (r + labelOffset) * cos;
-    const rawLy = cy + (r + labelOffset * 0.94) * sin;
-    const lx = Math.min(w - 46, Math.max(46, rawLx));
-    const ly = Math.min(h - 18, Math.max(18, rawLy));
-    const rotY = Math.atan2(-cos, -sin);
-    return { x, y, lx, ly, cos, sin, rotY };
-  });
-
-  return { w, h, cx, cy, r, seatScale, hitSize, coords };
-}
+import { getLobbyLayout, pickLobbyTheme } from './lobby/lobbyLayout.js';
+import { LobbySeatOverlay } from './lobby/LobbySeatOverlay.jsx';
+import { LobbySettingsModal } from './lobby/LobbySettingsModal.jsx';
 
 export function LobbyPage() {
   const currentRoom = useRoomStore((s) => s.currentRoom);
@@ -129,14 +32,12 @@ export function LobbyPage() {
   const [selectedId, setSelectedId] = useState(null);
   const [dragState, setDragState] = useState(null);
   const [stageReady, setStageReady] = useState(false);
-  const [dots, setDots] = useState(0);
   const [stageBox, setStageBox] = useState({ w: 360, h: 420, cx: 180, cy: 260, maxR: 600 });
 
   const stageRef = useRef(null);
   const canvasHostRef = useRef(null);
   const threeRef = useRef(null);
   const ptrSessionRef = useRef(null);
-  const modalCardRef = useRef(null);
   const justDraggedRef = useRef(false);
 
   useEffect(() => {
@@ -153,7 +54,7 @@ export function LobbyPage() {
     let mounted = true;
     let stage = null;
 
-    import('@/game3d/lobbyStage.js').then(({ createLobbyStage }) => {
+    import('@/game3d/avatar/lobbyStage.js').then(({ createLobbyStage }) => {
       if (!mounted || !canvasHostRef.current) return;
       stage = createLobbyStage(canvasHostRef.current);
       threeRef.current = stage;
@@ -215,30 +116,19 @@ export function LobbyPage() {
   const canStart = !needPlayers && allReady;
   const waitingLabel = needPlayers ? 'Waiting for players' : 'Waiting for ready';
   const canManualDrag = Boolean(isHost && settings?.seatingMode === SEATING_MODES.MANUAL);
-
-  useEffect(() => {
-    if (!isHost || canStart) {
-      setDots(0);
-      return undefined;
-    }
-    setDots(1);
-    const id = setInterval(() => {
-      setDots((d) => (d + 1) % 4);
-    }, 350);
-    return () => clearInterval(id);
-  }, [isHost, canStart]);
+  const dots = useCyclingDots(isHost && !canStart);
 
   const layout = useMemo(
     () => getLobbyLayout(stageBox.w, stageBox.h, roomSize),
     [stageBox.w, stageBox.h, roomSize]
   );
 
-  const seatSlots = useMemo(() => {
-    return Array.from({ length: roomSize }, (_, i) => seats[i] || null);
-  }, [roomSize, seats]);
+  const seatSlots = useMemo(() => buildSeatSlots(seats, roomSize), [roomSize, seats]);
 
   useEffect(() => {
     if (!stageReady || !threeRef.current) return;
+    const sess = ptrSessionRef.current;
+    const syncDrag = dragState ? { ...dragState, curX: sess?.curX, curY: sess?.curY } : null;
     const entries = seatSlots.map((seat, i) => {
       const muted = seat
         ? seat.id === myId
@@ -251,7 +141,7 @@ export function LobbyPage() {
       cx: layout.cx,
       cy: layout.cy,
       seatScale: layout.seatScale,
-      dragState
+      dragState: syncDrag
     });
   }, [stageReady, seatSlots, layout, dragState, myId, voice.muted, voice.mutedPeers]);
 
@@ -261,27 +151,37 @@ export function LobbyPage() {
       if (!sess || e.pointerId !== sess.pointerId) return;
       const dx = e.clientX - sess.startX;
       const dy = e.clientY - sess.startY;
-      if (!sess.dragging && canManualDrag && Math.hypot(dx, dy) > 7) {
+      let justStarted = false;
+      if (!sess.dragging && canManualDrag && Math.hypot(dx, dy) > 5) {
         sess.dragging = true;
+        justStarted = true;
         setSelectedId(null);
+        tapHaptic(6);
       }
       if (!sess.dragging) return;
 
       const curX = e.clientX - sess.stageRect.left;
       const curY = e.clientY - sess.stageRect.top;
+      sess.curX = curX;
+      sess.curY = curY;
+
       let hoverIndex = sess.fromIndex;
-      let bestDist = 64;
+      let bestDist = Math.max(72, layout.hitSize * 0.95);
       layout.coords.forEach((pt, idx) => {
-        if (!seatSlots[idx]) return;
         const d = Math.hypot(curX - pt.x, curY - pt.y);
         if (d < bestDist) {
           bestDist = d;
           hoverIndex = idx;
         }
       });
-      setDragState({ fromIndex: sess.fromIndex, curX, curY, hoverIndex });
+
+      threeRef.current?.setDragPose?.(sess.fromIndex, curX, curY);
+      if (justStarted || sess.hoverIndex !== hoverIndex) {
+        sess.hoverIndex = hoverIndex;
+        setDragState({ fromIndex: sess.fromIndex, hoverIndex });
+      }
     },
-    [canManualDrag, layout.coords, seatSlots]
+    [canManualDrag, layout.coords, layout.hitSize]
   );
 
   const handlePointerUp = useCallback(
@@ -289,19 +189,25 @@ export function LobbyPage() {
       const sess = ptrSessionRef.current;
       if (!sess || e.pointerId !== sess.pointerId) return;
       ptrSessionRef.current = null;
+      try {
+        stageRef.current?.releasePointerCapture?.(e.pointerId);
+      } catch {
+        // ignore if pointer was not captured
+      }
       if (sess.dragging) {
         justDraggedRef.current = true;
         setTimeout(() => {
           justDraggedRef.current = false;
         }, 50);
-        setDragState((cur) => {
-          if (cur && cur.hoverIndex !== cur.fromIndex) {
-            const fromSeat = seatSlots[cur.fromIndex];
-            const toSeat = seatSlots[cur.hoverIndex];
-            if (fromSeat && toSeat) reorderSeats(fromSeat.id, toSeat.id);
+        setDragState(null);
+        if (sess.hoverIndex !== undefined && sess.hoverIndex !== sess.fromIndex) {
+          const fromSeat = seatSlots[sess.fromIndex];
+          const toSeat = seatSlots[sess.hoverIndex];
+          if (fromSeat) {
+            tapHaptic(8);
+            reorderSeats(fromSeat.id, toSeat ? toSeat.id : sess.hoverIndex);
           }
-          return null;
-        });
+        }
         return;
       }
       setSelectedId((prev) => (prev === sess.seatId ? null : sess.seatId));
@@ -405,171 +311,24 @@ export function LobbyPage() {
             </button>
           </div>
 
-          <div className="absolute inset-0 z-20 pointer-events-none">
-            {seatSlots.map((seat, i) => {
-              const pt = layout.coords[i];
-              const isDragging = dragState && dragState.fromIndex === i;
-              const isDropTarget =
-                dragState && dragState.hoverIndex === i && dragState.fromIndex !== i && seat;
-
-              if (!seat) return null;
-
-              const isMe = seat.id === myId;
-              const muted = isMe ? voice.muted : Boolean(voice.mutedPeers?.[seat.id]);
-              const speaking = Boolean(settings.voiceCall && voice.speakers[seat.id] && !muted);
-              const isSelected = selectedId === seat.id && !dragState;
-              const px = isDragging ? dragState.curX : pt.x;
-              const py = isDragging ? dragState.curY : pt.y;
-              const inwardDist = Math.max(54, layout.r - layout.hitSize * 0.56 - 20);
-              const popX = Math.min(layout.w - 54, Math.max(54, layout.cx + inwardDist * pt.cos));
-              const popY = Math.min(layout.h - 28, Math.max(28, layout.cy + inwardDist * pt.sin));
-
-              return (
-                <div key={seat.id}>
-                  {speaking && !isDragging && (
-                    <span
-                      style={{
-                        left: `${pt.x}px`,
-                        top: `${pt.y}px`,
-                        width: `${layout.hitSize + 12}px`,
-                        height: `${layout.hitSize + 12}px`,
-                        borderColor: theme.speak
-                      }}
-                      className="speak-ring pointer-events-none absolute z-10 rounded-full border-[3px]"
-                    />
-                  )}
-
-                  {isDropTarget && (
-                    <span
-                      style={{
-                        left: `${pt.x}px`,
-                        top: `${pt.y}px`,
-                        width: `${layout.hitSize + 12}px`,
-                        height: `${layout.hitSize + 12}px`,
-                        transform: 'translate(-50%,-50%)'
-                      }}
-                      className="pointer-events-none absolute z-10 rounded-full border-2 border-dashed border-white bg-white/15"
-                    />
-                  )}
-
-                  <div
-                    data-seat-id={seat.id}
-                    onPointerDown={(e) => {
-                      ptrSessionRef.current = {
-                        pointerId: e.pointerId,
-                        seatId: seat.id,
-                        fromIndex: i,
-                        startX: e.clientX,
-                        startY: e.clientY,
-                        stageRect: stageRef.current.getBoundingClientRect(),
-                        dragging: false
-                      };
-                    }}
-                    style={{
-                      left: `${px}px`,
-                      top: `${py}px`,
-                      width: `${layout.hitSize}px`,
-                      height: `${layout.hitSize}px`,
-                      transform: 'translate(-50%,-50%)'
-                    }}
-                    className={`absolute pointer-events-auto rounded-full ${
-                      canManualDrag
-                        ? 'touch-none cursor-grab active:cursor-grabbing'
-                        : 'cursor-pointer'
-                    } ${isDragging ? 'z-40' : 'z-20'}`}
-                  />
-
-                  {!isDragging && (
-                    <button
-                      type="button"
-                      data-seat-id={seat.id}
-                      onClick={() => setSelectedId((prev) => (prev === seat.id ? null : seat.id))}
-                      style={{
-                        left: `${pt.lx}px`,
-                        top: `${pt.ly}px`,
-                        transform: 'translate(-50%,-50%)'
-                      }}
-                      className={`pointer-events-auto absolute z-30 flex items-center gap-1 whitespace-nowrap rounded-[10px] border-2 px-2.5 py-0.5 text-[14px] font-medium cursor-pointer outline-none ${
-                        seat.isHost
-                          ? isSelected
-                            ? 'bg-[#FFE57F] border-[#1E202B] shadow-[0_0_0_2px_#FFFFFF,0_0_0_4px_#1E202B]'
-                            : 'bg-[#FFE57F] border-[#D99B00] shadow-[0_0_0_2px_#FFFFFF,0_0_0_4px_#F7B500]'
-                          : isSelected
-                            ? 'bg-white border-[#1E202B]'
-                            : 'bg-white border-[#1E202B]/12'
-                      } ${muted ? 'text-[#1E202B]/45' : 'text-[#1E202B]'}`}
-                    >
-                      <span>{seat.name}</span>
-                      {muted && (
-                        <span className="text-[#1E202B]/45">
-                          {isMe ? (
-                            <MicIcon muted className="w-3.5 h-3.5" />
-                          ) : (
-                            <SoundIcon muted className="w-3.5 h-3.5" />
-                          )}
-                        </span>
-                      )}
-                      {!seat.isHost && seat.ready && (
-                        <span className="w-2 h-2 rounded-full bg-[#43A047]" aria-hidden="true" />
-                      )}
-                    </button>
-                  )}
-
-                  {isSelected && (Boolean(settings?.voiceCall) || (isHost && !isMe)) && (
-                    <div
-                      data-seat-actions={seat.id}
-                      style={{ left: `${popX}px`, top: `${popY}px` }}
-                      className="pop-in pointer-events-auto absolute z-40 flex items-center gap-1.5 p-1.5 rounded-full bg-white border-2 border-[#1E202B]/12 shadow-[0_8px_20px_rgba(0,0,0,0.12)]"
-                    >
-                      {Boolean(settings?.voiceCall) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            tapHaptic(6);
-                            if (isMe) toggleMute();
-                            else togglePeerMute(seat.id);
-                          }}
-                          aria-label={
-                            isMe
-                              ? muted
-                                ? 'Unmute Mic'
-                                : 'Mute Mic'
-                              : muted
-                                ? `Unmute ${seat.name}`
-                                : `Mute ${seat.name}`
-                          }
-                          className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-colors ${
-                            muted ? 'bg-[#F2F4F9] text-[#1E202B]/45' : 'bg-[#F2F4F9] text-[#1E202B]'
-                          }`}
-                        >
-                          {isMe ? (
-                            <MicIcon muted={muted} className="w-[18px] h-[18px]" />
-                          ) : (
-                            <SoundIcon muted={muted} className="w-[18px] h-[18px]" />
-                          )}
-                        </button>
-                      )}
-
-                      {isHost && !isMe && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            tapHaptic(8);
-                            setSelectedId(null);
-                            kickPlayer(seat.id);
-                          }}
-                          aria-label={`Kick ${seat.name}`}
-                          className="w-9 h-9 rounded-full flex items-center justify-center bg-[#F2F4F9] text-[#E53935] cursor-pointer outline-none active:scale-90 transition-colors"
-                        >
-                          <CloseIcon className="w-4 h-4" strokeWidth={2.2} />
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          <LobbySeatOverlay
+            seatSlots={seatSlots}
+            layout={layout}
+            dragState={dragState}
+            selectedId={selectedId}
+            setSelectedId={setSelectedId}
+            myId={myId}
+            isHost={isHost}
+            voice={voice}
+            voiceCall={Boolean(settings?.voiceCall)}
+            speakColor={theme.speak}
+            canManualDrag={canManualDrag}
+            stageRef={stageRef}
+            ptrSessionRef={ptrSessionRef}
+            toggleMute={toggleMute}
+            togglePeerMute={togglePeerMute}
+            kickPlayer={kickPlayer}
+          />
         </section>
 
         <div
@@ -580,6 +339,7 @@ export function LobbyPage() {
             <PushButton
               color="green"
               disabled={!canStart}
+              keepOpacity
               shadowClass="bg-[rgba(15,20,48,0.22)]"
               onClick={startMatch}
             >
@@ -604,45 +364,14 @@ export function LobbyPage() {
         </div>
       </PageShell>
 
-      {modalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Room Settings"
-          onPointerDown={(e) => {
-            if (modalCardRef.current && !modalCardRef.current.contains(e.target)) {
-              setModalOpen(false);
-            }
-          }}
-          className="fixed inset-0 z-40 flex items-center justify-center p-5 bg-[#1E202B]/35"
-        >
-          <div
-            ref={modalCardRef}
-            className="no-scroll w-full max-w-lg rounded-[22px] bg-[#F6F7FB] border-2 border-[#E3E7F0] p-4 flex flex-col gap-3 max-h-[82dvh] overflow-y-auto animate-comic-pop"
-          >
-            <div className="flex items-center justify-between px-1">
-              <span className="font-medium text-[18px]">Room Settings</span>
-              <button
-                type="button"
-                aria-label="Close"
-                onClick={() => setModalOpen(false)}
-                className="w-8 h-8 rounded-[10px] bg-white border-2 border-[#E3E7F0] flex items-center justify-center text-[#1E202B]/70 cursor-pointer outline-none active:scale-90 transition-transform"
-              >
-                <CloseIcon className="w-4 h-4" strokeWidth={2.1} />
-              </button>
-            </div>
-
-            <RoomSettingsFields
-              settings={settings}
-              inLobby
-              readOnly={!isHost}
-              playerCount={seats.length}
-              compact
-              onChange={updateLiveSettings}
-            />
-          </div>
-        </div>
-      )}
+      <LobbySettingsModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        settings={settings}
+        isHost={isHost}
+        playerCount={seats.length}
+        onChange={updateLiveSettings}
+      />
     </div>
   );
 }

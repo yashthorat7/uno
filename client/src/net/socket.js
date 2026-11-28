@@ -7,8 +7,6 @@ import { useRoomStore } from '@/store/useRoomStore.js';
 import { eventBus } from '@/utils/eventBus.js';
 import { clearLastRoom, getClientId, readLastRoom } from '@/utils/storage.js';
 
-export { getClientId };
-
 let socket = null;
 
 export function getSocket() {
@@ -27,17 +25,24 @@ export function emitSocket(event, payload) {
 }
 
 export function emitVolatile(event, payload) {
-  if (socket?.connected) {
-    socket.volatile.emit(event, payload);
-    return true;
-  }
-  return false;
+  if (!socket?.connected) return false;
+  socket.volatile.emit(event, payload);
+  return true;
 }
 
 export function disconnectSocket() {
   if (!socket) return;
   socket.disconnect();
   socket = null;
+}
+
+function invalidateSession(token, candidateSocket) {
+  if (useProfileStore.getState().sessionToken === token) {
+    resetPasscodeLengthCache();
+    useProfileStore.getState().clearSession();
+  }
+  if (socket === candidateSocket) disconnectSocket();
+  else candidateSocket.disconnect();
 }
 
 export async function verifyAuthFast(token) {
@@ -94,12 +99,7 @@ export function connectSocket(token) {
 
   currentSocket.on('connect_error', (err) => {
     if (err?.message === 'unauthorized') {
-      if (useProfileStore.getState().sessionToken === token) {
-        resetPasscodeLengthCache();
-        useProfileStore.getState().clearSession();
-      }
-      if (socket === currentSocket) disconnectSocket();
-      else currentSocket.disconnect();
+      invalidateSession(token, currentSocket);
       return;
     }
     if (!useRoomStore.getState().currentRoom) {
@@ -107,15 +107,11 @@ export function connectSocket(token) {
     }
   });
 
-  socket.on(EVENTS.ROOMS_ACTIVE, (rooms) => {
-    useRoomStore.getState().setActiveRooms(rooms || []);
-  });
+  currentSocket.on(EVENTS.AUTH_INVALID, () => invalidateSession(token, currentSocket));
+  currentSocket.on(EVENTS.TAB_REPLACED, () => eventBus.emit('tab:displaced'));
+  currentSocket.on(EVENTS.ROOM_STATE, (room) => useRoomStore.getState().setRoomState(room));
 
-  socket.on(EVENTS.ROOM_STATE, (room) => {
-    useRoomStore.getState().setRoomState(room);
-  });
-
-  socket.on(EVENTS.ROOM_ERROR, (err) => {
+  currentSocket.on(EVENTS.ROOM_ERROR, (err) => {
     const msg = err?.message || 'Error';
     const room = useRoomStore.getState().currentRoom;
     if (msg === 'Room not found') {
@@ -129,74 +125,45 @@ export function connectSocket(token) {
     useRoomStore.getState().setRoomError(msg);
   });
 
-  socket.io.on('reconnect', () => {
+  currentSocket.io.on('reconnect', () => {
     const room = useRoomStore.getState().currentRoom;
     if (!room || room.isBotMatch || !room.code) return;
     const { name, avatarConfig } = useProfileStore.getState();
     const lastRoom = readLastRoom();
     const hostKey = lastRoom?.code === room.code ? lastRoom.hostKey : null;
-    socket.emit(EVENTS.ROOM_JOIN, { code: room.code, profile: { name, avatarConfig, hostKey } });
+    currentSocket.emit(EVENTS.ROOM_JOIN, {
+      code: room.code,
+      profile: { name, avatarConfig, hostKey }
+    });
   });
 
-  socket.on(EVENTS.PLAYER_KICKED, (payload) => {
-    if (payload?.self) {
-      clearLastRoom(useRoomStore.getState().currentRoom?.code);
-      useRoomStore.getState().clearCurrentRoom();
-      useGameStore.getState().clearMatch();
-    }
+  currentSocket.on(EVENTS.PLAYER_KICKED, (payload) => {
+    if (!payload?.self) return;
+    clearLastRoom(useRoomStore.getState().currentRoom?.code);
+    useRoomStore.getState().clearCurrentRoom();
+    useGameStore.getState().clearMatch();
   });
 
-  socket.on(EVENTS.TAB_REPLACED, () => {
-    eventBus.emit('tab:displaced');
-  });
-
-  socket.on(EVENTS.AUTH_INVALID, () => {
-    if (useProfileStore.getState().sessionToken === token) {
-      resetPasscodeLengthCache();
-      useProfileStore.getState().clearSession();
-    }
-    if (socket === currentSocket) disconnectSocket();
-    else currentSocket.disconnect();
-  });
-
-  socket.on(EVENTS.GAME_SNAPSHOT, (snapshot) => {
+  currentSocket.on(EVENTS.GAME_SNAPSHOT, (snapshot) => {
     useGameStore.getState().applySnapshot(snapshot);
     eventBus.emit('game:snapshot', snapshot);
   });
+  currentSocket.on(EVENTS.GAME_DELTA, (delta) => useGameStore.getState().applyDelta(delta));
+  currentSocket.on(EVENTS.GAME_REJECTED, (payload) =>
+    useGameStore.getState().rollbackRejected(payload)
+  );
+  currentSocket.on(EVENTS.GAME_UNO_BANNER, (payload) => eventBus.emit('game:uno', payload));
+  currentSocket.on(EVENTS.GAME_WILD_CALL, (payload) => eventBus.emit('game:wild', payload));
+  currentSocket.on(EVENTS.GAME_OVER, (payload) =>
+    useGameStore.getState().setPodium(payload?.podium || [])
+  );
+  currentSocket.on(EVENTS.VOTE_STATE, (vote) =>
+    useGameStore.getState().setActiveVote(vote || null)
+  );
+  currentSocket.on(EVENTS.AVATAR_EMOTE, (payload) => eventBus.emit('avatar:emote', payload));
+  currentSocket.on(EVENTS.AVATAR_LOOK, (payload) => eventBus.emit('avatar:look', payload));
 
-  socket.on(EVENTS.GAME_DELTA, (delta) => {
-    useGameStore.getState().applyDelta(delta);
-  });
-
-  socket.on(EVENTS.GAME_REJECTED, (payload) => {
-    useGameStore.getState().rollbackRejected(payload);
-  });
-
-  socket.on(EVENTS.GAME_UNO_BANNER, (payload) => {
-    eventBus.emit('game:uno', payload);
-  });
-
-  socket.on(EVENTS.GAME_WILD_CALL, (payload) => {
-    eventBus.emit('game:wild', payload);
-  });
-
-  socket.on(EVENTS.GAME_OVER, (payload) => {
-    useGameStore.getState().setPodium(payload?.podium || []);
-  });
-
-  socket.on(EVENTS.VOTE_STATE, (vote) => {
-    useGameStore.getState().setActiveVote(vote || null);
-  });
-
-  socket.on(EVENTS.AVATAR_EMOTE, (payload) => {
-    eventBus.emit('avatar:emote', payload);
-  });
-
-  socket.on(EVENTS.AVATAR_LOOK, (payload) => {
-    eventBus.emit('avatar:look', payload);
-  });
-
-  return socket;
+  return currentSocket;
 }
 
 if (import.meta.hot) {

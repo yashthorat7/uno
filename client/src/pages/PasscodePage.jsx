@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { PatternBackdrop } from '@/components/PatternBackdrop.jsx';
+import { PatternBackdrop } from '@/components/layout/PatternBackdrop.jsx';
+import { CodeMirrorInput } from '@/components/ui/CodeMirrorInput.jsx';
 import { getPasscodeLength, submitPasscode, wakeServer } from '@/net/api.js';
 import { useProfileStore } from '@/store/useProfileStore.js';
 import { requestGameFullscreen } from '@/utils/fullscreen.js';
+import { sanitizeCodeInput } from '@/utils/text.js';
 
 const RESET_OVER_LEN = 8;
 
@@ -10,14 +12,12 @@ export function PasscodePage() {
   const setSessionToken = useProfileStore((s) => s.setSessionToken);
   const [code, setCode] = useState('');
   const [passcodeLength, setPasscodeLength] = useState(0);
-  const [focused, setFocused] = useState(false);
   const [caretPos, setCaretPos] = useState(0);
   const inputRef = useRef(null);
   const attemptIdRef = useRef(0);
   const lastCheckedRef = useRef('');
 
   useEffect(() => {
-    setFocused(document.activeElement === inputRef.current);
     let alive = true;
     getPasscodeLength({ fresh: true }).then((len) => {
       if (alive && len) setPasscodeLength(len);
@@ -25,14 +25,6 @@ export function PasscodePage() {
     return () => {
       alive = false;
     };
-  }, []);
-
-  const syncCaret = useCallback(() => {
-    const el = inputRef.current;
-    if (!el) return;
-    const start = el.selectionStart ?? el.value.length;
-    const end = el.selectionEnd ?? start;
-    setCaretPos(start === end ? start : null);
   }, []);
 
   const checkPasscode = useCallback(
@@ -60,36 +52,18 @@ export function PasscodePage() {
   }, [code, passcodeLength, checkPasscode]);
 
   function handleChange(e) {
-    const el = e.target;
-    const pos = el.selectionStart ?? el.value.length;
-    const raw = el.value;
-    const clean = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
     const maxLen = Math.max(RESET_OVER_LEN, passcodeLength || 0);
-
-    if (clean.length > maxLen) {
-      lastCheckedRef.current = '';
-      setCode('');
-      setCaretPos(0);
-      return;
-    }
-
-    if (clean.length !== passcodeLength) {
-      lastCheckedRef.current = '';
-    }
-
-    if (raw !== clean) {
-      const removed = raw.slice(0, pos).replace(/[A-Za-z0-9]/g, '').length;
-      const nextPos = Math.max(0, pos - removed);
-      setCode(clean);
-      setCaretPos(nextPos);
-      requestAnimationFrame(() => {
-        el.setSelectionRange?.(nextPos, nextPos);
-      });
-      return;
-    }
-
-    setCode(clean);
-    setCaretPos(pos);
+    const reset = sanitizeCodeInput(
+      e.target,
+      maxLen,
+      (next) => {
+        if (next.length !== passcodeLength) lastCheckedRef.current = '';
+        setCode(next);
+      },
+      setCaretPos,
+      { resetOnOverflow: true }
+    );
+    if (reset) lastCheckedRef.current = '';
   }
 
   function handleSubmit(e) {
@@ -100,10 +74,6 @@ export function PasscodePage() {
       checkPasscode(code);
     }
   }
-
-  const cursorIndex = caretPos ?? code.length;
-  const indentInputClass = code ? 'indent-[0.1em]' : '';
-  const indentMirrorClass = code ? 'pl-[0.1em]' : '';
 
   return (
     <main
@@ -118,51 +88,24 @@ export function PasscodePage() {
       <PatternBackdrop variant="dark" />
 
       <form onSubmit={handleSubmit} className="relative z-10 flex flex-col items-center">
-        <div className="relative w-[260px] sm:w-[288px] max-w-full">
-          <input
-            ref={inputRef}
-            type="text"
-            inputMode="text"
-            enterKeyHint="done"
-            autoComplete="one-time-code"
-            autoCorrect="off"
-            autoCapitalize="characters"
-            spellCheck={false}
-            autoFocus
-            aria-label="Passcode"
-            value={code}
-            onChange={handleChange}
-            onFocus={() => {
-              setFocused(true);
-              syncCaret();
-            }}
-            onBlur={() => setFocused(false)}
-            onSelect={syncCaret}
-            onKeyUp={syncCaret}
-            onClick={(e) => {
-              e.stopPropagation();
-              syncCaret();
-            }}
-            className={`w-full h-16 px-5 rounded-[18px] bg-[#0E0F17] border-2 border-[#252738] shadow-[inset_0_2px_0_rgba(0,0,0,0.35),0_1px_0_rgba(255,255,255,0.04)] outline-none no-underline text-center font-medium text-[26px] sm:text-[28px] leading-none tracking-[0.1em] ${indentInputClass} uppercase text-transparent caret-transparent cursor-default select-text`}
-          />
-
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 px-5 flex items-center justify-center overflow-hidden"
-          >
-            <span
-              className={`relative inline-flex items-center font-medium text-[26px] sm:text-[28px] leading-none tracking-[0.1em] ${indentMirrorClass} uppercase whitespace-pre text-white`}
-            >
-              <span>{code.slice(0, cursorIndex)}</span>
-              {focused && caretPos !== null && (
-                <span className="relative flex items-center w-0 h-[1.08em]">
-                  <span className="absolute -left-[0.75px] w-[1.5px] h-full rounded-full bg-white/45" />
-                </span>
-              )}
-              <span>{code.slice(cursorIndex)}</span>
-            </span>
-          </div>
-        </div>
+        <CodeMirrorInput
+          inputRef={inputRef}
+          code={code}
+          caretPos={caretPos}
+          onCaretChange={setCaretPos}
+          onChange={handleChange}
+          ariaLabel="Passcode"
+          enterKeyHint="done"
+          autoComplete="one-time-code"
+          trackingClass="tracking-[0.1em]"
+          indentInputClass={code ? 'indent-[0.1em]' : ''}
+          indentMirrorClass={code ? 'pl-[0.1em]' : ''}
+          wrapperClassName="relative w-[260px] sm:w-[288px] max-w-full"
+          inputBoxClassName="px-5 bg-[#0E0F17] border-[#252738] shadow-[inset_0_2px_0_rgba(0,0,0,0.35),0_1px_0_rgba(255,255,255,0.04)]"
+          mirrorBoxClassName="px-5"
+          mirrorTextColor="text-white"
+          caretBgClass="bg-white/45"
+        />
       </form>
     </main>
   );
