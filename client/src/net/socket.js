@@ -1,24 +1,13 @@
 import { io } from 'socket.io-client';
 import { EVENTS } from '@uno/shared';
+import { resetPasscodeLengthCache, verifySession } from '@/net/api.js';
 import { useGameStore } from '@/store/useGameStore.js';
 import { useProfileStore } from '@/store/useProfileStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
 import { eventBus } from '@/utils/eventBus.js';
+import { clearLastRoom, getClientId, readLastRoom } from '@/utils/storage.js';
 
-const TAB_ID_KEY = 'uno:tabId';
-
-export function getClientId() {
-  try {
-    let id = window.sessionStorage.getItem(TAB_ID_KEY);
-    if (!id) {
-      id = `u_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
-      window.sessionStorage.setItem(TAB_ID_KEY, id);
-    }
-    return id;
-  } catch {
-    return `u_${Math.random().toString(36).slice(2, 10)}`;
-  }
-}
+export { getClientId };
 
 let socket = null;
 
@@ -27,11 +16,14 @@ export function getSocket() {
 }
 
 export function emitSocket(event, payload) {
-  if (socket?.connected) {
-    socket.emit(event, payload);
-    return true;
+  if (!socket) {
+    const token = useProfileStore.getState().sessionToken;
+    if (token) connectSocket(token);
   }
-  return false;
+  if (!socket) return false;
+  if (socket.disconnected && !socket.active) socket.connect();
+  socket.emit(event, payload);
+  return true;
 }
 
 export function emitVolatile(event, payload) {
@@ -48,25 +40,70 @@ export function disconnectSocket() {
   socket = null;
 }
 
+export async function verifyAuthFast(token) {
+  if (!token) return false;
+  const activeSocket = socket;
+  if (activeSocket?.connected && activeSocket.auth?.token === token) {
+    return new Promise((resolve) => {
+      let settled = false;
+      let timer = null;
+      const cleanup = () => {
+        if (timer) clearTimeout(timer);
+        activeSocket.off('disconnect', onFail);
+        activeSocket.off(EVENTS.AUTH_INVALID, onFail);
+      };
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(ok);
+      };
+      const onFail = () => finish(false);
+      timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        verifySession(token).then(resolve);
+      }, 1500);
+      activeSocket.once('disconnect', onFail);
+      activeSocket.once(EVENTS.AUTH_INVALID, onFail);
+      activeSocket.emit(EVENTS.AUTH_CHECK, (res) => finish(Boolean(res?.ok)));
+    });
+  }
+  return verifySession(token);
+}
+
 export function connectSocket(token) {
   if (!token) return null;
   if (socket) {
-    if (socket.auth?.token === token) return socket;
+    if (socket.auth?.token === token) {
+      if (socket.disconnected && !socket.active) socket.connect();
+      return socket;
+    }
     socket.disconnect();
   }
 
   const clientId = getClientId();
   useRoomStore.getState().setMyId(clientId);
 
-  socket = io({
+  const currentSocket = io({
     transports: ['websocket'],
     auth: { token, clientId }
   });
+  socket = currentSocket;
 
-  socket.on('connect_error', (err) => {
+  currentSocket.on('connect_error', (err) => {
     if (err?.message === 'unauthorized') {
-      useProfileStore.getState().clearSession();
-      disconnectSocket();
+      if (useProfileStore.getState().sessionToken === token) {
+        resetPasscodeLengthCache();
+        useProfileStore.getState().clearSession();
+      }
+      if (socket === currentSocket) disconnectSocket();
+      else currentSocket.disconnect();
+      return;
+    }
+    if (!useRoomStore.getState().currentRoom) {
+      useRoomStore.getState().setRoomError('Connection failed');
     }
   });
 
@@ -79,14 +116,47 @@ export function connectSocket(token) {
   });
 
   socket.on(EVENTS.ROOM_ERROR, (err) => {
-    useRoomStore.getState().setRoomError(err?.message || 'Error');
+    const msg = err?.message || 'Error';
+    const room = useRoomStore.getState().currentRoom;
+    if (msg === 'Room not found') {
+      clearLastRoom(room?.code);
+      if (room) {
+        useRoomStore.getState().clearCurrentRoom();
+        useGameStore.getState().clearMatch();
+        return;
+      }
+    }
+    useRoomStore.getState().setRoomError(msg);
+  });
+
+  socket.io.on('reconnect', () => {
+    const room = useRoomStore.getState().currentRoom;
+    if (!room || room.isBotMatch || !room.code) return;
+    const { name, avatarConfig } = useProfileStore.getState();
+    const lastRoom = readLastRoom();
+    const hostKey = lastRoom?.code === room.code ? lastRoom.hostKey : null;
+    socket.emit(EVENTS.ROOM_JOIN, { code: room.code, profile: { name, avatarConfig, hostKey } });
   });
 
   socket.on(EVENTS.PLAYER_KICKED, (payload) => {
     if (payload?.self) {
+      clearLastRoom(useRoomStore.getState().currentRoom?.code);
       useRoomStore.getState().clearCurrentRoom();
       useGameStore.getState().clearMatch();
     }
+  });
+
+  socket.on(EVENTS.TAB_REPLACED, () => {
+    eventBus.emit('tab:displaced');
+  });
+
+  socket.on(EVENTS.AUTH_INVALID, () => {
+    if (useProfileStore.getState().sessionToken === token) {
+      resetPasscodeLengthCache();
+      useProfileStore.getState().clearSession();
+    }
+    if (socket === currentSocket) disconnectSocket();
+    else currentSocket.disconnect();
   });
 
   socket.on(EVENTS.GAME_SNAPSHOT, (snapshot) => {
@@ -127,4 +197,10 @@ export function connectSocket(token) {
   });
 
   return socket;
+}
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    disconnectSocket();
+  });
 }

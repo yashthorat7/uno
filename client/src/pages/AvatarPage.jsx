@@ -1,12 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
-import { AVATAR_CATEGORIES, LIMITS } from '@uno/shared';
-import { AvatarStyleIcon, NoneIcon } from '@/components/Icons.jsx';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AVATAR_CATEGORIES, LIMITS, getAvailableColors, isEyesHiddenByFace } from '@uno/shared';
+import { NoneIcon, PencilIcon } from '@/components/Icons.jsx';
 import { HeaderBar, PageShell } from '@/components/PageShell.jsx';
 import { PatternBackdrop } from '@/components/PatternBackdrop.jsx';
 import { useProfileStore } from '@/store/useProfileStore.js';
 import { tapHaptic } from '@/utils/haptics.js';
 
-const DARK_HEX = new Set(['#1E202B', '#2A1D18', '#4A3123', '#5A3620']);
+function isDarkHex(hex) {
+  const clean = String(hex || '').replace('#', '');
+  if (clean.length !== 6) return false;
+  const r = Number.parseInt(clean.slice(0, 2), 16);
+  const g = Number.parseInt(clean.slice(2, 4), 16);
+  const b = Number.parseInt(clean.slice(4, 6), 16);
+  return 0.299 * r + 0.587 * g + 0.114 * b < 72;
+}
 
 function ScrollRow({ className = '', children }) {
   const elRef = useRef(null);
@@ -63,7 +70,7 @@ function ScrollRow({ className = '', children }) {
           dragRef.current.moved = false;
         }
       }}
-      className={`scroll-fade flex items-center overflow-x-auto px-7 py-0.5 ${className}`}
+      className={`scroll-fade flex items-center justify-start overflow-x-auto px-7 py-0.5 ${className}`}
     >
       {children}
     </div>
@@ -76,12 +83,14 @@ export function AvatarPage({ onBack }) {
   const avatarConfig = useProfileStore((s) => s.avatarConfig);
   const updateAvatar = useProfileStore((s) => s.updateAvatar);
 
-  const [activeCat, setActiveCat] = useState('head');
+  const [activeCat, setActiveCat] = useState('skin');
   const [draftName, setDraftName] = useState(name);
   const [stageReady, setStageReady] = useState(false);
+  const [thumbs, setThumbs] = useState({});
 
   const stageRef = useRef(null);
   const previewRef = useRef(null);
+  const thumbRendererRef = useRef(null);
   const measureRef = useRef(null);
   const inputRef = useRef(null);
 
@@ -102,18 +111,25 @@ export function AvatarPage({ onBack }) {
   useEffect(() => {
     let mounted = true;
     let instance = null;
+    let thumbInst = null;
 
-    import('@/game3d/avatarBuilder.js').then(({ createAvatarPreview }) => {
-      if (!mounted || !stageRef.current) return;
-      instance = createAvatarPreview(stageRef.current, useProfileStore.getState().avatarConfig);
-      previewRef.current = instance;
-      setStageReady(true);
-    });
+    Promise.all([import('@/game3d/avatarBuilder.js'), import('@/game3d/avatarThumbnails.js')]).then(
+      ([{ createAvatarPreview }, { createThumbnailRenderer }]) => {
+        if (!mounted || !stageRef.current) return;
+        instance = createAvatarPreview(stageRef.current, useProfileStore.getState().avatarConfig);
+        previewRef.current = instance;
+        thumbInst = createThumbnailRenderer();
+        thumbRendererRef.current = thumbInst;
+        setStageReady(true);
+      }
+    );
 
     return () => {
       mounted = false;
       previewRef.current = null;
+      thumbRendererRef.current = null;
       instance?.dispose();
+      thumbInst?.dispose();
     };
   }, []);
 
@@ -121,15 +137,45 @@ export function AvatarPage({ onBack }) {
     previewRef.current?.updateConfig(avatarConfig);
   }, [avatarConfig]);
 
+  const eyesDisabled = isEyesHiddenByFace(avatarConfig.face.s);
+
   const cat = AVATAR_CATEGORIES.find((c) => c.id === activeCat) || AVATAR_CATEGORIES[0];
   const curSlot = avatarConfig[cat.id];
-  const styleStart = cat.hasNone ? 0 : 1;
-  const styleIndices = Array.from({ length: cat.count }, (_, i) => styleStart + i);
+  const hidePresetsRow = cat.id === 'skin';
+
+  const styleIndices = useMemo(() => {
+    if (hidePresetsRow) return [];
+    const start = cat.hasNone ? 0 : 1;
+    return Array.from({ length: cat.count }, (_, i) => start + i);
+  }, [cat, hidePresetsRow]);
+
+  const availableColors = useMemo(() => getAvailableColors(cat.id, curSlot.s), [cat.id, curSlot.s]);
+
+  useEffect(() => {
+    if (!stageReady || !thumbRendererRef.current || hidePresetsRow) return;
+    const renderer = thumbRendererRef.current;
+    const nextMap = {};
+    for (const idx of styleIndices) {
+      if (idx === 0) continue;
+      nextMap[idx] = renderer.renderPreset(cat.id, idx);
+    }
+    setThumbs(nextMap);
+  }, [stageReady, cat.id, hidePresetsRow, styleIndices]);
 
   function commitName() {
     const trimmed = draftName.trim();
     if (trimmed) setName(trimmed);
     else setDraftName(useProfileStore.getState().name);
+  }
+
+  function handleSelectStyle(idx) {
+    tapHaptic(8);
+    const patch = { [cat.id]: { s: idx } };
+    const validColors = getAvailableColors(cat.id, idx);
+    if (validColors.length > 0 && !validColors.includes(curSlot.c)) {
+      patch[cat.id].c = validColors[0];
+    }
+    updateAvatar(patch);
   }
 
   return (
@@ -143,7 +189,7 @@ export function AvatarPage({ onBack }) {
             onBack();
           }}
           centerSlot={
-            <div className="relative flex items-center justify-center">
+            <div className="relative flex items-center justify-center gap-1.5">
               <span
                 ref={measureRef}
                 aria-hidden="true"
@@ -169,6 +215,14 @@ export function AvatarPage({ onBack }) {
                 }}
                 className="bg-transparent text-center text-[22px] sm:text-[24px] font-medium tracking-tight leading-none pb-[3px] border-b-2 border-[#1E202B]/35 outline-none select-text"
               />
+              <button
+                type="button"
+                aria-label="Edit Display Name"
+                onClick={() => inputRef.current?.focus()}
+                className="p-1 -mr-1 text-[#1E202B]/45 hover:text-[#1E202B]/75 cursor-pointer"
+              >
+                <PencilIcon className="w-[18px] h-[18px]" />
+              </button>
             </div>
           }
         />
@@ -184,28 +238,30 @@ export function AvatarPage({ onBack }) {
 
         <section className="relative z-20 flex flex-col gap-2.5 sm:gap-3 shrink-0 -mx-5 sm:-mx-6">
           <ScrollRow className="gap-2">
-            {AVATAR_CATEGORIES.map((item, i) => {
-              const on = item.id === activeCat;
-              const edge = `${i === 0 ? 'ml-auto' : ''} ${
-                i === AVATAR_CATEGORIES.length - 1 ? 'mr-auto' : ''
-              }`;
+            {AVATAR_CATEGORIES.map((item) => {
+              const disabled = item.id === 'eyes' && eyesDisabled;
+              const on = item.id === activeCat && !disabled;
               return (
                 <button
                   key={item.id}
                   type="button"
+                  disabled={disabled}
                   onClick={(e) => {
+                    if (disabled) return;
                     tapHaptic(6);
                     setActiveCat(item.id);
                     e.currentTarget.scrollIntoView({
                       behavior: 'smooth',
-                      inline: 'center',
+                      inline: 'nearest',
                       block: 'nearest'
                     });
                   }}
-                  className={`jelly shrink-0 h-9 px-3.5 rounded-[13px] text-[14px] font-medium border-2 cursor-pointer ${edge} ${
-                    on
-                      ? 'bg-[#1E202B] text-white border-[#1E202B]'
-                      : 'bg-white text-[#1E202B]/65 border-[#E3E7F0]'
+                  className={`jelly shrink-0 h-9 px-3.5 rounded-[13px] text-[14px] font-medium border-2 ${
+                    disabled
+                      ? 'bg-white/60 text-[#1E202B]/25 border-[#E3E7F0]/60 cursor-not-allowed'
+                      : on
+                        ? 'bg-[#1E202B] text-white border-[#1E202B] cursor-pointer'
+                        : 'bg-white text-[#1E202B]/65 border-[#E3E7F0] cursor-pointer'
                   }`}
                 >
                   {item.label}
@@ -214,14 +270,15 @@ export function AvatarPage({ onBack }) {
             })}
           </ScrollRow>
 
-          <ScrollRow className="gap-2.5">
-            {cat.colors.map((hex, i) => {
+          <ScrollRow
+            className={`gap-2.5 min-h-[44px] ${
+              availableColors.length === 0 ? 'opacity-0 pointer-events-none' : ''
+            }`}
+          >
+            {(availableColors.length ? availableColors : ['#E2E8F0']).map((hex) => {
               const on = curSlot.c === hex;
-              const edge = `${i === 0 ? 'ml-auto' : ''} ${
-                i === cat.colors.length - 1 ? 'mr-auto' : ''
-              }`;
               const border = on
-                ? DARK_HEX.has(hex)
+                ? isDarkHex(hex)
                   ? 'border-[3px] border-[#1E88E5]'
                   : 'border-[3px] border-[#1E202B]'
                 : 'border-2 border-[#1E202B]/[0.10]';
@@ -235,37 +292,41 @@ export function AvatarPage({ onBack }) {
                     updateAvatar({ [cat.id]: { c: hex } });
                   }}
                   style={{ backgroundColor: hex }}
-                  className={`jelly shrink-0 w-10 h-10 rounded-[13px] cursor-pointer ${edge} ${border}`}
+                  className={`jelly shrink-0 w-10 h-10 rounded-[13px] cursor-pointer ${border}`}
                 />
               );
             })}
           </ScrollRow>
 
-          <ScrollRow className="gap-2.5">
-            {styleIndices.map((idx, i) => {
+          <ScrollRow
+            className={`gap-2.5 min-h-[68px] sm:min-h-[72px] ${
+              hidePresetsRow ? 'opacity-0 pointer-events-none' : ''
+            }`}
+          >
+            {styleIndices.map((idx) => {
               const on = curSlot.s === idx;
-              const edge = `${i === 0 ? 'ml-auto' : ''} ${
-                i === styleIndices.length - 1 ? 'mr-auto' : ''
-              }`;
               const border = on ? 'border-[2.5px] border-[#1E202B]' : 'border-2 border-[#E3E7F0]';
+              const imgSrc = thumbs[idx];
               return (
                 <button
                   key={idx}
                   type="button"
                   aria-label={idx === 0 ? 'None' : `${cat.label} style ${idx}`}
-                  onClick={() => {
-                    tapHaptic(8);
-                    updateAvatar({ [cat.id]: { s: idx } });
-                  }}
-                  className={`jelly shrink-0 w-[64px] h-[64px] rounded-[16px] flex items-center justify-center cursor-pointer ${
+                  onClick={() => handleSelectStyle(idx)}
+                  className={`jelly shrink-0 w-[64px] h-[64px] sm:w-[68px] sm:h-[68px] rounded-[16px] p-1 overflow-hidden flex items-center justify-center cursor-pointer ${
                     idx === 0 ? 'bg-white' : 'bg-[#E8ECF4]'
-                  } ${edge} ${border}`}
+                  } ${border}`}
                 >
                   {idx === 0 ? (
                     <NoneIcon />
-                  ) : (
-                    <AvatarStyleIcon category={cat.id} index={idx} color={curSlot.c} />
-                  )}
+                  ) : imgSrc ? (
+                    <img
+                      src={imgSrc}
+                      alt=""
+                      draggable={false}
+                      className="w-full h-full object-contain pointer-events-none select-none"
+                    />
+                  ) : null}
                 </button>
               );
             })}

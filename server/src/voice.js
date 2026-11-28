@@ -1,94 +1,101 @@
-import { LIMITS } from '@uno/shared';
 import { requireAuth } from './auth.js';
 import { config } from './config.js';
 
-const CF_API_BASE = 'https://api.cloudflare.com/client/v4';
-const roomMeetings = new Map();
+export const DEFAULT_ICE_SERVERS = Object.freeze([
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' }
+]);
 
-export function isVoiceConfigured() {
-  return Boolean(config.cfAccountId && config.cfAppId && config.cfApiToken);
-}
+const METERED_CACHE_TTL_MS = 10 * 60_000;
+let meteredCache = { expiresAt: 0, servers: null };
 
-export function clearVoiceRoom(code) {
-  if (!code) return;
-  roomMeetings.delete(String(code).toUpperCase());
-}
-
-async function cfRequest(path, body) {
-  const res = await fetch(
-    `${CF_API_BASE}/accounts/${config.cfAccountId}/realtime/kit/${config.cfAppId}${path}`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${config.cfApiToken}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(body)
-    }
-  );
-  if (!res.ok) {
-    throw new Error(`realtimekit ${res.status}`);
+async function fetchMeteredIceServers() {
+  if (!config.meteredDomain || !config.meteredApiKey) return null;
+  const now = Date.now();
+  if (meteredCache.servers && now < meteredCache.expiresAt) {
+    return meteredCache.servers;
   }
-  const json = await res.json();
-  return json?.data ?? json?.result ?? null;
-}
-
-async function ensureMeetingId(roomCode) {
-  if (roomMeetings.has(roomCode)) {
-    return roomMeetings.get(roomCode);
+  try {
+    const domain = config.meteredDomain.replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    const res = await fetch(
+      `https://${domain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(config.meteredApiKey)}`
+    );
+    if (!res.ok) return null;
+    const list = await res.json();
+    if (!Array.isArray(list) || list.length === 0) return null;
+    meteredCache = { expiresAt: now + METERED_CACHE_TTL_MS, servers: list };
+    return list;
+  } catch {
+    return null;
   }
-  const pending = cfRequest('/meetings', { title: `UNO ${roomCode}` })
-    .then((data) => {
-      const id = data?.id || data?.meeting_id;
-      if (!id) throw new Error('missing meeting id');
-      return id;
-    })
-    .catch((err) => {
-      roomMeetings.delete(roomCode);
-      throw err;
-    });
-  roomMeetings.set(roomCode, pending);
-  return pending;
 }
 
-export function registerVoiceRoutes(app, roomManager) {
-  app.post('/api/voice/token', requireAuth, async (req, res) => {
-    const code = String(req.body?.roomCode || '')
-      .trim()
-      .toUpperCase();
-    const playerId = String(req.body?.playerId || '')
-      .trim()
-      .slice(0, 48);
-
-    const room = roomManager.rooms.get(code);
-    const seat = room?.seats.find((s) => s.id === playerId);
-    if (!room || !seat) {
-      res.status(404).json({ ok: false, error: 'Room seat not found' });
-      return;
+export async function getIceServers() {
+  const metered = await fetchMeteredIceServers();
+  if (metered) {
+    return [...DEFAULT_ICE_SERVERS, ...metered];
+  }
+  if (config.turnUrls) {
+    const urls = config.turnUrls
+      .split(',')
+      .map((u) => u.trim())
+      .filter(Boolean);
+    if (urls.length > 0) {
+      const turn = { urls };
+      if (config.turnUsername) turn.username = config.turnUsername;
+      if (config.turnCredential) turn.credential = config.turnCredential;
+      return [...DEFAULT_ICE_SERVERS, turn];
     }
+  }
+  return [...DEFAULT_ICE_SERVERS];
+}
 
-    if (!isVoiceConfigured()) {
-      res.status(200).json({ ok: true, enabled: false, token: null });
-      return;
-    }
+export function createVoiceRoomRegistry() {
+  const rooms = new Map();
 
-    try {
-      const meetingId = await ensureMeetingId(code);
-      const name = String(req.body?.name || seat.name || 'Player')
-        .trim()
-        .slice(0, LIMITS.NAME_MAX_LEN);
-      const data = await cfRequest(`/meetings/${meetingId}/participants`, {
-        name,
-        custom_participant_id: playerId,
-        preset_name: config.cfPreset
-      });
-      res.status(200).json({
-        ok: true,
-        enabled: true,
-        token: data?.token || data?.authToken || null
-      });
-    } catch {
-      res.status(200).json({ ok: true, enabled: false, token: null });
+  function list(code) {
+    const set = rooms.get(code);
+    return set ? Array.from(set).sort() : [];
+  }
+
+  return {
+    join(code, playerId) {
+      if (!code || !playerId) return [];
+      let set = rooms.get(code);
+      if (!set) {
+        set = new Set();
+        rooms.set(code, set);
+      }
+      set.add(playerId);
+      return list(code);
+    },
+
+    leave(code, playerId) {
+      const set = rooms.get(code);
+      if (!set || !set.has(playerId)) return null;
+      set.delete(playerId);
+      if (set.size === 0) {
+        rooms.delete(code);
+        return [];
+      }
+      return list(code);
+    },
+
+    clearRoom(code) {
+      if (!code) return;
+      rooms.delete(code);
+    },
+
+    getPeers(code) {
+      return list(code);
     }
+  };
+}
+
+export function registerVoiceRoutes(app) {
+  app.get('/api/voice/ice', requireAuth, async (_req, res) => {
+    const iceServers = await getIceServers();
+    res.status(200).json({ ok: true, iceServers });
   });
 }

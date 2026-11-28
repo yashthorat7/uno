@@ -192,13 +192,13 @@ export function createAvatarPreview(container, initialConfig) {
   function buildOrUpdate(cfg, pop = false) {
     currentCfg = sanitizeAvatarConfig(cfg);
     const nextKey = JSON.stringify([
+      currentCfg.skin.s,
       currentCfg.head.s,
       currentCfg.eyes.s,
       currentCfg.face.s,
       currentCfg.body.s,
-      currentCfg.legs.s,
       currentCfg.wrist.s,
-      currentCfg.skin.s
+      currentCfg.legs.s
     ]);
     if (rig && rig.configKey === nextKey) {
       rig.setColors(currentCfg, 1);
@@ -234,7 +234,7 @@ export function createAvatarPreview(container, initialConfig) {
   ro.observe(container);
   fitCamera();
 
-  const MAX_ROT = THREE.MathUtils.degToRad(75);
+  const MAX_ROT = THREE.MathUtils.degToRad(60);
   let rotY = 0;
   let targetY = 0;
   let velY = 0;

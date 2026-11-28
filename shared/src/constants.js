@@ -44,12 +44,12 @@ export const LIMITS = Object.freeze({
 });
 
 export const DEFAULT_ROOM_SETTINGS = Object.freeze({
-  roomSize: 5,
+  roomSize: 4,
   seatingMode: SEATING_MODES.RANDOMIZED,
   mistakeMode: MISTAKE_MODES.FREE_FORM,
   startingCards: 7,
   turnTimeout: 30,
   stackDraw: true,
   drawUntilPlayable: false,
-  voiceCall: false
+  voiceCall: true
 });

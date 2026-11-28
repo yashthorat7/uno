@@ -35,10 +35,15 @@ export function HeaderBar({
   );
 }
 
-export function PageShell({ children, className = '', pbClass = '' }) {
+export function PageShell({
+  children,
+  className = '',
+  pbClass = '',
+  overflowClass = 'overflow-hidden'
+}) {
   return (
     <main
-      className={`relative z-10 w-full max-w-3xl mx-auto h-[100dvh] overflow-hidden flex flex-col justify-between px-5 sm:px-6 pt-[max(1.15rem,env(safe-area-inset-top))] ${
+      className={`relative z-10 w-full max-w-3xl mx-auto h-[100dvh] ${overflowClass} flex flex-col justify-between px-5 sm:px-6 pt-[max(1.15rem,env(safe-area-inset-top))] ${
         pbClass || 'pb-[max(1.25rem,env(safe-area-inset-bottom))]'
       } ${className}`}
     >

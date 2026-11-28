@@ -11,19 +11,20 @@ import { registerAuthRoutes, socketAuthMiddleware } from './auth.js';
 import { config } from './config.js';
 import { createRoomManager } from './roomManager.js';
 import { registerSocketHandlers } from './socketHandlers.js';
-import { clearVoiceRoom, registerVoiceRoutes } from './voice.js';
+import { createVoiceRoomRegistry, registerVoiceRoutes } from './voice.js';
 import { createVoteManager } from './voteManager.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const clientDistDir = resolve(__dirname, '../../client/dist');
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(compression());
 app.use(express.json());
 
 app.get('/health', (_req, res) => {
-  res.status(200).json({ ok: true });
+  res.status(200).json({ ok: true, passcodeLength: config.familyPasscode.length });
 });
 
 registerAuthRoutes(app);
@@ -68,7 +69,8 @@ const io = new Server(httpServer, {
 io.use(socketAuthMiddleware);
 
 const roomManager = createRoomManager();
-registerVoiceRoutes(app, roomManager);
+const voiceRegistry = createVoiceRoomRegistry();
+registerVoiceRoutes(app);
 const voteManager = createVoteManager({
   onVoteState: (code, vote) => {
     io.to(code).emit(EVENTS.VOTE_STATE, vote);
@@ -108,11 +110,15 @@ const voteManager = createVoteManager({
     if (empty) {
       room.match?.dispose();
       voteManager.clearRoom(code);
-      clearVoiceRoom(code);
+      voiceRegistry.clearRoom(code);
       io.emit(EVENTS.ROOMS_ACTIVE, roomManager.getActiveRooms());
       return;
     }
 
+    const voicePeers = voiceRegistry.leave(code, targetId);
+    if (voicePeers) {
+      io.to(code).emit(EVENTS.VOICE_PEERS, { peers: voicePeers });
+    }
     io.to(code).emit(EVENTS.PLAYER_KICKED, { playerId: targetId });
     io.to(code).emit(EVENTS.ROOM_STATE, roomManager.serializeRoom(room));
     if (matchUpdate && room.match) {
@@ -122,6 +128,6 @@ const voteManager = createVoteManager({
   }
 });
 
-registerSocketHandlers(io, roomManager, voteManager);
+registerSocketHandlers(io, roomManager, voteManager, voiceRegistry);
 
 httpServer.listen(config.port);

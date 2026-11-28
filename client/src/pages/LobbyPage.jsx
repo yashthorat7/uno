@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LIMITS, SEATING_MODES } from '@uno/shared';
+import { DEFAULT_ROOM_SETTINGS, LIMITS, SEATING_MODES } from '@uno/shared';
 import {
   CheckIcon,
   CloseIcon,
@@ -13,6 +13,7 @@ import { HeaderBar, PageShell } from '@/components/PageShell.jsx';
 import { PushButton } from '@/components/PushButton.jsx';
 import { RoomSettingsFields } from '@/components/RoomSettingsFields.jsx';
 import { useRoomStore } from '@/store/useRoomStore.js';
+import { requestGameFullscreen } from '@/utils/fullscreen.js';
 import { tapHaptic } from '@/utils/haptics.js';
 
 const THEMES = [
@@ -87,8 +88,7 @@ function getLobbyLayout(w, h, n) {
   const idealR = 110 + Math.max(0, n - 2) * 11;
   const r = Math.max(108, Math.min(idealR, maxR));
   const mobile = w < 440;
-  const seatScale =
-    n >= 8 ? (mobile ? 84 : 96) : n >= 6 ? (mobile ? 96 : 110) : mobile ? 106 : 122;
+  const seatScale = n >= 8 ? (mobile ? 84 : 96) : n >= 6 ? (mobile ? 96 : 110) : mobile ? 106 : 122;
   const hitSize = Math.round(seatScale * 0.8);
   const labelOffset = hitSize * 0.54 + 16;
 
@@ -115,6 +115,7 @@ export function LobbyPage() {
   const myId = useRoomStore((s) => s.myId);
   const voice = useRoomStore((s) => s.voice);
   const updateLiveSettings = useRoomStore((s) => s.updateLiveSettings);
+  const kickPlayer = useRoomStore((s) => s.kickPlayer);
   const reorderSeats = useRoomStore((s) => s.reorderSeats);
   const toggleReady = useRoomStore((s) => s.toggleReady);
   const startMatch = useRoomStore((s) => s.startMatch);
@@ -128,6 +129,7 @@ export function LobbyPage() {
   const [selectedId, setSelectedId] = useState(null);
   const [dragState, setDragState] = useState(null);
   const [stageReady, setStageReady] = useState(false);
+  const [dots, setDots] = useState(0);
   const [stageBox, setStageBox] = useState({ w: 360, h: 420, cx: 180, cy: 260, maxR: 600 });
 
   const stageRef = useRef(null);
@@ -135,6 +137,7 @@ export function LobbyPage() {
   const threeRef = useRef(null);
   const ptrSessionRef = useRef(null);
   const modalCardRef = useRef(null);
+  const justDraggedRef = useRef(false);
 
   useEffect(() => {
     const prefetch = () => import('@/game3d/engine.js');
@@ -203,12 +206,27 @@ export function LobbyPage() {
     return () => document.removeEventListener('pointerdown', onOutside);
   }, [selectedId]);
 
-  const roomSize = currentRoom?.settings?.roomSize || 5;
+  const roomSize = currentRoom?.settings?.roomSize || DEFAULT_ROOM_SETTINGS.roomSize;
   const settings = currentRoom?.settings;
   const isHost = currentRoom?.hostId === myId;
   const mySeat = seats.find((s) => s.id === myId);
-  const canStart = seats.length >= LIMITS.MIN_PLAYERS && seats.every((s) => s.isHost || s.ready);
+  const needPlayers = seats.length < LIMITS.MIN_PLAYERS;
+  const allReady = seats.every((s) => s.isHost || s.ready);
+  const canStart = !needPlayers && allReady;
+  const waitingLabel = needPlayers ? 'Waiting for players' : 'Waiting for ready';
   const canManualDrag = Boolean(isHost && settings?.seatingMode === SEATING_MODES.MANUAL);
+
+  useEffect(() => {
+    if (!isHost || canStart) {
+      setDots(0);
+      return undefined;
+    }
+    setDots(1);
+    const id = setInterval(() => {
+      setDots((d) => (d + 1) % 4);
+    }, 350);
+    return () => clearInterval(id);
+  }, [isHost, canStart]);
 
   const layout = useMemo(
     () => getLobbyLayout(stageBox.w, stageBox.h, roomSize),
@@ -222,7 +240,11 @@ export function LobbyPage() {
   useEffect(() => {
     if (!stageReady || !threeRef.current) return;
     const entries = seatSlots.map((seat, i) => {
-      const muted = seat ? (seat.id === myId ? voice.muted : Boolean(voice.mutedPeers?.[seat.id])) : false;
+      const muted = seat
+        ? seat.id === myId
+          ? voice.muted
+          : Boolean(voice.mutedPeers?.[seat.id])
+        : false;
       return { seat, pt: layout.coords[i], muted };
     });
     threeRef.current.syncSeats(entries, {
@@ -268,6 +290,10 @@ export function LobbyPage() {
       if (!sess || e.pointerId !== sess.pointerId) return;
       ptrSessionRef.current = null;
       if (sess.dragging) {
+        justDraggedRef.current = true;
+        setTimeout(() => {
+          justDraggedRef.current = false;
+        }, 50);
         setDragState((cur) => {
           if (cur && cur.hoverIndex !== cur.fromIndex) {
             const fromSeat = seatSlots[cur.fromIndex];
@@ -296,24 +322,41 @@ export function LobbyPage() {
 
   if (!currentRoom) return null;
 
-  async function handleShare() {
+  function handleShare() {
     tapHaptic(8);
-    const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(currentRoom.code)}`;
-    if (navigator.share) {
+    const url = `${window.location.origin}/lobby?room=${encodeURIComponent(currentRoom.code)}`;
+    const text = `Hey, I'm in the room ${currentRoom.code}, let's play Uno!\n${url}`;
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
+    navigator.clipboard?.writeText(text).catch(() => {});
+    const win = window.open(waUrl, '_blank');
+    if (win) {
       try {
-        await navigator.share({ title: 'UNO', text: `Join UNO room ${currentRoom.code}`, url });
-        return;
+        win.opener = null;
       } catch {
-        // fallback to clipboard copy
+        // ignore cross-origin opener restriction
       }
+    } else {
+      window.location.assign(waUrl);
     }
-    navigator.clipboard?.writeText(url).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 1400);
   }
 
+  function handleLobbyClick(e) {
+    if (modalOpen || justDraggedRef.current) return;
+    if (
+      e.target.closest('button, a, input, [role="dialog"], [data-seat-id], [data-seat-actions]')
+    ) {
+      return;
+    }
+    requestGameFullscreen();
+  }
+
   return (
-    <div className="relative w-full h-[100dvh] overflow-hidden text-[#1E202B]">
+    <div
+      onClick={handleLobbyClick}
+      className="relative w-full h-[100dvh] overflow-hidden text-[#1E202B]"
+    >
       <LobbyBackdrop theme={theme} origin={stageBox} />
 
       <PageShell>
@@ -430,7 +473,9 @@ export function LobbyPage() {
                       transform: 'translate(-50%,-50%)'
                     }}
                     className={`absolute pointer-events-auto rounded-full ${
-                      canManualDrag ? 'touch-none cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                      canManualDrag
+                        ? 'touch-none cursor-grab active:cursor-grabbing'
+                        : 'cursor-pointer'
                     } ${isDragging ? 'z-40' : 'z-20'}`}
                   />
 
@@ -444,13 +489,19 @@ export function LobbyPage() {
                         top: `${pt.ly}px`,
                         transform: 'translate(-50%,-50%)'
                       }}
-                      className={`pointer-events-auto absolute z-30 flex items-center gap-1 whitespace-nowrap rounded-[10px] bg-white border-2 px-2.5 py-0.5 text-[14px] font-medium cursor-pointer outline-none ${
-                        isSelected ? 'border-[#1E202B]' : 'border-[#1E202B]/12'
+                      className={`pointer-events-auto absolute z-30 flex items-center gap-1 whitespace-nowrap rounded-[10px] border-2 px-2.5 py-0.5 text-[14px] font-medium cursor-pointer outline-none ${
+                        seat.isHost
+                          ? isSelected
+                            ? 'bg-[#FFE57F] border-[#1E202B] shadow-[0_0_0_2px_#FFFFFF,0_0_0_4px_#1E202B]'
+                            : 'bg-[#FFE57F] border-[#D99B00] shadow-[0_0_0_2px_#FFFFFF,0_0_0_4px_#F7B500]'
+                          : isSelected
+                            ? 'bg-white border-[#1E202B]'
+                            : 'bg-white border-[#1E202B]/12'
                       } ${muted ? 'text-[#1E202B]/45' : 'text-[#1E202B]'}`}
                     >
                       <span>{seat.name}</span>
                       {muted && (
-                        <span className="text-[#E53935]">
+                        <span className="text-[#1E202B]/45">
                           {isMe ? (
                             <MicIcon muted className="w-3.5 h-3.5" />
                           ) : (
@@ -458,46 +509,61 @@ export function LobbyPage() {
                           )}
                         </span>
                       )}
-                      {seat.isHost ? (
-                        <span className="w-2 h-2 rounded-full bg-[#F7B500]" aria-hidden="true" />
-                      ) : seat.ready ? (
+                      {!seat.isHost && seat.ready && (
                         <span className="w-2 h-2 rounded-full bg-[#43A047]" aria-hidden="true" />
-                      ) : null}
+                      )}
                     </button>
                   )}
 
-                  {isSelected && (
+                  {isSelected && (Boolean(settings?.voiceCall) || (isHost && !isMe)) && (
                     <div
                       data-seat-actions={seat.id}
                       style={{ left: `${popX}px`, top: `${popY}px` }}
                       className="pop-in pointer-events-auto absolute z-40 flex items-center gap-1.5 p-1.5 rounded-full bg-white border-2 border-[#1E202B]/12 shadow-[0_8px_20px_rgba(0,0,0,0.12)]"
                     >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          tapHaptic(6);
-                          if (isMe) toggleMute();
-                          else togglePeerMute(seat.id);
-                        }}
-                        aria-label={
-                          isMe
-                            ? muted
-                              ? 'Unmute Mic'
-                              : 'Mute Mic'
-                            : muted
-                              ? `Unmute ${seat.name}`
-                              : `Mute ${seat.name}`
-                        }
-                        className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-colors ${
-                          muted ? 'bg-[#E53935]/12 text-[#E53935]' : 'bg-[#F2F4F9] text-[#1E202B]'
-                        }`}
-                      >
-                        {isMe ? (
-                          <MicIcon muted={muted} className="w-[18px] h-[18px]" />
-                        ) : (
-                          <SoundIcon muted={muted} className="w-[18px] h-[18px]" />
-                        )}
-                      </button>
+                      {Boolean(settings?.voiceCall) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            tapHaptic(6);
+                            if (isMe) toggleMute();
+                            else togglePeerMute(seat.id);
+                          }}
+                          aria-label={
+                            isMe
+                              ? muted
+                                ? 'Unmute Mic'
+                                : 'Mute Mic'
+                              : muted
+                                ? `Unmute ${seat.name}`
+                                : `Mute ${seat.name}`
+                          }
+                          className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-colors ${
+                            muted ? 'bg-[#F2F4F9] text-[#1E202B]/45' : 'bg-[#F2F4F9] text-[#1E202B]'
+                          }`}
+                        >
+                          {isMe ? (
+                            <MicIcon muted={muted} className="w-[18px] h-[18px]" />
+                          ) : (
+                            <SoundIcon muted={muted} className="w-[18px] h-[18px]" />
+                          )}
+                        </button>
+                      )}
+
+                      {isHost && !isMe && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            tapHaptic(8);
+                            setSelectedId(null);
+                            kickPlayer(seat.id);
+                          }}
+                          aria-label={`Kick ${seat.name}`}
+                          className="w-9 h-9 rounded-full flex items-center justify-center bg-[#F2F4F9] text-[#E53935] cursor-pointer outline-none active:scale-90 transition-colors"
+                        >
+                          <CloseIcon className="w-4 h-4" strokeWidth={2.2} />
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -506,7 +572,10 @@ export function LobbyPage() {
           </div>
         </section>
 
-        <div className="relative z-20 max-w-sm mx-auto w-full shrink-0 pt-2">
+        <div
+          onClickCapture={() => requestGameFullscreen()}
+          className="relative z-20 max-w-sm mx-auto w-full shrink-0 pt-2"
+        >
           {isHost ? (
             <PushButton
               color="green"
@@ -514,7 +583,14 @@ export function LobbyPage() {
               shadowClass="bg-[rgba(15,20,48,0.22)]"
               onClick={startMatch}
             >
-              Start
+              {canStart ? (
+                'Start'
+              ) : (
+                <span className="relative">
+                  {waitingLabel}
+                  {dots > 0 && <span className="absolute left-full top-0">{'.'.repeat(dots)}</span>}
+                </span>
+              )}
             </PushButton>
           ) : (
             <PushButton
@@ -560,6 +636,7 @@ export function LobbyPage() {
               settings={settings}
               inLobby
               readOnly={!isHost}
+              playerCount={seats.length}
               compact
               onChange={updateLiveSettings}
             />

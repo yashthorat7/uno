@@ -23,7 +23,8 @@ function formatMove(item) {
   if (item.action === 'penalty') return `Penalty ${item.value || '+2'}`;
   if (item.action === 'timeout') return `Timeout ${item.value || '+1'}`;
   if (item.action === 'passed') return 'Passed turn';
-  if (item.action === 'wild') return `Played ${val}${item.color ? ` · ${COLOR_LABEL[item.color]}` : ''}`;
+  if (item.action === 'wild')
+    return `Played ${val}${item.color ? ` · ${COLOR_LABEL[item.color]}` : ''}`;
   if (item.action === 'twin') return `Twin ${color}${val}`;
   return `Played ${color}${val}`;
 }
@@ -101,7 +102,12 @@ export function VoteKickModal() {
   const votedNo = activeVote.noIds.includes(myId);
 
   return (
-    <GlassModal open showClose={false} ariaLabel={isPenalty ? 'Vote Penalty' : 'Vote Kick'} maxWidth="w-[min(88vw,286px)]">
+    <GlassModal
+      open
+      showClose={false}
+      ariaLabel={isPenalty ? 'Vote Penalty' : 'Vote Kick'}
+      maxWidth="w-[min(88vw,286px)]"
+    >
       <div className="p-4 flex flex-col items-center gap-3 text-center">
         <span className="text-[16px] font-medium text-white/95">
           {isPenalty ? `Penalty ${activeVote.targetName}?` : `Kick ${activeVote.targetName}?`}
@@ -137,37 +143,27 @@ export function VoteKickModal() {
 
 export function OppActionModal({ opponent, onClose }) {
   const startVoteKick = useGameStore((s) => s.startVoteKick);
-  const isBotMatch = useRoomStore((s) => Boolean(s.currentRoom?.isBotMatch));
 
   return (
-    <GlassModal open={Boolean(opponent)} onClose={onClose} ariaLabel="Player Action" maxWidth="w-[min(88vw,280px)]">
+    <GlassModal
+      open={Boolean(opponent)}
+      onClose={onClose}
+      ariaLabel="Player Action"
+      maxWidth="w-[min(88vw,280px)]"
+    >
       {opponent && (
         <div className="p-4 flex flex-col gap-3 text-center">
           <span className="text-[16px] font-medium text-white/95">{opponent.name}</span>
-          <div className={`grid gap-2 ${isBotMatch ? 'grid-cols-1' : 'grid-cols-2'}`}>
-            <button
-              type="button"
-              onClick={() => {
-                startVoteKick(opponent, 'penalty');
-                onClose();
-              }}
-              className="h-10 rounded-[12px] bg-[#F7B500] text-[#1E202B] text-[14px] font-medium cursor-pointer outline-none active:scale-95 transition-transform"
-            >
-              Penalty +2
-            </button>
-            {!isBotMatch && (
-              <button
-                type="button"
-                onClick={() => {
-                  startVoteKick(opponent, 'kick');
-                  onClose();
-                }}
-                className="h-10 rounded-[12px] bg-[#E53935] text-white text-[14px] font-medium cursor-pointer outline-none active:scale-95 transition-transform"
-              >
-                Kick
-              </button>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              startVoteKick(opponent, 'penalty');
+              onClose();
+            }}
+            className="h-10 w-full rounded-[12px] bg-[#F7B500] text-[#1E202B] text-[14px] font-medium cursor-pointer outline-none active:scale-95 transition-transform"
+          >
+            Penalty +2
+          </button>
         </div>
       )}
     </GlassModal>

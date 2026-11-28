@@ -1,3 +1,4 @@
+import { FirstUserPointer } from '@/components/Icons.jsx';
 import { HeaderBar, PageShell } from '@/components/PageShell.jsx';
 import { PatternBackdrop } from '@/components/PatternBackdrop.jsx';
 import { PushButton } from '@/components/PushButton.jsx';
@@ -9,6 +10,7 @@ import { tapHaptic } from '@/utils/haptics.js';
 
 export function HomePage({ onPlayBots, onCreateRoom, onJoinRoom, onOpenAvatar }) {
   const name = useProfileStore((s) => s.name);
+  const isFirstUser = useProfileStore((s) => s.isFirstUser);
 
   function handleLogoClick() {
     tapHaptic(8);
@@ -16,22 +18,33 @@ export function HomePage({ onPlayBots, onCreateRoom, onJoinRoom, onOpenAvatar })
   }
 
   return (
-    <div className="relative w-full h-[100dvh] overflow-hidden bg-[#F6F7FB] text-[#1E202B]">
+    <div className="relative w-full h-[100dvh] overflow-clip bg-[#F6F7FB] text-[#1E202B]">
       <PatternBackdrop variant="light" />
 
-      <PageShell>
+      <PageShell overflowClass="overflow-visible">
         <HeaderBar
           leftSlot={
-            <button
-              type="button"
-              onClick={() => {
-                tapHaptic(6);
-                onOpenAvatar();
-              }}
-              className="inline-block text-[22px] sm:text-[24px] font-medium tracking-tight leading-none pb-[3px] border-b-2 border-[#1E202B]/35 cursor-pointer outline-none active:scale-95 transition-transform duration-100"
-            >
-              {name}
-            </button>
+            <div className="relative flex items-center">
+              <button
+                type="button"
+                onClick={() => {
+                  tapHaptic(6);
+                  onOpenAvatar();
+                }}
+                className="inline-block text-[22px] sm:text-[24px] font-medium tracking-tight leading-none pb-[3px] border-b-2 border-[#1E202B]/35 cursor-pointer outline-none active:scale-95 transition-transform duration-100"
+              >
+                {name}
+              </button>
+              {isFirstUser && (
+                <div className="pointer-events-none absolute top-full left-1/2 -translate-x-2 mt-1 flex items-end gap-1.5 text-[#E53935] first-user-nudge">
+                  <FirstUserPointer className="w-20 h-[72px] shrink-0" />
+                  <span className="flex flex-col text-[19px] sm:text-[20px] leading-[1.12] font-medium whitespace-nowrap -rotate-6 origin-bottom-left pb-0.5">
+                    <span>Customize</span>
+                    <span>your character</span>
+                  </span>
+                </div>
+              )}
+            </div>
           }
           rightSlot={<QuickSettings variant="light" />}
         />

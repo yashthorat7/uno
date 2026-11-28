@@ -7,7 +7,7 @@ const CARDS = [
   { color: '#1E88E5', delay: '420ms' }
 ];
 
-export function Loader({ delayMs = 0, className = '' }) {
+export function Loader({ delayMs = 0, compact = false, className = '' }) {
   const [visible, setVisible] = useState(delayMs <= 0);
 
   useEffect(() => {
@@ -20,14 +20,14 @@ export function Loader({ delayMs = 0, className = '' }) {
     <div
       role="status"
       aria-label="Loading"
-      className={`bg-transparent flex items-center justify-center gap-3.5 transition-opacity duration-200 ${
-        visible ? 'opacity-100' : 'opacity-0'
-      } ${className}`}
+      className={`bg-transparent flex items-center justify-center ${
+        compact ? 'gap-1' : 'gap-2.5'
+      } transition-opacity duration-200 ${visible ? 'opacity-100' : 'opacity-0'} ${className}`}
     >
       {CARDS.map((card) => (
         <span
           key={card.color}
-          className="hop w-5 h-7 rounded-[6px] border-2 border-white/90 shadow-[0_2px_8px_rgba(30,32,43,0.14)]"
+          className={`hop ${compact ? 'w-3 h-[18px] rounded-[4px]' : 'w-4 h-6 rounded-[5px]'}`}
           style={{ backgroundColor: card.color, animationDelay: card.delay }}
         />
       ))}

@@ -15,7 +15,7 @@ export function LobbyBackdrop({ theme, origin }) {
       const { cx, cy, maxR } = origin;
       const count = Math.min(MAX_RIPPLES, Math.max(4, Math.ceil(maxR / RIPPLE_STEP)));
       const span = count * RIPPLE_STEP;
-      const shift = reduceMotion ? 0 : ((now * 0.001) * RIPPLE_SPEED) % RIPPLE_STEP;
+      const shift = reduceMotion ? 0 : (now * 0.001 * RIPPLE_SPEED) % RIPPLE_STEP;
 
       for (let i = 0; i < MAX_RIPPLES; i++) {
         const el = circlesRef.current[i];

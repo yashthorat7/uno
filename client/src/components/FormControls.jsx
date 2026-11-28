@@ -44,6 +44,7 @@ export function SegmentedControl({
   ariaLabel
 }) {
   const trackRef = useRef(null);
+  const dragStartRef = useRef(null);
   const [scrubbing, setScrubbing] = useState(false);
 
   const count = options.length;
@@ -55,6 +56,7 @@ export function SegmentedControl({
   function pickFromX(clientX) {
     if (disabled || !trackRef.current) return;
     const r = trackRef.current.getBoundingClientRect();
+    if (!r.width) return;
     const ratio = Math.min(0.999, Math.max(0, (clientX - r.left) / r.width));
     const idx = Math.floor(ratio * count);
     const opt = options[idx];
@@ -68,15 +70,26 @@ export function SegmentedControl({
       style={{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }}
       onPointerDown={(e) => {
         if (!scrubbable || disabled) return;
-        setScrubbing(true);
-        trackRef.current?.setPointerCapture?.(e.pointerId);
-        pickFromX(e.clientX);
+        dragStartRef.current = { pointerId: e.pointerId, x: e.clientX, active: false };
       }}
       onPointerMove={(e) => {
-        if (scrubbable && scrubbing) pickFromX(e.clientX);
+        const drag = dragStartRef.current;
+        if (!scrubbable || disabled || !drag || drag.pointerId !== e.pointerId) return;
+        if (!drag.active && Math.abs(e.clientX - drag.x) > 4) {
+          drag.active = true;
+          setScrubbing(true);
+          trackRef.current?.setPointerCapture?.(e.pointerId);
+        }
+        if (drag.active) pickFromX(e.clientX);
       }}
-      onPointerUp={() => scrubbing && setScrubbing(false)}
-      onPointerCancel={() => scrubbing && setScrubbing(false)}
+      onPointerUp={() => {
+        dragStartRef.current = null;
+        if (scrubbing) setScrubbing(false);
+      }}
+      onPointerCancel={() => {
+        dragStartRef.current = null;
+        if (scrubbing) setScrubbing(false);
+      }}
       onWheel={(e) => {
         if (!scrubbable || disabled) return;
         e.preventDefault();
@@ -104,9 +117,11 @@ export function SegmentedControl({
             type="button"
             disabled={disabled || opt.disabled}
             onClick={() => !disabled && !opt.disabled && onChange(opt.value)}
-            className={`relative z-10 h-9 rounded-[9px] font-medium text-[14px] cursor-pointer outline-none transition-colors duration-150 ${
-              tabular ? 'tabular-nums' : ''
-            } ${on ? 'text-white' : 'text-[#1E202B]/55'}`}
+            className={`relative z-10 h-9 rounded-[9px] font-medium text-[14px] outline-none transition-colors duration-150 ${
+              opt.disabled ? 'cursor-not-allowed' : 'cursor-pointer'
+            } ${tabular ? 'tabular-nums' : ''} ${
+              on ? 'text-white' : opt.disabled ? 'text-[#1E202B]/22' : 'text-[#1E202B]/55'
+            }`}
           >
             {opt.label}
           </button>
@@ -138,7 +153,9 @@ export function SliderControl({
   }
 
   return (
-    <div className={`flex flex-col gap-1 ${scrubbing ? 'scrubbing' : ''} ${disabled ? 'opacity-65 pointer-events-none' : ''}`}>
+    <div
+      className={`flex flex-col gap-1 ${scrubbing ? 'scrubbing' : ''} ${disabled ? 'opacity-65 pointer-events-none' : ''}`}
+    >
       <div
         ref={trackRef}
         onPointerDown={(e) => {
@@ -186,6 +203,7 @@ export function ToggleSwitch({
   checked,
   onChange,
   disabled = false,
+  locked = false,
   compact = false
 }) {
   return (
@@ -203,16 +221,25 @@ export function ToggleSwitch({
           : 'bg-white cursor-pointer active:scale-[0.99]'
       }`}
     >
-      <span className="font-medium text-[16px] leading-snug text-[#1E202B]">{label}</span>
       <span
-        className={`w-11 h-6 rounded-full p-0.5 flex items-center transition-colors duration-200 ${
-          checked ? 'bg-[#43A047]' : 'bg-[#E3E7F0]'
+        className={`font-medium text-[16px] leading-snug ${
+          locked ? 'text-[#1E202B]/65' : 'text-[#1E202B]'
         }`}
       >
+        {label}
+      </span>
+      <span className="flex items-center gap-2">
+        {locked && <LockIcon className="w-4 h-4 text-[#1E202B]/40 shrink-0" />}
         <span
-          style={{ transform: checked ? 'translate3d(20px,0,0)' : 'translate3d(0,0,0)' }}
-          className="switch-knob w-5 h-5 rounded-full bg-white"
-        />
+          className={`w-11 h-6 rounded-full p-0.5 flex items-center transition-colors duration-200 ${
+            checked ? 'bg-[#43A047]' : 'bg-[#E3E7F0]'
+          }`}
+        >
+          <span
+            style={{ transform: checked ? 'translate3d(20px,0,0)' : 'translate3d(0,0,0)' }}
+            className="switch-knob w-5 h-5 rounded-full bg-white"
+          />
+        </span>
       </span>
     </button>
   );

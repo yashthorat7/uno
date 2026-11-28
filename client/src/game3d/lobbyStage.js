@@ -4,13 +4,13 @@ import { buildStylizedAvatar } from './avatarModel.js';
 import { disposeSceneObject } from './scratch.js';
 
 const GHOST_CFG = {
-  head: { s: 1, c: '#C2CBDC' },
-  eyes: { s: 0, c: '#B6C0D4' },
-  face: { s: 0, c: '#CFD6E4' },
-  body: { s: 1, c: '#CFD6E4' },
-  legs: { s: 1, c: '#B6C0D4' },
-  wrist: { s: 0, c: '#CFD6E4' },
-  skin: { s: 1, c: '#E6EAF2' }
+  skin: { s: 1, c: '#DCE2EC' },
+  head: { s: 0, c: '#CFD7E5' },
+  eyes: { s: 1, c: '#B9C4D6' },
+  face: { s: 1, c: '#B9C4D6' },
+  body: { s: 1, c: '#CFD7E5' },
+  wrist: { s: 0, c: '#CFD7E5' },
+  legs: { s: 1, c: '#C5CEDF' }
 };
 
 export function createLobbyStage(container) {
@@ -123,7 +123,7 @@ export function createLobbyStage(container) {
           slot.holder.remove(slot.rig.root);
           disposeSceneObject(slot.rig.root, sharedSet);
         }
-        slot.rig = buildStylizedAvatar(cfg, { batched: true, mutedDim: dim });
+        slot.rig = buildStylizedAvatar(cfg, { batched: true, mutedDim: dim, ghost: !seat });
         slot.rig.root.position.set(0, 0, -0.08);
         slot.holder.add(slot.rig.root);
         slot.sh.material = seat ? shadowMat : shadowGhostMat;

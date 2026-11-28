@@ -1,10 +1,10 @@
 import {
-  AVATAR_PALETTE,
+  DEFAULT_ROOM_SETTINGS,
   LIMITS,
   MISTAKE_MODES,
-  SKIN_PALETTE,
   UNO_COLORS,
   canTwinMerge,
+  createRandomAvatarConfig,
   createShoe,
   isLegalPlay,
   sanitizeAvatarConfig,
@@ -15,15 +15,12 @@ import { eventBus } from '@/utils/eventBus.js';
 const BOT_NAMES = ['Koala', 'Otter', 'Milo', 'Fox', 'Luna', 'Pip', 'Bram', 'Zoe', 'Kai'];
 
 function makeBotAvatar(idx) {
-  return sanitizeAvatarConfig({
-    head: { s: ((idx * 2) % 7) + 1, c: AVATAR_PALETTE[(idx * 3) % AVATAR_PALETTE.length] },
-    eyes: { s: (idx % 6) + 1, c: '#1E202B' },
-    face: { s: idx % 3 === 0 ? 2 : 1, c: '#EC407A' },
-    body: { s: (idx % 6) + 1, c: AVATAR_PALETTE[(idx + 3) % (AVATAR_PALETTE.length - 1)] },
-    legs: { s: (idx % 4) + 1, c: AVATAR_PALETTE[idx % 4] },
-    wrist: { s: (idx % 4) + 1, c: '#F59E0B' },
-    skin: { s: 1, c: SKIN_PALETTE[idx % SKIN_PALETTE.length] }
-  });
+  let seed = (idx + 1) * 0.137;
+  const rng = () => {
+    seed = (seed * 9.301 + 0.49297) % 1;
+    return seed;
+  };
+  return createRandomAvatarConfig(rng);
 }
 
 let activeBotMatch = null;
@@ -37,10 +34,21 @@ export function stopBotMatch() {
   activeBotMatch = null;
 }
 
-export function createBotMatch({ settings, playerId, playerName, playerAvatar, onSnapshot, onDelta, onRejected }) {
+export function createBotMatch({
+  settings,
+  playerId,
+  playerName,
+  playerAvatar,
+  onSnapshot,
+  onDelta,
+  onRejected
+}) {
   stopBotMatch();
 
-  const count = Math.max(LIMITS.MIN_PLAYERS, Math.min(LIMITS.MAX_PLAYERS, settings.roomSize || 5));
+  const count = Math.max(
+    LIMITS.MIN_PLAYERS,
+    Math.min(LIMITS.MAX_PLAYERS, settings.roomSize || DEFAULT_ROOM_SETTINGS.roomSize)
+  );
   const fullFreedom = settings.mistakeMode === MISTAKE_MODES.FULL_FREEDOM;
   const seats = [
     {
@@ -296,13 +304,19 @@ export function createBotMatch({ settings, playerId, playerName, playerAvatar, o
 
   function playCards(actorId, { cardIds = [], wildColor = null } = {}) {
     if (over || turnSeatId !== actorId) {
-      if (actorId === playerId) onRejected({ hand: hands.get(playerId) || [], unoCalled: unoCalledBy.has(playerId) });
+      if (actorId === playerId)
+        onRejected({ hand: hands.get(playerId) || [], unoCalled: unoCalledBy.has(playerId) });
       return;
     }
     const hand = hands.get(actorId);
     const cards = cardIds.map((id) => hand?.find((c) => c.id === id)).filter(Boolean);
-    if (!hand || cards.length !== cardIds.length || (cards.length === 2 && !canTwinMerge(cards[0], cards[1]))) {
-      if (actorId === playerId) onRejected({ hand: hands.get(playerId) || [], unoCalled: unoCalledBy.has(playerId) });
+    if (
+      !hand ||
+      cards.length !== cardIds.length ||
+      (cards.length === 2 && !canTwinMerge(cards[0], cards[1]))
+    ) {
+      if (actorId === playerId)
+        onRejected({ hand: hands.get(playerId) || [], unoCalled: unoCalledBy.has(playerId) });
       return;
     }
 
@@ -333,7 +347,8 @@ export function createBotMatch({ settings, playerId, playerName, playerAvatar, o
       return;
     }
 
-    const chosenWild = first.color === 'wild' ? (UNO_COLORS.includes(wildColor) ? wildColor : 'red') : null;
+    const chosenWild =
+      first.color === 'wild' ? (UNO_COLORS.includes(wildColor) ? wildColor : 'red') : null;
     const playedSet = new Set(cards.map((c) => c.id));
     const nextHand = hand.filter((c) => !playedSet.has(c.id));
     hands.set(actorId, nextHand);

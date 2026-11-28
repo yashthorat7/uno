@@ -1,7 +1,14 @@
 import { useRef } from 'react';
 import { CloseIcon } from '@/components/Icons.jsx';
 
-export function GlassModal({ open, onClose, ariaLabel, maxWidth = 'w-[min(90vw,324px)]', showClose = true, children }) {
+export function GlassModal({
+  open,
+  onClose,
+  ariaLabel,
+  maxWidth = 'w-[min(90vw,324px)]',
+  showClose = true,
+  children
+}) {
   const wrapRef = useRef(null);
   if (!open) return null;
 

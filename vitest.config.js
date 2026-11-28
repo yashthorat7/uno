@@ -4,7 +4,9 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   resolve: {
     alias: {
-      '@uno/shared': fileURLToPath(new URL('./shared/src/index.js', import.meta.url))
+      '@': fileURLToPath(new URL('./client/src', import.meta.url)),
+      '@uno/shared': fileURLToPath(new URL('./shared/src/index.js', import.meta.url)),
+      three: fileURLToPath(new URL('./client/node_modules/three', import.meta.url))
     }
   },
   test: {

@@ -1,10 +1,4 @@
-import {
-  LIMITS,
-  MISTAKE_MODES,
-  SEATING_MODES,
-  TURN_TIMEOUTS,
-  getDeckCount
-} from '@uno/shared';
+import { LIMITS, MISTAKE_MODES, SEATING_MODES, TURN_TIMEOUTS, getDeckCount } from '@uno/shared';
 import {
   SegmentedControl,
   SettingCard,
@@ -39,25 +33,27 @@ export function RoomSettingsFields({
   isBots = false,
   inLobby = false,
   readOnly = false,
+  playerCount = LIMITS.MIN_PLAYERS,
   compact = false
 }) {
   const decks = getDeckCount(settings.roomSize, settings.startingCards);
   const ruleHint = RULE_OPTIONS.find((r) => r.value === settings.mistakeMode)?.hint || '';
+  const minPlayers = inLobby ? Math.max(LIMITS.MIN_PLAYERS, playerCount) : LIMITS.MIN_PLAYERS;
+  const playerOptions = PLAYER_OPTIONS.map((opt) => ({
+    ...opt,
+    disabled: opt.value < minPlayers
+  }));
 
   return (
     <div className="flex flex-col gap-3 w-full">
-      <SettingCard
-        label="Players"
-        locked={inLobby || readOnly}
-        compact={compact}
-      >
+      <SettingCard label="Players" locked={readOnly} compact={compact}>
         <SegmentedControl
           ariaLabel="Player Count"
-          options={PLAYER_OPTIONS}
+          options={playerOptions}
           value={settings.roomSize}
           onChange={(roomSize) => onChange({ roomSize })}
-          disabled={inLobby || readOnly}
-          scrubbable={!inLobby && !readOnly}
+          disabled={readOnly}
+          scrubbable={!readOnly}
           tabular
         />
       </SettingCard>
@@ -100,13 +96,13 @@ export function RoomSettingsFields({
         </SettingCard>
 
         {!isBots && (
-          <SettingCard label="Seating" locked={inLobby || readOnly} compact={compact}>
+          <SettingCard label="Seating" locked={readOnly} compact={compact}>
             <SegmentedControl
               ariaLabel="Seating Mode"
               options={SEATING_OPTIONS}
               value={settings.seatingMode}
               onChange={(seatingMode) => onChange({ seatingMode })}
-              disabled={inLobby || readOnly}
+              disabled={readOnly}
             />
           </SettingCard>
         )}
@@ -133,6 +129,7 @@ export function RoomSettingsFields({
           checked={Boolean(settings.voiceCall)}
           onChange={(voiceCall) => onChange({ voiceCall })}
           disabled={readOnly}
+          locked={readOnly}
           compact={compact}
         />
       )}

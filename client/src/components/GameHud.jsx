@@ -127,7 +127,7 @@ export function GameHud({ onCatch }) {
                     toggleMute();
                   }}
                   className={`w-[30px] h-[30px] shrink-0 rounded-full flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-transform ${
-                    voice.muted ? 'text-[#FF6B6B]' : 'text-white/90'
+                    voice.muted ? 'text-white/35' : 'text-white/90'
                   }`}
                 >
                   <MicIcon muted={voice.muted} className="w-4 h-4" />
@@ -204,7 +204,7 @@ export function GameHud({ onCatch }) {
                             togglePeerMute(p.id);
                           }}
                           className={`w-[22px] h-[22px] shrink-0 rounded-full flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-colors ${
-                            peerMuted ? 'text-[#FF6B6B]' : 'text-white/75'
+                            peerMuted ? 'text-white/35' : 'text-white/75'
                           }`}
                         >
                           <SoundIcon muted={peerMuted} className="w-3 h-3" strokeWidth={2} />

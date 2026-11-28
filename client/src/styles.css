@@ -119,6 +119,9 @@ body,
 }
 
 @keyframes spinSlow {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
   to {
     transform: translate(-50%, -50%) rotate(360deg);
   }
@@ -159,25 +162,6 @@ body,
   }
 }
 
-@keyframes comicShake {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  20% {
-    transform: translateX(-8px);
-  }
-  40% {
-    transform: translateX(8px);
-  }
-  60% {
-    transform: translateX(-6px);
-  }
-  80% {
-    transform: translateX(5px);
-  }
-}
-
 @keyframes comicPop {
   from {
     opacity: 0;
@@ -208,8 +192,7 @@ body,
 
 .emblem {
   animation: emblem 4.2s ease-in-out infinite;
-  transform-box: fill-box;
-  transform-origin: center;
+  transform-origin: 0 0;
 }
 
 .fan-l1 {
@@ -247,6 +230,7 @@ body,
 }
 
 .comic-rays {
+  transform: translate(-50%, -50%);
   animation: spinSlow 58s linear infinite;
   will-change: transform;
 }
@@ -263,12 +247,22 @@ body,
   animation: drawPop 250ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.animate-comic-shake {
-  animation: comicShake 320ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+@keyframes firstUserNudge {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(-2px, -5px, 0);
+  }
 }
 
 .animate-comic-pop {
   animation: comicPop 170ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.first-user-nudge {
+  animation: firstUserNudge 1.4s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -284,7 +278,8 @@ body,
   .sheen,
   .pop,
   .comic-rays,
-  .speak-ring {
+  .speak-ring,
+  .first-user-nudge {
     animation: none;
   }
 }
@@ -418,7 +413,7 @@ body,
 }
 
 .qs-light-shell.open {
-  width: 158px;
+  width: 194px;
   height: 146px;
   border-radius: 18px;
   box-shadow: 0 12px 28px rgba(30, 32, 43, 0.09);

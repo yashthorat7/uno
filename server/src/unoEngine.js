@@ -369,9 +369,7 @@ export function createUnoMatch(seats, settings, { onTurnTimeout }) {
     unoCalledBy.delete(playerId);
     const lastDrawn = drawn[drawn.length - 1];
     const canPlayDrawn =
-      fullFreedom ||
-      !settings.drawUntilPlayable ||
-      isLegalPlay(lastDrawn, topCard, activeColor);
+      fullFreedom || !settings.drawUntilPlayable || isLegalPlay(lastDrawn, topCard, activeColor);
     hasDrawn = canPlayDrawn;
     if (!canPlayDrawn) {
       turnSeatId = nextActiveSeat(playerId, 1);
@@ -489,6 +487,33 @@ export function createUnoMatch(seats, settings, { onTurnTimeout }) {
     };
   }
 
+  function renamePlayer(oldId, newId) {
+    if (!oldId || !newId || oldId === newId) return false;
+    const idx = seatOrder.indexOf(oldId);
+    if (idx < 0) return false;
+    seatOrder[idx] = newId;
+    if (hands.has(oldId)) {
+      hands.set(newId, hands.get(oldId));
+      hands.delete(oldId);
+    }
+    if (seatNames.has(oldId)) {
+      seatNames.set(newId, seatNames.get(oldId));
+      seatNames.delete(oldId);
+    }
+    if (seatAvatars.has(oldId)) {
+      seatAvatars.set(newId, seatAvatars.get(oldId));
+      seatAvatars.delete(oldId);
+    }
+    const winIdx = winners.indexOf(oldId);
+    if (winIdx >= 0) winners[winIdx] = newId;
+    if (unoCalledBy.has(oldId)) {
+      unoCalledBy.delete(oldId);
+      unoCalledBy.add(newId);
+    }
+    if (turnSeatId === oldId) turnSeatId = newId;
+    return true;
+  }
+
   function getSnapshotFor(playerId) {
     const isWinner = winners.includes(playerId);
     return {
@@ -527,6 +552,7 @@ export function createUnoMatch(seats, settings, { onTurnTimeout }) {
     callUno,
     applyPenalty,
     removePlayer,
+    renamePlayer,
     getSnapshotFor,
     getHand: (playerId) => hands.get(playerId) || [],
     isUnoCalled: (playerId) => unoCalledBy.has(playerId),

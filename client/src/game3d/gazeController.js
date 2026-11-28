@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { requestGyroPermission } from '../utils/gyro.js';
 import { PLAYER_EYE_Y, PLAYER_SEAT_Z } from './seatingLayout.js';
 
 export const CAM_POS = new THREE.Vector3(0, PLAYER_EYE_Y, PLAYER_SEAT_Z);
@@ -6,15 +7,30 @@ export const DEFAULT_PITCH = -0.16;
 export const YAW_MAX = THREE.MathUtils.degToRad(68);
 export const PITCH_MIN = THREE.MathUtils.degToRad(-50);
 export const PITCH_MAX = THREE.MathUtils.degToRad(30);
+const GYRO_GAIN = 1.2;
+
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+const Q_CAM_OFFSET = new THREE.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2);
+const gyroEuler = new THREE.Euler();
+const gyroQuat = new THREE.Quaternion();
+const qOrient = new THREE.Quaternion();
+const gyroDir = new THREE.Vector3();
 
 function getScreenOrientationAngle() {
-  if (screen.orientation && typeof screen.orientation.angle === 'number') {
+  if (
+    typeof screen !== 'undefined' &&
+    screen.orientation &&
+    typeof screen.orientation.angle === 'number'
+  ) {
     return screen.orientation.angle;
   }
-  return typeof window.orientation === 'number' ? window.orientation : 0;
+  return typeof window !== 'undefined' && typeof window.orientation === 'number'
+    ? window.orientation
+    : 0;
 }
 
 export function createGazeController(camera) {
+  camera.rotation.order = 'YXZ';
   let basePitch = DEFAULT_PITCH;
 
   const camCtrl = {
@@ -35,6 +51,8 @@ export function createGazeController(camera) {
     gyroPitch: DEFAULT_PITCH
   };
 
+  let gyroDeltaPitch = 0;
+
   function setDefaultPitch(nextPitch) {
     const wasAtBase = Math.abs(camCtrl.targetPitch - basePitch) < 0.04;
     basePitch = nextPitch;
@@ -42,7 +60,7 @@ export function createGazeController(camera) {
       camCtrl.targetPitch = nextPitch;
       camCtrl.pitch = nextPitch;
     }
-    camCtrl.gyroPitch = nextPitch;
+    camCtrl.gyroPitch = THREE.MathUtils.clamp(basePitch + gyroDeltaPitch, PITCH_MIN, PITCH_MAX);
   }
 
   let gyroListenerBound = false;
@@ -54,62 +72,73 @@ export function createGazeController(camera) {
 
   function onGyro(ev) {
     if (ev.alpha === null || ev.beta === null) return;
-    const angle = getScreenOrientationAngle();
-    const rawB = ev.beta;
-    const rawG = ev.gamma || 0;
+    const alpha = THREE.MathUtils.degToRad(ev.alpha);
+    const beta = THREE.MathUtils.degToRad(ev.beta);
+    const gamma = THREE.MathUtils.degToRad(ev.gamma || 0);
+    const orient = THREE.MathUtils.degToRad(getScreenOrientationAngle());
 
-    let pitchInput = rawB;
-    if (angle === 90) pitchInput = -rawG;
-    else if (angle === -90 || angle === 270) pitchInput = rawG;
-    else if (angle === 180) pitchInput = -rawB;
+    // w3c deviceorientation -> three.js world look direction avoids beta=90 gimbal lock
+    gyroEuler.set(beta, alpha, -gamma, 'YXZ');
+    gyroQuat.setFromEuler(gyroEuler).multiply(Q_CAM_OFFSET);
+    gyroQuat.multiply(qOrient.setFromAxisAngle(Z_AXIS, -orient));
+    gyroDir.set(0, 0, -1).applyQuaternion(gyroQuat);
 
-    if (camCtrl.baseA === null) {
-      camCtrl.baseA = ev.alpha;
-      camCtrl.baseB = pitchInput;
+    const horiz = Math.hypot(gyroDir.x, gyroDir.z);
+    const pitch = Math.asin(THREE.MathUtils.clamp(gyroDir.y, -1, 1));
+    const yaw = horiz > 0.12 ? Math.atan2(-gyroDir.x, -gyroDir.z) : null;
+
+    if (camCtrl.baseB === null) {
+      camCtrl.baseB = pitch;
     }
-    let da = ev.alpha - camCtrl.baseA;
-    if (da > 180) da -= 360;
-    if (da < -180) da += 360;
-    const db = pitchInput - camCtrl.baseB;
+    if (camCtrl.baseA === null && yaw !== null) {
+      camCtrl.baseA = yaw;
+    }
 
-    camCtrl.gyroYaw = THREE.MathUtils.clamp(THREE.MathUtils.degToRad(da), -YAW_MAX, YAW_MAX);
-    camCtrl.gyroPitch = THREE.MathUtils.clamp(
-      basePitch + THREE.MathUtils.degToRad(db),
-      PITCH_MIN,
-      PITCH_MAX
-    );
+    if (yaw !== null && camCtrl.baseA !== null) {
+      let dyaw = yaw - camCtrl.baseA;
+      if (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      if (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      camCtrl.gyroYaw = THREE.MathUtils.clamp(dyaw * GYRO_GAIN, -YAW_MAX, YAW_MAX);
+    }
+
+    gyroDeltaPitch = (pitch - camCtrl.baseB) * GYRO_GAIN;
+    camCtrl.gyroPitch = THREE.MathUtils.clamp(basePitch + gyroDeltaPitch, PITCH_MIN, PITCH_MAX);
   }
 
   async function setGyroEnabled(enabled) {
     if (!enabled) {
       camCtrl.gyroOn = false;
+      gyroDeltaPitch = 0;
+      camCtrl.gyroYaw = 0;
+      camCtrl.gyroPitch = basePitch;
       if (gyroListenerBound) {
         window.removeEventListener('deviceorientation', onGyro);
         gyroListenerBound = false;
       }
-      return;
+      return true;
     }
 
-    try {
-      if (
-        typeof DeviceOrientationEvent !== 'undefined' &&
-        typeof DeviceOrientationEvent.requestPermission === 'function'
-      ) {
-        const res = await DeviceOrientationEvent.requestPermission();
-        if (res !== 'granted') return;
-      }
-      if ('DeviceOrientationEvent' in window) {
-        camCtrl.gyroOn = true;
-        camCtrl.baseA = null;
-        camCtrl.baseB = null;
-        if (!gyroListenerBound) {
-          window.addEventListener('deviceorientation', onGyro);
-          gyroListenerBound = true;
-        }
-      }
-    } catch {
+    const granted = await requestGyroPermission();
+    if (!granted) {
       camCtrl.gyroOn = false;
+      return false;
     }
+
+    camCtrl.gyroOn = true;
+    camCtrl.baseA = null;
+    camCtrl.baseB = null;
+    camCtrl.targetYaw = 0;
+    camCtrl.targetPitch = basePitch;
+    camCtrl.velYaw = 0;
+    camCtrl.velPitch = 0;
+    camCtrl.gyroYaw = 0;
+    camCtrl.gyroPitch = basePitch;
+    gyroDeltaPitch = 0;
+    if (!gyroListenerBound) {
+      window.addEventListener('deviceorientation', onGyro);
+      gyroListenerBound = true;
+    }
+    return true;
   }
 
   function recenter() {
@@ -121,6 +150,9 @@ export function createGazeController(camera) {
     camCtrl.mousePitch = 0;
     camCtrl.baseA = null;
     camCtrl.baseB = null;
+    camCtrl.gyroYaw = 0;
+    camCtrl.gyroPitch = basePitch;
+    gyroDeltaPitch = 0;
   }
 
   function applyDragDelta(dx, dy, isTouch) {
@@ -159,10 +191,10 @@ export function createGazeController(camera) {
     }
 
     const ty = camCtrl.gyroOn
-      ? camCtrl.gyroYaw
+      ? THREE.MathUtils.clamp(camCtrl.targetYaw + camCtrl.gyroYaw, -YAW_MAX, YAW_MAX)
       : THREE.MathUtils.clamp(camCtrl.targetYaw + camCtrl.mouseYaw, -YAW_MAX, YAW_MAX);
     const tp = camCtrl.gyroOn
-      ? camCtrl.gyroPitch
+      ? THREE.MathUtils.clamp(camCtrl.targetPitch + gyroDeltaPitch, PITCH_MIN, PITCH_MAX)
       : THREE.MathUtils.clamp(camCtrl.targetPitch + camCtrl.mousePitch, PITCH_MIN, PITCH_MAX);
 
     camCtrl.yaw = THREE.MathUtils.lerp(camCtrl.yaw, ty, smoothCam);

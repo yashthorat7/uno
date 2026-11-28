@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { MISTAKE_MODES, UNO_HEX } from '@uno/shared';
+import { EVENTS, MISTAKE_MODES, UNO_HEX } from '@uno/shared';
 import { GameHud } from '@/components/GameHud.jsx';
 import {
   MoveHistoryModal,
@@ -8,6 +8,7 @@ import {
   VoteKickModal,
   WildColorPicker
 } from '@/components/GameModals.jsx';
+import { emitSocket } from '@/net/socket.js';
 import { useGameStore } from '@/store/useGameStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
 import { eventBus } from '@/utils/eventBus.js';
@@ -24,6 +25,14 @@ export function GamePage() {
   const sceneRef = useRef(null);
 
   useEffect(() => {
+    const room = useRoomStore.getState().currentRoom;
+    const game = useGameStore.getState();
+    if (room && !room.isBotMatch && game.hand.length === 0 && !game.over) {
+      emitSocket(EVENTS.GAME_SYNC);
+    }
+  }, []);
+
+  useEffect(() => {
     let mounted = true;
     let engine = null;
 
@@ -32,10 +41,10 @@ export function GamePage() {
       engine = createGameEngine({
         container: sceneRef.current,
         onTapOpponent: (opp) => {
-          const room = useRoomStore.getState().currentRoom;
-          const mode = room?.settings?.mistakeMode;
-          if (mode === MISTAKE_MODES.FULL_FREEDOM) setOppAction(opp);
-          else if (!room?.isBotMatch) startVoteKick(opp, 'kick');
+          const mode = useRoomStore.getState().currentRoom?.settings?.mistakeMode;
+          if (mode === MISTAKE_MODES.FULL_FREEDOM) {
+            setOppAction(opp);
+          }
         },
         onTapDiscard: () => setHistoryOpen(true)
       });
@@ -46,7 +55,7 @@ export function GamePage() {
       mounted = false;
       engine?.dispose();
     };
-  }, [startVoteKick]);
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(tickTurnTimer, 1000);
@@ -87,10 +96,6 @@ export function GamePage() {
     if (mode === MISTAKE_MODES.FULL_FREEDOM) {
       if (target) startVoteKick(target, 'penalty');
       else if (opponents.length > 0) setOppAction(opponents[0]);
-      return;
-    }
-    if (!room?.isBotMatch && vulnerable) {
-      startVoteKick(vulnerable, 'kick');
     }
   }
 

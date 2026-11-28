@@ -16,9 +16,7 @@ services:
         sync: false
       - key: SESSION_SECRET
         generateValue: true
-      - key: CF_REALTIME_ACCOUNT_ID
+      - key: METERED_TURN_DOMAIN
         sync: false
-      - key: CF_REALTIME_APP_ID
-        sync: false
-      - key: CF_REALTIME_API_TOKEN
+      - key: METERED_TURN_API_KEY
         sync: false

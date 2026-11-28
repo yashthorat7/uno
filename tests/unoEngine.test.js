@@ -141,4 +141,13 @@ describe('unoEngine & shoe rules', () => {
     expect(penRes.drawnCount).toBe(2);
     match.dispose();
   });
+
+  it('migrates player identity cleanly via renamePlayer without losing cards or turn', () => {
+    const match = createUnoMatch(SEATS, { ...DEFAULT_ROOM_SETTINGS, turnTimeout: 0 }, {});
+    const oldHand = match.getHand('p1');
+    expect(match.renamePlayer('p1', 'p1_new')).toBe(true);
+    expect(match.getHand('p1_new')).toEqual(oldHand);
+    expect(match.getSnapshotFor('p1_new').turnSeatId).toBe('p1_new');
+    match.dispose();
+  });
 });

@@ -1,10 +1,19 @@
 import { create } from 'zustand';
 import { EVENTS, LIMITS } from '@uno/shared';
 import { createBotMatch, stopBotMatch } from '@/game/botMatch.js';
-import { emitSocket, getClientId } from '@/net/socket.js';
+import { emitSocket } from '@/net/socket.js';
 import { setVoiceMuted, syncSpeakerSuppression } from '@/net/voiceClient.js';
 import { useGameStore } from '@/store/useGameStore.js';
 import { eventBus } from '@/utils/eventBus.js';
+import {
+  createHostKey,
+  getClientId,
+  readLastRoom,
+  syncLobbyUrl,
+  writeLastRoom
+} from '@/utils/storage.js';
+
+let pendingHostKey = null;
 
 function moveItem(list, fromIdx, toIdx) {
   const next = [...list];
@@ -37,8 +46,21 @@ export const useRoomStore = create((set, get) => ({
 
   setRoomState(room) {
     if (!room) {
+      syncLobbyUrl('');
       set({ currentRoom: null, seats: [] });
       return;
+    }
+    if (!room.isBotMatch && room.code) {
+      const isHost = room.hostId === get().myId;
+      const existing = readLastRoom();
+      const hostKey = isHost
+        ? pendingHostKey || (existing?.code === room.code ? existing.hostKey : null)
+        : existing?.code === room.code
+          ? existing.hostKey
+          : null;
+      if (isHost) pendingHostKey = null;
+      writeLastRoom({ code: room.code, hostKey, isHost });
+      syncLobbyUrl(room.code, { push: window.location.pathname !== '/lobby' });
     }
     set({
       currentRoom: {
@@ -57,8 +79,10 @@ export const useRoomStore = create((set, get) => ({
     set({ roomError });
   },
 
-  clearCurrentRoom() {
+  clearCurrentRoom({ keepLastRoom = false } = {}) {
+    const hadRoom = Boolean(get().currentRoom);
     stopBotMatch();
+    if (!keepLastRoom && hadRoom) syncLobbyUrl('');
     set({
       currentRoom: null,
       seats: [],
@@ -74,7 +98,9 @@ export const useRoomStore = create((set, get) => ({
   createRoom(settings, profile) {
     stopBotMatch();
     set({ roomError: null });
-    emitSocket(EVENTS.ROOM_CREATE, { settings, profile });
+    const hostKey = createHostKey();
+    pendingHostKey = hostKey;
+    return emitSocket(EVENTS.ROOM_CREATE, { settings, profile: { ...profile, hostKey } });
   },
 
   startBotsMatch(settings, profile) {
@@ -113,21 +139,43 @@ export const useRoomStore = create((set, get) => ({
       .slice(0, LIMITS.ROOM_CODE_LEN);
     if (code.length !== LIMITS.ROOM_CODE_LEN) return false;
     set({ roomError: null });
-    emitSocket(EVENTS.ROOM_JOIN, { code, profile });
-    return true;
+    const lastRoom = readLastRoom();
+    const hostKey = lastRoom?.code === code ? lastRoom.hostKey : null;
+    return emitSocket(EVENTS.ROOM_JOIN, { code, profile: { ...profile, hostKey } });
   },
 
-  leaveRoom() {
+  leaveRoom({ keepLastRoom = false } = {}) {
     const isBots = get().currentRoom?.isBotMatch;
     if (!isBots) emitSocket(EVENTS.ROOM_LEAVE);
-    get().clearCurrentRoom();
+    get().clearCurrentRoom({ keepLastRoom });
     useGameStore.getState().clearMatch();
   },
 
   updateLiveSettings(patch) {
     const room = get().currentRoom;
-    if (!room || room.hostId !== get().myId) return;
+    if (!room || room.hostId !== get().myId || !patch || typeof patch !== 'object') return;
+    const minRoomSize = Math.max(LIMITS.MIN_PLAYERS, get().seats.length);
+    const cur = room.settings || {};
+    const nextRoomSize =
+      patch.roomSize !== undefined
+        ? Math.max(
+            minRoomSize,
+            Math.min(LIMITS.MAX_PLAYERS, Math.round(Number(patch.roomSize) || cur.roomSize))
+          )
+        : cur.roomSize;
+    set({
+      currentRoom: {
+        ...room,
+        settings: { ...cur, ...patch, roomSize: nextRoomSize }
+      }
+    });
     emitSocket(EVENTS.ROOM_UPDATE_SETTINGS, patch);
+  },
+
+  kickPlayer(targetId) {
+    const room = get().currentRoom;
+    if (!room || room.hostId !== get().myId || !targetId) return;
+    emitSocket(EVENTS.ROOM_KICK, { targetId });
   },
 
   reorderSeats(activeId, overId) {

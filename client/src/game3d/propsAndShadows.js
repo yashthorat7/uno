@@ -47,15 +47,15 @@ export function buildPropsAndShadows(scene, seatLayouts = []) {
   const popGrp = new THREE.Group();
   popGrp.position.set(-1.76, 0, 0.42);
   const bucket = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.115, 0.082, 0.2, 10),
-    new THREE.MeshLambertMaterial({ map: createPopcornStripeTexture() })
+    new THREE.CylinderGeometry(0.115, 0.082, 0.2, 8),
+    new THREE.MeshLambertMaterial({ map: createPopcornStripeTexture(), flatShading: true })
   );
   bucket.position.y = 0.1;
   popGrp.add(bucket);
 
   const popInst = new THREE.InstancedMesh(
     SHARED_GEOS.UNIT_DODECA0,
-    new THREE.MeshLambertMaterial({ color: 0xffffff }),
+    new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }),
     16
   );
   for (let i = 0; i < 16; i++) {
@@ -83,24 +83,31 @@ export function buildPropsAndShadows(scene, seatLayouts = []) {
   scene.add(popGrp);
 
   const propsBatch = createColorBatcher();
+
+  // faceted 8-sided soda cans
+  const canGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.12, 8);
+  const canRimGeo = new THREE.CylinderGeometry(0.031, 0.035, 0.012, 8);
   [
     [0.64, -1.58, 0x26a69a],
     [0.78, -1.5, 0xd93832],
     [1.62, 0.42, 0xf57c00],
     [1.74, 0.3, 0xe53935]
   ].forEach(([cx, cz, col]) => {
-    propsBatch.add(SHARED_GEOS.UNIT_CYL, col, cx, 0.06, cz, 0.036, 0.12, 0.036);
-    propsBatch.add(SHARED_GEOS.UNIT_CYL, 0xdbe2ea, cx, 0.122, cz, 0.034, 0.01, 0.034);
+    propsBatch.add(canGeo, col, cx, 0.06, cz);
+    propsBatch.add(canRimGeo, 0xdbe2ea, cx, 0.126, cz);
   });
+  canGeo.dispose();
+  canRimGeo.dispose();
 
+  // faceted ceramic bowl + tortilla chips
   const snackBowl = new THREE.Group();
   snackBowl.position.set(1.06, 0, 0.72);
-  const bowlGeo = new THREE.CylinderGeometry(0.125, 0.078, 0.085, 9);
+  const bowlGeo = new THREE.CylinderGeometry(0.128, 0.078, 0.085, 8);
   propsBatch.add(bowlGeo, 0xc45e38, 1.06, 0.043, 0.72);
   bowlGeo.dispose();
   const chipInst = new THREE.InstancedMesh(
     SHARED_GEOS.UNIT_CONE4,
-    new THREE.MeshLambertMaterial({ color: 0xebb94a }),
+    new THREE.MeshLambertMaterial({ color: 0xebb94a, flatShading: true }),
     7
   );
   for (let i = 0; i < 7; i++) {
@@ -115,28 +122,61 @@ export function buildPropsAndShadows(scene, seatLayouts = []) {
   snackBowl.add(chipInst);
   scene.add(snackBowl);
 
-  propsBatch.add(SHARED_GEOS.UNIT_CYL, 0x497363, -1.02, 0.048, 0.7, 0.048, 0.095, 0.048);
-  const handleGeo = new THREE.TorusGeometry(0.025, 0.007, 5, 8, Math.PI);
-  propsBatch.add(handleGeo, 0x497363, -1.02 + 0.046, 0.05, 0.7, 1, 1, 1, 0, 0, -Math.PI / 2);
-  handleGeo.dispose();
+  // low-poly cocoa mug + saucer + marshmallows
+  const mugGeo = new THREE.CylinderGeometry(0.048, 0.044, 0.095, 8);
+  const saucerGeo = new THREE.CylinderGeometry(0.074, 0.056, 0.014, 8);
+  const handleGeo = new THREE.TorusGeometry(0.025, 0.007, 5, 7, Math.PI);
   const cocoaGeo = new THREE.CircleGeometry(0.042, 8);
-  propsBatch.add(cocoaGeo, 0x341c10, -1.02, 0.096, 0.7, 1, 1, 1, -Math.PI / 2, 0, 0);
-  cocoaGeo.dispose();
-
+  propsBatch.add(saucerGeo, 0xe8dfd1, -1.02, 0.007, 0.7);
+  propsBatch.add(mugGeo, 0x497363, -1.02, 0.058, 0.7);
+  propsBatch.add(handleGeo, 0x497363, -1.02 + 0.046, 0.06, 0.7, 1, 1, 1, 0, 0, -Math.PI / 2);
+  propsBatch.add(cocoaGeo, 0x341c10, -1.02, 0.106, 0.7, 1, 1, 1, -Math.PI / 2, 0, 0);
   propsBatch.add(
     SHARED_GEOS.UNIT_BOX,
-    0xc2703a,
-    -1.98,
-    0.072,
-    -1.32,
-    0.42,
-    0.14,
+    0xfff8ee,
+    -1.03,
+    0.11,
+    0.69,
+    0.018,
+    0.014,
+    0.018,
+    0.1,
     0.4,
-    0.06,
-    0.52,
-    -0.05
+    0
   );
-  const propsMesh = propsBatch.buildMesh(new THREE.MeshLambertMaterial({ vertexColors: true }));
+  propsBatch.add(
+    SHARED_GEOS.UNIT_BOX,
+    0xfff8ee,
+    -1.005,
+    0.11,
+    0.71,
+    0.016,
+    0.014,
+    0.016,
+    -0.1,
+    -0.3,
+    0.1
+  );
+  mugGeo.dispose();
+  saucerGeo.dispose();
+  handleGeo.dispose();
+  cocoaGeo.dispose();
+
+  // tufted low-poly octagonal floor pouf cushion
+  const poufBaseGeo = new THREE.CylinderGeometry(0.24, 0.22, 0.13, 8);
+  const poufCapGeo = new THREE.CylinderGeometry(0.17, 0.24, 0.04, 8);
+  const poufPipingGeo = new THREE.TorusGeometry(0.236, 0.012, 5, 8);
+  propsBatch.add(poufBaseGeo, 0xc2703a, -1.98, 0.068, -1.32, 1, 1, 1, 0, 0.52, 0);
+  propsBatch.add(poufCapGeo, 0xcf7c46, -1.98, 0.153, -1.32, 1, 1, 1, 0, 0.52, 0);
+  propsBatch.add(poufPipingGeo, 0xe8d9c3, -1.98, 0.133, -1.32, 1, 1, 1, Math.PI / 2, 0, 0.52);
+  propsBatch.add(SHARED_GEOS.UNIT_CYL, 0xe8d9c3, -1.98, 0.174, -1.32, 0.028, 0.012, 0.028);
+  poufBaseGeo.dispose();
+  poufCapGeo.dispose();
+  poufPipingGeo.dispose();
+
+  const propsMesh = propsBatch.buildMesh(
+    new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })
+  );
   if (propsMesh) scene.add(propsMesh);
 
   const shadowSpecs = [
@@ -146,19 +186,14 @@ export function buildPropsAndShadows(scene, seatLayouts = []) {
     { x: -3.0, z: -2.32, sx: 0.72, sz: 1.25 },
     { x: 2.96, z: -0.35, sx: 0.78, sz: 1.85 },
     { x: 1.76, z: -2.55, sx: 0.55, sz: 0.55 },
+    { x: 2.74, z: -2.58, sx: 0.68, sz: 0.68 },
     { x: -1.76, z: 0.42, sx: 0.34, sz: 0.34 },
     { x: 1.06, z: 0.72, sx: 0.32, sz: 0.32 },
-    { x: -1.02, z: 0.7, sx: 0.18, sz: 0.18 },
-    { x: -1.98, z: -1.32, sx: 0.62, sz: 0.62 },
+    { x: -1.02, z: 0.7, sx: 0.2, sz: 0.2 },
+    { x: -1.98, z: -1.32, sx: 0.66, sz: 0.66 },
     { x: 0.71, z: -1.54, sx: 0.24, sz: 0.18 },
     { x: 1.68, z: 0.36, sx: 0.24, sz: 0.2 }
   ];
-
-  for (const s of seatLayouts) {
-    if (s.seatIndex === 0) continue;
-    const sc = s.scale || 1;
-    shadowSpecs.push({ x: s.x, z: s.z + 0.08 * sc, sx: 0.96 * sc, sz: 0.96 * sc });
-  }
 
   const shadowMat = new THREE.MeshBasicMaterial({
     map: getContactShadowTexture(),
@@ -177,4 +212,26 @@ export function buildPropsAndShadows(scene, seatLayouts = []) {
   });
   shadowInst.instanceMatrix.needsUpdate = true;
   scene.add(shadowInst);
+
+  const seatShadowInst = new THREE.InstancedMesh(SHARED_GEOS.UNIT_PLANE, shadowMat, 10);
+  seatShadowInst.renderOrder = 2;
+  seatShadowInst.frustumCulled = false;
+  scene.add(seatShadowInst);
+
+  function updateSeatShadows(layouts = []) {
+    let idx = 0;
+    for (const s of layouts) {
+      if (s.seatIndex === 0 || idx >= 10) continue;
+      const sc = s.scale || 1;
+      tmpV1.set(s.x, 0.0042, s.z + 0.08 * sc);
+      tmpScale.set(0.96 * sc, 0.96 * sc, 1);
+      tmpM4.compose(tmpV1, tmpQ1, tmpScale);
+      seatShadowInst.setMatrixAt(idx++, tmpM4);
+    }
+    seatShadowInst.count = idx;
+    seatShadowInst.instanceMatrix.needsUpdate = true;
+  }
+
+  updateSeatShadows(seatLayouts);
+  return { updateSeatShadows };
 }

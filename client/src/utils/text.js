@@ -1,4 +1,4 @@
-export function sanitizeCodeInput(el, maxLen, setValue) {
+export function sanitizeCodeInput(el, maxLen, setValue, setCaret) {
   const pos = el.selectionStart ?? el.value.length;
   const raw = el.value;
   const clean = raw
@@ -8,12 +8,14 @@ export function sanitizeCodeInput(el, maxLen, setValue) {
 
   if (raw !== clean) {
     const removed = raw.slice(0, pos).replace(/[A-Za-z0-9]/g, '').length;
+    const next = Math.min(clean.length, Math.max(0, pos - removed));
     setValue(clean);
+    setCaret?.(next);
     requestAnimationFrame(() => {
-      const next = Math.max(0, pos - removed);
       el.setSelectionRange?.(next, next);
     });
     return;
   }
   setValue(clean);
+  setCaret?.(pos);
 }

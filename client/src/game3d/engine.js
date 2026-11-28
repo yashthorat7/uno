@@ -59,20 +59,68 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
   wildGlowLight.position.set(0, -10, 0);
   scene.add(wildGlowLight);
 
-  const roomState = useRoomStore.getState();
-  const myId = roomState.myId;
-  const seatLayouts = computeSeatingLayout(roomState.seats, myId);
+  function resolvePlayers() {
+    const rs = useRoomStore.getState();
+    const gs = useGameStore.getState();
+    const ps = useProfileStore.getState();
+    const id = rs.myId;
+    if (rs.seats.length > 0 && rs.seats.some((s) => s.id === id)) {
+      return { myId: id, players: rs.seats };
+    }
+    if (gs.opponents.length > 0) {
+      const me = rs.seats.find((s) => s.id === id) || {
+        id,
+        name: ps.name,
+        avatarConfig: ps.avatarConfig
+      };
+      return { myId: id, players: [me, ...gs.opponents] };
+    }
+    return { myId: id, players: rs.seats };
+  }
+
+  let { myId, players } = resolvePlayers();
+  let seatLayouts = computeSeatingLayout(players, myId);
 
   const updateRoomLights = buildCozyLivingRoom(scene);
-  buildPropsAndShadows(scene, seatLayouts);
+  const { updateSeatShadows } = buildPropsAndShadows(scene, seatLayouts);
 
   let avatars = seatLayouts
     .filter((s) => s.seatIndex > 0)
     .map((seat) => {
       const av = createFriendAvatar(seat, { withGameAttachments: true });
+      av.cfgSig = JSON.stringify(seat.avatarConfig || null);
       scene.add(av.root);
       return av;
     });
+
+  function syncTableSeats() {
+    const next = resolvePlayers();
+    myId = next.myId;
+    const nextLayouts = computeSeatingLayout(next.players, myId);
+    const nextOppSig = nextLayouts
+      .filter((s) => s.seatIndex > 0)
+      .map((s) => `${s.id}:${s.seatIndex}:${s.name}:${JSON.stringify(s.avatarConfig || null)}`)
+      .join('|');
+    const curOppSig = avatars
+      .map((a) => `${a.id}:${a.seatIndex}:${a.name}:${a.cfgSig || ''}`)
+      .join('|');
+
+    seatLayouts = nextLayouts;
+    updateSeatShadows(seatLayouts);
+
+    if (nextOppSig !== curOppSig) {
+      for (const av of avatars) scene.remove(av.root);
+      avatars = seatLayouts
+        .filter((s) => s.seatIndex > 0)
+        .map((seat) => {
+          const av = createFriendAvatar(seat, { withGameAttachments: true });
+          av.cfgSig = JSON.stringify(seat.avatarConfig || null);
+          scene.add(av.root);
+          return av;
+        });
+    }
+    cardSystem.updateOpponentFans(avatars, useGameStore.getState().opponents);
+  }
 
   const cardAtlas = createCardAtlas(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
   const cardSystem = createCardSystem(scene, cardAtlas, CAM_POS);
@@ -177,12 +225,16 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
     renderer.shadowMap.enabled = high;
     overheadLight.castShadow = high;
     if (high) renderer.shadowMap.needsUpdate = true;
-    gazeController.setGyroEnabled(gyro);
+    gazeController.setGyroEnabled(gyro).then((ok) => {
+      if (gyro && !ok && !disposed) {
+        useProfileStore.getState().updateSettings({ gyro: false });
+      }
+    });
   }
 
   applyQuality();
   applyResponsiveFraming(true);
-  if (initialGame.discardTop?.id) cardSystem.pushDiscardCard(initialGame.discardTop);
+  if (initialGame.discardTop?.value) cardSystem.pushDiscardCard(initialGame.discardTop);
   cardSystem.updateOpponentFans(avatars, initialGame.opponents);
   renderer.compile(scene, camera);
 
@@ -196,16 +248,8 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
   });
 
   const unsubRoom = useRoomStore.subscribe((state, prev) => {
-    if (state.seats !== prev.seats) {
-      const activeIds = new Set(state.seats.map((s) => s.id));
-      avatars = avatars.filter((av) => {
-        if (!activeIds.has(av.id)) {
-          scene.remove(av.root);
-          return false;
-        }
-        return true;
-      });
-      cardSystem.updateOpponentFans(avatars, useGameStore.getState().opponents);
+    if (state.seats !== prev.seats || state.myId !== prev.myId) {
+      syncTableSeats();
     }
   });
 
@@ -214,13 +258,14 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
       cardSystem.syncPlayerHand(state.hand, state.mergeTwins, false);
     }
     if (state.opponents !== prev.opponents) {
-      cardSystem.updateOpponentFans(avatars, state.opponents);
+      syncTableSeats();
     }
   });
 
   const unsubs = [
     eventBus.on('game:snapshot', (snap) => {
       if (!snap) return;
+      syncTableSeats();
       cardSystem.clearDiscardPile();
       if (snap.discardTop?.value) cardSystem.pushDiscardCard(snap.discardTop);
       cardSystem.syncPlayerHand(snap.hand || [], useGameStore.getState().mergeTwins, true);

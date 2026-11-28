@@ -1,14 +1,40 @@
+let cachedPasscodeLength = null;
+let wakeInFlight = null;
+
+export function resetPasscodeLengthCache() {
+  cachedPasscodeLength = null;
+}
+
 export async function wakeServer() {
-  for (let attempt = 0; attempt < 6; attempt++) {
-    try {
-      const res = await fetch('/health');
-      if (res.ok) return true;
-    } catch {
-      // retry while server wakes up
+  if (wakeInFlight) return wakeInFlight;
+  wakeInFlight = (async () => {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try {
+        const res = await fetch('/health');
+        if (res.ok) {
+          const data = await res.json().catch(() => null);
+          if (Number.isInteger(data?.passcodeLength) && data.passcodeLength > 0) {
+            cachedPasscodeLength = data.passcodeLength;
+          }
+          return true;
+        }
+      } catch {
+        // retry while server wakes up
+      }
+      await new Promise((r) => setTimeout(r, 500));
     }
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  return false;
+    return false;
+  })().finally(() => {
+    wakeInFlight = null;
+  });
+  return wakeInFlight;
+}
+
+export async function getPasscodeLength({ fresh = false } = {}) {
+  if (fresh) cachedPasscodeLength = null;
+  if (cachedPasscodeLength) return cachedPasscodeLength;
+  await wakeServer();
+  return cachedPasscodeLength;
 }
 
 export async function verifySession(token) {
@@ -30,33 +56,32 @@ export async function submitPasscode(passcode) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ passcode })
     });
-    if (!res.ok) return { ok: false };
+    if (!res.ok) return { ok: false, reachable: true };
     const data = await res.json();
-    return { ok: Boolean(data?.token), token: data?.token || null };
+    return { ok: Boolean(data?.token), token: data?.token || null, reachable: true };
   } catch {
-    return { ok: false };
+    return { ok: false, reachable: false };
   }
 }
 
-export async function fetchVoiceToken({ token, roomCode, playerId, name }) {
-  if (!token || !roomCode || !playerId) return { ok: false, enabled: false, token: null };
+const FALLBACK_ICE_SERVERS = [
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' }
+];
+
+export async function fetchIceServers(token) {
+  if (!token) return FALLBACK_ICE_SERVERS;
   try {
-    const res = await fetch('/api/voice/token', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`
-      },
-      body: JSON.stringify({ roomCode, playerId, name })
+    const res = await fetch('/api/voice/ice', {
+      headers: { Authorization: `Bearer ${token}` }
     });
-    if (!res.ok) return { ok: false, enabled: false, token: null };
+    if (!res.ok) return FALLBACK_ICE_SERVERS;
     const data = await res.json();
-    return {
-      ok: Boolean(data?.ok),
-      enabled: Boolean(data?.enabled),
-      token: data?.token || null
-    };
+    return Array.isArray(data?.iceServers) && data.iceServers.length > 0
+      ? data.iceServers
+      : FALLBACK_ICE_SERVERS;
   } catch {
-    return { ok: false, enabled: false, token: null };
+    return FALLBACK_ICE_SERVERS;
   }
 }

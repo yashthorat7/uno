@@ -86,6 +86,75 @@ export function SoundIcon({ muted, className = 'w-5 h-5', strokeWidth = 1.9 }) {
   );
 }
 
+export function SfxIcon({ muted, className = 'w-5 h-5', strokeWidth = 1.9 }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="m9 9 10.5-3m0 6.553v3.75a2.25 2.25 0 0 1-1.632 2.163l-1.32.377a1.803 1.803 0 1 1-.99-3.467l2.31-.66a2.25 2.25 0 0 0 1.632-2.163Zm0 0V2.25L9 5.25v10.303m0 0v3.75a2.25 2.25 0 0 1-1.632 2.163l-1.32.377a1.803 1.803 0 0 1-.99-3.467l2.31-.66A2.25 2.25 0 0 0 9 15.553Z" />
+      {muted && <path d="M3 3l18 18" />}
+    </svg>
+  );
+}
+
+export function ResetIcon({ className = 'w-5 h-5', strokeWidth = 1.9 }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99" />
+    </svg>
+  );
+}
+
+export function FirstUserPointer({ className = 'w-20 h-[72px]' }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 64 58"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.9}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M48 51C34 48 21 34 17 13" />
+      <path d="m9.5 21 7.5-8 8.5 6.8" />
+      <path d="M6.5 8 2.5 4M26.5 6.5 29.5 2.5M34.5 16.5l4.5-1.8" strokeWidth={2.4} />
+    </svg>
+  );
+}
+
+export function PencilIcon({ className = 'w-4 h-4', strokeWidth = 1.9 }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Zm0 0L19.5 7.125" />
+    </svg>
+  );
+}
+
 export function FullscreenIcon({ exit, className = 'w-5 h-5', strokeWidth = 1.9 }) {
   return (
     <svg
@@ -843,7 +912,13 @@ export function MiniUnoCard({ item }) {
         strokeWidth="1.6"
       />
       {val === 'reverse' ? (
-        <g fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        <g
+          fill="none"
+          stroke="#FFFFFF"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
           <path d="M12.5 22.5h11m-3.2-3.2 3.2 3.2-3.2 3.2" />
           <path d="M23.5 29.5h-11m3.2-3.2-3.2 3.2 3.2 3.2" />
         </g>
@@ -868,162 +943,6 @@ export function MiniUnoCard({ item }) {
         >
           {val}
         </text>
-      )}
-    </svg>
-  );
-}
-
-export function AvatarStyleIcon({ category, index, color }) {
-  return (
-    <svg className="w-7 h-7" viewBox="0 0 32 32" fill="none">
-      {category === 'head' && (
-        <>
-          <circle cx="16" cy="18" r="7" fill="#F2C8AA" opacity="0.55" />
-          {index === 1 && <path d="M8 17c0-6 4-9 9-9 4 0 7 3 7 8-3-2-6-2-9-1-3 1-5 2-7 2Z" fill={color} />}
-          {index === 2 && <path d="M9 16c0-5 3-7 7-7s7 2 7 7c-3-2-11-2-14 0Z" fill={color} />}
-          {index === 3 && <path d="M7 22c0-9 3-13 9-13s9 4 9 13h-3c0-5-2-7-6-7s-6 2-6 7H7Z" fill={color} />}
-          {index === 4 && (
-            <>
-              <circle cx="9" cy="11" r="4" fill={color} />
-              <circle cx="23" cy="11" r="4" fill={color} />
-              <path d="M10 16c1-4 11-4 12 0" fill={color} />
-            </>
-          )}
-          {index === 5 && <path d="M9 17 11 8l4 4 2-6 3 6 4-3-1 8H9Z" fill={color} />}
-          {index === 6 && (
-            <>
-              <path d="M9 16a7 7 0 0 1 14 0H9Z" fill={color} />
-              <path d="M14 15h11a2 2 0 0 1 0 3H14v-3Z" fill={color} opacity="0.82" />
-            </>
-          )}
-          {index === 7 && (
-            <>
-              <circle cx="16" cy="7" r="2.5" fill={color} opacity="0.85" />
-              <path d="M9 16a7 7 0 0 1 14 0H9Z" fill={color} />
-              <rect x="8" y="14" width="16" height="4" rx="2" fill={color} opacity="0.8" />
-            </>
-          )}
-        </>
-      )}
-      {category === 'eyes' && (
-        <g stroke={color} strokeWidth="2" strokeLinecap="round" fill={color}>
-          {index === 1 && (
-            <>
-              <ellipse cx="11" cy="16" rx="2" ry="3" />
-              <ellipse cx="21" cy="16" rx="2" ry="3" />
-            </>
-          )}
-          {index === 2 && (
-            <>
-              <circle cx="11" cy="16" r="3" />
-              <circle cx="21" cy="16" r="3" />
-              <circle cx="12" cy="15" r="0.9" fill="#FFF" stroke="none" />
-              <circle cx="22" cy="15" r="0.9" fill="#FFF" stroke="none" />
-            </>
-          )}
-          {index === 3 && (
-            <g fill="none">
-              <path d="M8.5 17c1.5-2.5 3.5-2.5 5 0" />
-              <path d="M18.5 17c1.5-2.5 3.5-2.5 5 0" />
-            </g>
-          )}
-          {index === 4 && (
-            <>
-              <ellipse cx="11" cy="16" rx="2.4" ry="2.4" transform="rotate(-14 11 16)" />
-              <ellipse cx="21" cy="16" rx="2.4" ry="2.4" transform="rotate(14 21 16)" />
-            </>
-          )}
-          {index === 5 && (
-            <>
-              <path d="M8.5 15h5" fill="none" />
-              <path d="M18.5 15h5" fill="none" />
-              <path d="M9 16.5a2 2 0 0 0 4 0Z" />
-              <path d="M19 16.5a2 2 0 0 0 4 0Z" />
-            </>
-          )}
-          {index === 6 && (
-            <>
-              <circle cx="11" cy="16" r="2.2" />
-              <circle cx="21" cy="16" r="2.2" />
-            </>
-          )}
-          {index === 7 && (
-            <>
-              <path d="M11 12.5 12 15l2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1Z" />
-              <path d="M21 12.5 22 15l2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1Z" />
-            </>
-          )}
-        </g>
-      )}
-      {category === 'face' && (
-        <>
-          {(index === 1 || index === 4 || index === 7) && (
-            <>
-              <ellipse cx="9" cy="19" rx="3" ry="1.8" fill={color} opacity="0.65" />
-              <ellipse cx="23" cy="19" rx="3" ry="1.8" fill={color} opacity="0.65" />
-            </>
-          )}
-          {index === 4 && <circle cx="16" cy="17" r="1.8" fill={color} />}
-          {index === 5 && <rect x="18" y="16" width="7" height="3" rx="1" transform="rotate(-14 21 17)" fill={color} />}
-          {index === 6 && (
-            <g stroke="#1E202B" strokeWidth="1.6" strokeLinecap="round">
-              <path d="M6 16h5M6 19h5M21 16h5M21 19h5" />
-            </g>
-          )}
-          {(index === 2 || index === 3 || index === 7) && (
-            <g stroke="#1E202B" strokeWidth="1.8">
-              <circle cx="11" cy="15" r="3.6" fill={index === 3 ? '#1E202B' : 'none'} />
-              <circle cx="21" cy="15" r="3.6" fill={index === 3 ? '#1E202B' : 'none'} />
-              <path d="M14.6 15h2.8" />
-            </g>
-          )}
-        </>
-      )}
-      {category === 'body' && (
-        <>
-          <path d="M10 10h12l4 5-3 3v7H9v-7l-3-3 4-5Z" fill={color} />
-          {index === 1 && <path d="M10 10c1.5 2 4.5 2 6 2s4.5 0 6-2" stroke="#1E202B" strokeOpacity="0.2" strokeWidth="1.5" />}
-          {index === 2 && <path d="M9 17h14v8H9v-8Z" fill={color} />}
-          {index === 3 && <rect x="12" y="19" width="8" height="4" rx="1.5" fill="#1E202B" fillOpacity="0.22" />}
-          {index === 4 && <rect x="11" y="10" width="10" height="15" rx="1" fill="#1E202B" fillOpacity="0.22" />}
-          {index === 5 && <rect x="9" y="16" width="14" height="3" fill="#FFF" fillOpacity="0.8" />}
-          {index === 6 && <rect x="14.5" y="10" width="3" height="6" rx="1" fill="#FFF" fillOpacity="0.85" />}
-          {index === 7 && <rect x="11" y="14" width="10" height="11" rx="1" fill={color} stroke="#FFF" strokeWidth="1.2" />}
-        </>
-      )}
-      {category === 'legs' && (
-        <>
-          <path d="M8 14c0-3 3-5 8-5s8 2 8 5l-2 9h-4l-2-5-2 5h-4l-2-9Z" fill={color} />
-          {index === 2 && <rect x="9" y="21" width="5" height="3" rx="1.5" fill={color} />}
-          {index === 3 && <rect x="10" y="18" width="12" height="6" fill="#F2C8AA" fillOpacity="0.6" />}
-          {(index === 4 || index === 6) && <circle cx="11" cy="23" r="2" fill="#FFF" />}
-          {index === 5 && <rect x="10" y="22" width="4" height="3" rx="1" fill="#1E202B" />}
-          {index === 7 && <ellipse cx="12" cy="23.5" rx="3" ry="1.8" fill={color} />}
-        </>
-      )}
-      {category === 'wrist' && (
-        <>
-          <rect x="12" y="7" width="8" height="18" rx="3" fill={color} opacity={index === 4 ? 0.35 : 0.9} />
-          {(index === 1 || index === 4 || index === 6 || index === 7) && (
-            <rect x="10.5" y="11" width="11" height="10" rx={index === 4 ? 3 : 2} fill="#1E202B" />
-          )}
-          {index === 3 && <rect x="11" y="16" width="10" height="3" rx="1.5" fill="#1E202B" />}
-          {index === 5 && (
-            <>
-              <rect x="7" y="13" width="6" height="6" rx="2" fill={color} />
-              <rect x="19" y="13" width="6" height="6" rx="2" fill={color} />
-            </>
-          )}
-        </>
-      )}
-      {category === 'skin' && (
-        <>
-          <circle cx="16" cy="16" r="8" fill={color} />
-          {index === 2 && <circle cx="16" cy="18" r="2" fill="#EC407A" opacity="0.38" />}
-          {index === 3 && <circle cx="12" cy="17" r="1" fill="#8D5524" opacity="0.4" />}
-          {index === 4 && <circle cx="13" cy="13" r="2.2" fill="#FFF" opacity="0.28" />}
-          {index === 5 && <ellipse cx="16" cy="19" rx="4" ry="1.8" fill="#EC407A" opacity="0.32" />}
-        </>
       )}
     </svg>
   );

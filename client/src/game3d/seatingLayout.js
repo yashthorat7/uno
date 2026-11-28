@@ -7,14 +7,30 @@ export const PLAYER_SEAT_Z = 1.85;
 const RUG_CENTER_Z = 0.16;
 
 export function computeSeatingLayout(players, localId = 'you') {
-  const count = Math.max(LIMITS.MIN_PLAYERS, Math.min(LIMITS.MAX_PLAYERS, players.length || 4));
+  const list = Array.isArray(players) ? players.filter(Boolean) : [];
+  if (list.length === 0) {
+    return [
+      {
+        id: localId,
+        name: 'You',
+        seatIndex: 0,
+        x: 0,
+        z: PLAYER_SEAT_Z,
+        rotY: Math.PI,
+        ringAngle: 0,
+        scale: 1
+      }
+    ];
+  }
+
+  const count = Math.min(LIMITS.MAX_PLAYERS, list.length);
   const localIdx = Math.max(
     0,
-    players.findIndex((p) => p.id === localId)
+    list.findIndex((p) => p.id === localId)
   );
   const ordered = [];
   for (let i = 0; i < count; i++) {
-    ordered.push(players[(localIdx + i) % count] || { id: `p${i}`, name: `Player ${i + 1}` });
+    ordered.push(list[(localIdx + i) % count]);
   }
 
   const radius = count <= 4 ? 1.52 : count <= 7 ? 1.72 : 1.92;

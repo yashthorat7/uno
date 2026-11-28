@@ -18,10 +18,23 @@ export function CreateRoomPage({ mode = 'multiplayer', onBack }) {
 
   const [draft, setDraft] = useState(() => ({ ...roomPrefs }));
   const [busy, setBusy] = useState(false);
+  const [dots, setDots] = useState(0);
 
   useEffect(() => {
     if (roomError) setBusy(false);
   }, [roomError]);
+
+  useEffect(() => {
+    if (!busy) {
+      setDots(0);
+      return undefined;
+    }
+    setDots(1);
+    const id = setInterval(() => {
+      setDots((d) => (d + 1) % 4);
+    }, 350);
+    return () => clearInterval(id);
+  }, [busy]);
 
   function handlePatch(patch) {
     setDraft((prev) => {
@@ -39,8 +52,12 @@ export function CreateRoomPage({ mode = 'multiplayer', onBack }) {
       startBotsMatch({ ...draft, voiceCall: false }, profile);
       return;
     }
-    createRoom(draft, profile);
+    if (!createRoom(draft, profile)) {
+      setBusy(false);
+    }
   }
+
+  const baseLabel = isBots ? 'Start Game' : 'Enter the Lobby';
 
   return (
     <div className="relative w-full h-[100dvh] overflow-hidden bg-[#F6F7FB] text-[#1E202B]">
@@ -56,8 +73,13 @@ export function CreateRoomPage({ mode = 'multiplayer', onBack }) {
         </section>
 
         <div className="relative z-20 max-w-sm mx-auto w-full shrink-0 pt-2">
-          <PushButton color={isBots ? 'red' : 'blue'} disabled={busy} onClick={handleSubmit}>
-            {isBots ? 'Start Game' : 'Enter the Lobby'}
+          <PushButton color={isBots ? 'red' : 'blue'} onClick={handleSubmit}>
+            <span className="relative">
+              {baseLabel}
+              {busy && dots > 0 && (
+                <span className="absolute left-full top-0">{'.'.repeat(dots)}</span>
+              )}
+            </span>
           </PushButton>
         </div>
       </PageShell>

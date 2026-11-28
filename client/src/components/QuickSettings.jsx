@@ -6,17 +6,19 @@ import {
   GyroIcon,
   LeaveIcon,
   RecenterIcon,
+  ResetIcon,
   SettingsIcon,
-  SoundIcon
+  SfxIcon
 } from '@/components/Icons.jsx';
+import { disconnectSocket } from '@/net/socket.js';
+import { useGameStore } from '@/store/useGameStore.js';
 import { useProfileStore } from '@/store/useProfileStore.js';
+import { useRoomStore } from '@/store/useRoomStore.js';
 import { eventBus } from '@/utils/eventBus.js';
-import {
-  isFullscreen,
-  subscribeFullscreen,
-  toggleGameFullscreen
-} from '@/utils/fullscreen.js';
+import { isFullscreen, subscribeFullscreen, toggleGameFullscreen } from '@/utils/fullscreen.js';
+import { requestGyroPermission } from '@/utils/gyro.js';
 import { tapHaptic } from '@/utils/haptics.js';
+import { clearAllStorage } from '@/utils/storage.js';
 
 const TURN_C = 2 * Math.PI * 21;
 
@@ -55,6 +57,17 @@ export function QuickSettings({
   const gfxIdx = Math.max(0, GRAPHICS_MODES.indexOf(settings.graphics));
   const showTurnRing = Boolean(turnTimer?.active && !open);
   const turnOffset = turnTimer ? TURN_C * (1 - Math.max(0, Math.min(1, turnTimer.ratio))) : 0;
+
+  async function handleResetAll() {
+    tapHaptic(10);
+    setOpen(false);
+    disconnectSocket();
+    useRoomStore.getState().clearCurrentRoom();
+    useGameStore.getState().clearMatch();
+    await Promise.race([clearAllStorage(), new Promise((r) => setTimeout(r, 150))]);
+    useProfileStore.setState({ sessionToken: null });
+    window.location.reload();
+  }
 
   return (
     <div
@@ -104,13 +117,13 @@ export function QuickSettings({
           className={`absolute flex flex-col justify-between ${
             isGlass
               ? 'top-[2.5px] right-[2.5px] w-[128px] h-[154px]'
-              : 'top-[3px] right-[3px] w-[148px] h-[136px]'
+              : 'top-[3px] right-[3px] w-[184px] h-[136px]'
           }`}
         >
           <div className="flex items-center justify-between">
             <button
               type="button"
-              aria-label="Sound"
+              aria-label="SFX"
               onClick={() => {
                 tapHaptic(6);
                 updateSettings({ sfx: !settings.sfx });
@@ -125,7 +138,7 @@ export function QuickSettings({
                     : 'bg-[#F2F4F9] text-[#1E202B]/45'
               }`}
             >
-              <SoundIcon muted={!settings.sfx} className={isGlass ? 'w-4 h-4' : 'w-5 h-5'} />
+              <SfxIcon muted={!settings.sfx} className={isGlass ? 'w-4 h-4' : 'w-5 h-5'} />
             </button>
 
             <button
@@ -147,6 +160,17 @@ export function QuickSettings({
             >
               <FullscreenIcon exit={full} className={isGlass ? 'w-4 h-4' : 'w-5 h-5'} />
             </button>
+
+            {!inGame && (
+              <button
+                type="button"
+                aria-label="Reset"
+                onClick={handleResetAll}
+                className="qs-reveal flex shrink-0 items-center justify-center cursor-pointer outline-none active:scale-90 transition-colors duration-150 w-9 h-9 rounded-[11px] bg-[#F2F4F9] text-[#1E202B]/70"
+              >
+                <ResetIcon className="w-5 h-5" />
+              </button>
+            )}
 
             <button
               type="button"
@@ -179,18 +203,21 @@ export function QuickSettings({
             }`}
           >
             <span
-              className={`text-[14px] font-medium ${
-                isGlass ? 'text-white/90' : 'text-[#1E202B]'
-              }`}
+              className={`text-[14px] font-medium ${isGlass ? 'text-white/90' : 'text-[#1E202B]'}`}
             >
               Gyro
             </span>
             <button
               type="button"
               aria-label="Gyro"
-              onClick={() => {
+              onClick={async () => {
                 tapHaptic(6);
-                updateSettings({ gyro: !settings.gyro });
+                if (settings.gyro) {
+                  updateSettings({ gyro: false });
+                  return;
+                }
+                const ok = await requestGyroPermission();
+                updateSettings({ gyro: ok });
               }}
               className={`shrink-0 flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-colors duration-150 ${
                 isGlass ? 'w-7 h-[26px] rounded-[7px]' : 'w-9 h-8 rounded-[9px]'
@@ -202,13 +229,18 @@ export function QuickSettings({
                     : 'bg-white text-[#1E202B]/45'
               }`}
             >
-              <GyroIcon className={isGlass ? 'w-4 h-4' : 'w-5 h-5'} strokeWidth={isGlass ? 2 : 1.9} />
+              <GyroIcon
+                className={isGlass ? 'w-4 h-4' : 'w-5 h-5'}
+                strokeWidth={isGlass ? 2 : 1.9}
+              />
             </button>
           </div>
 
           <div
             className={`qs-reveal relative grid grid-cols-3 p-1 ${
-              isGlass ? 'h-[34px] rounded-[9px] bg-white/[0.06]' : 'h-10 rounded-[11px] bg-[#F2F4F9]'
+              isGlass
+                ? 'h-[34px] rounded-[9px] bg-white/[0.06]'
+                : 'h-10 rounded-[11px] bg-[#F2F4F9]'
             }`}
           >
             <span
@@ -230,11 +262,7 @@ export function QuickSettings({
                     updateSettings({ graphics: mode });
                   }}
                   className={`relative z-10 flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-colors duration-150 ${
-                    active
-                      ? 'text-[#1E202B]'
-                      : isGlass
-                        ? 'text-white/50'
-                        : 'text-[#1E202B]/45'
+                    active ? 'text-[#1E202B]' : isGlass ? 'text-white/50' : 'text-[#1E202B]/45'
                   }`}
                 >
                   <GraphicsIcon

@@ -1,13 +1,14 @@
 import { create } from 'zustand';
 import {
-  DEFAULT_AVATAR_CONFIG,
   DEFAULT_ROOM_SETTINGS,
   GRAPHICS_MODES,
   LIMITS,
   MISTAKE_MODES,
   SEATING_MODES,
   TURN_TIMEOUTS,
+  createRandomAvatarConfig,
   getAvatarAccent,
+  pickRandomAnimalName,
   sanitizeAvatarConfig
 } from '@uno/shared';
 import { readStorage, writeStorage } from '@/utils/storage.js';
@@ -43,20 +44,45 @@ function sanitizeRoomPrefs(raw = {}) {
       ? raw.mistakeMode
       : DEFAULT_ROOM_SETTINGS.mistakeMode,
     voiceCall:
-      typeof raw.voiceCall === 'boolean' ? raw.voiceCall : DEFAULT_ROOM_SETTINGS.voiceCall
+      raw.voiceDefaulted && typeof raw.voiceCall === 'boolean'
+        ? raw.voiceCall
+        : DEFAULT_ROOM_SETTINGS.voiceCall,
+    voiceDefaulted: true
+  };
+}
+
+function createFreshProfile() {
+  const avatarConfig = createRandomAvatarConfig();
+  return {
+    sessionToken: null,
+    isFirstUser: true,
+    name: pickRandomAnimalName(),
+    accentColor: getAvatarAccent(avatarConfig),
+    avatarConfig,
+    settings: { ...DEFAULT_SETTINGS },
+    roomPrefs: sanitizeRoomPrefs()
   };
 }
 
 function loadInitialProfile() {
-  const saved = readStorage(PROFILE_KEY, {});
-  const avatarConfig = sanitizeAvatarConfig(saved?.avatarConfig || DEFAULT_AVATAR_CONFIG);
-  const rawSettings = saved?.settings || {};
+  const saved = readStorage(PROFILE_KEY, null);
+  const isFresh = !saved || (!saved.name && !saved.avatarConfig);
+
+  if (isFresh) {
+    const fresh = createFreshProfile();
+    persist(fresh);
+    return fresh;
+  }
+
+  const avatarConfig = sanitizeAvatarConfig(saved.avatarConfig || createRandomAvatarConfig());
+  const rawSettings = saved.settings || {};
   return {
-    sessionToken: typeof saved?.sessionToken === 'string' ? saved.sessionToken : null,
+    sessionToken: typeof saved.sessionToken === 'string' ? saved.sessionToken : null,
+    isFirstUser: typeof saved.isFirstUser === 'boolean' ? saved.isFirstUser : false,
     name:
-      typeof saved?.name === 'string' && saved.name.trim()
+      typeof saved.name === 'string' && saved.name.trim()
         ? saved.name.trim().slice(0, LIMITS.NAME_MAX_LEN)
-        : 'Panda',
+        : pickRandomAnimalName(),
     accentColor: getAvatarAccent(avatarConfig),
     avatarConfig,
     settings: {
@@ -66,13 +92,14 @@ function loadInitialProfile() {
         ? rawSettings.graphics
         : DEFAULT_SETTINGS.graphics
     },
-    roomPrefs: sanitizeRoomPrefs(saved?.roomPrefs)
+    roomPrefs: sanitizeRoomPrefs(saved.roomPrefs)
   };
 }
 
 function persist(state) {
   writeStorage(PROFILE_KEY, {
     sessionToken: state.sessionToken,
+    isFirstUser: state.isFirstUser,
     name: state.name,
     accentColor: state.accentColor,
     avatarConfig: state.avatarConfig,
@@ -94,13 +121,23 @@ export const useProfileStore = create((set, get) => ({
     persist({ ...get(), sessionToken: null });
   },
 
+  resetProfile() {
+    const fresh = createFreshProfile();
+    set(fresh);
+    persist(fresh);
+  },
+
   setName(rawName) {
+    const prevName = get().name;
     const clean =
       String(rawName || '')
         .trim()
-        .slice(0, LIMITS.NAME_MAX_LEN) || 'Panda';
-    set({ name: clean });
-    persist({ ...get(), name: clean });
+        .slice(0, LIMITS.NAME_MAX_LEN) ||
+      prevName ||
+      pickRandomAnimalName();
+    if (clean === prevName) return;
+    set({ name: clean, isFirstUser: false });
+    persist({ ...get(), name: clean, isFirstUser: false });
   },
 
   updateAvatar(patch) {
@@ -110,9 +147,13 @@ export const useProfileStore = create((set, get) => ({
       if (val && typeof val === 'object') merged[key] = { ...prev[key], ...val };
     }
     const avatarConfig = sanitizeAvatarConfig(merged);
+    const changed = Object.keys(avatarConfig).some(
+      (k) => avatarConfig[k]?.s !== prev[k]?.s || avatarConfig[k]?.c !== prev[k]?.c
+    );
+    if (!changed) return;
     const accentColor = getAvatarAccent(avatarConfig);
-    set({ avatarConfig, accentColor });
-    persist({ ...get(), avatarConfig, accentColor });
+    set({ avatarConfig, accentColor, isFirstUser: false });
+    persist({ ...get(), avatarConfig, accentColor, isFirstUser: false });
   },
 
   updateSettings(patch) {
