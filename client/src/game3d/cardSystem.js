@@ -140,10 +140,11 @@ export function createCardSystem(scene, cardAtlas, camPos) {
   const activeTweens = [];
   let currentSlots = [];
 
-  function setFraming(restVec, lowVec, spanCap) {
+  function setFraming(restVec, lowVec, spanCap, handScale = 1) {
     HAND_LOCAL_REST.copy(restVec);
     HAND_LOCAL_LOW.copy(lowVec);
     handSpanCap = spanCap;
+    handAnchor.scale.setScalar(handScale);
   }
 
   function clearDiscardPile() {

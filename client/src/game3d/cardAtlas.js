@@ -3,14 +3,14 @@ import { UNO_COLORS, UNO_HEX } from '@uno/shared';
 
 const COLS = 8;
 const ROWS = 7;
-const CELL_W = 128;
-const CELL_H = 192;
+const CELL_W = 256;
+const CELL_H = 384;
 
 const CARD_W = 0.265;
 const CARD_H = 0.39;
 const CARD_D = 0.0024;
 const CARD_R = 0.022;
-const CARD_FONT = '"Comic Neue", "Comic Sans MS", "Comic Sans", sans-serif';
+const CARD_FONT = '"Archivo", "Fredoka", sans-serif';
 
 const VALUES = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'skip', 'reverse', '+2'];
 
@@ -98,7 +98,6 @@ function drawMiniCardFan(ctx, colors) {
 function drawCardCell(ctx, ox, oy, key) {
   ctx.save();
   ctx.translate(ox, oy);
-  ctx.scale(0.5, 0.5);
 
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, 256, 384);
@@ -259,7 +258,7 @@ function buildRoundedCardBase() {
   return nonIdx;
 }
 
-export function createCardAtlas() {
+export function createCardAtlas(anisotropy = 8) {
   const canvas = document.createElement('canvas');
   canvas.width = COLS * CELL_W;
   canvas.height = ROWS * CELL_H;
@@ -278,7 +277,9 @@ export function createCardAtlas() {
 
   const atlasTex = new THREE.CanvasTexture(canvas);
   atlasTex.colorSpace = THREE.SRGBColorSpace;
-  atlasTex.anisotropy = 4;
+  atlasTex.anisotropy = anisotropy;
+  atlasTex.minFilter = THREE.LinearMipmapLinearFilter;
+  atlasTex.magFilter = THREE.LinearFilter;
 
   const singleMat = new THREE.MeshLambertMaterial({
     map: atlasTex,

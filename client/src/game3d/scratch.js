@@ -34,8 +34,8 @@ export const SHARED_GEOS = {
   UNIT_CYL: makeFlatGeo(new THREE.CylinderGeometry(1, 1, 1, 9)),
   UNIT_CONE4: new THREE.ConeGeometry(1, 1, 4),
   UNIT_PLANE: new THREE.PlaneGeometry(1, 1),
-  HIT_SINGLE: new THREE.PlaneGeometry(0.112, 0.165),
-  HIT_TWIN: new THREE.PlaneGeometry(0.136, 0.184)
+  HIT_SINGLE: new THREE.PlaneGeometry(0.122, 0.188),
+  HIT_TWIN: new THREE.PlaneGeometry(0.146, 0.208)
 };
 
 export const HIT_PLANE_MAT = new THREE.MeshBasicMaterial({

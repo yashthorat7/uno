@@ -235,10 +235,15 @@ export function registerSocketHandlers(io, roomManager, voteManager) {
       emitDelta(found.room, res);
     });
 
-    socket.on(EVENTS.VOTE_START, ({ targetId } = {}) => {
+    socket.on(EVENTS.VOTE_START, ({ targetId, kind } = {}) => {
       const found = roomManager.getRoomBySocket(socket.id);
       if (!found) return;
-      voteManager.startVote(found.room, found.playerId, targetId);
+      voteManager.startVote(
+        found.room,
+        found.playerId,
+        targetId,
+        kind === 'penalty' ? 'penalty' : 'kick'
+      );
     });
 
     socket.on(EVENTS.VOTE_CAST, ({ approve } = {}) => {

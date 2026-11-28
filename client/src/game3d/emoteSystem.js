@@ -57,7 +57,7 @@ export function createEmoteSystem() {
         av.danceTimer = Math.max(0, av.danceTimer - dt);
         const t = sec * 8;
         if (av.danceId === 'bounce') {
-          av.upper.position.y = 0.13 + Math.abs(Math.sin(t)) * 0.05;
+          av.upper.position.y = 0.12 + Math.abs(Math.sin(t)) * 0.05;
           av.armsGrp.position.y = Math.sin(t) * 0.04;
         } else if (av.danceId === 'wiggle') {
           av.upper.rotation.z = Math.sin(t * 0.9) * 0.12;
@@ -69,14 +69,14 @@ export function createEmoteSystem() {
           av.armsGrp.rotation.x = -0.65;
         } else if (av.danceId === 'spin') {
           av.upper.rotation.y = (durationSec - av.danceTimer) * 5.4;
-          av.upper.position.y = 0.13 + Math.abs(Math.sin(t * 0.8)) * 0.035;
+          av.upper.position.y = 0.12 + Math.abs(Math.sin(t * 0.8)) * 0.035;
         } else if (av.danceId === 'wave') {
           av.armsGrp.position.y = 0.07;
           av.armsGrp.rotation.z = Math.sin(t * 1.1) * 0.26;
           av.headGrp.rotation.z = Math.sin(t * 1.1) * 0.1;
         }
       } else {
-        av.upper.position.y = THREE.MathUtils.lerp(av.upper.position.y, 0.13, smooth);
+        av.upper.position.y = THREE.MathUtils.lerp(av.upper.position.y, 0.12, smooth);
         av.upper.rotation.z = THREE.MathUtils.lerp(av.upper.rotation.z, 0, smooth);
         av.upper.rotation.y = THREE.MathUtils.lerp(av.upper.rotation.y, 0, smooth);
         av.headGrp.rotation.z = THREE.MathUtils.lerp(av.headGrp.rotation.z, 0, smooth);

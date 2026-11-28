@@ -12,6 +12,31 @@ function clearSpeakerTimer() {
   }
 }
 
+function applyAudioSuppression() {
+  if (!activeMeeting?.participants?.joined) return;
+  const { speakerMuted, mutedPeers } = useRoomStore.getState().voice;
+  try {
+    for (const participant of activeMeeting.participants.joined.values()) {
+      const id = participant.customParticipantId || participant.id;
+      const shouldMute = Boolean(speakerMuted || mutedPeers?.[id]);
+      if (typeof participant.setAudioEnabled === 'function') {
+        participant.setAudioEnabled(!shouldMute);
+      } else if (participant.audioTrack) {
+        participant.audioTrack.enabled = !shouldMute;
+      }
+    }
+  } catch {
+    // ignore unsupported per-peer playback suppression
+  }
+  try {
+    document.querySelectorAll('audio').forEach((el) => {
+      el.muted = Boolean(speakerMuted);
+    });
+  } catch {
+    // ignore dom audio sync errors
+  }
+}
+
 export async function leaveVoiceRoom() {
   joinSeq++;
   clearSpeakerTimer();
@@ -30,14 +55,15 @@ export async function leaveVoiceRoom() {
 export async function setVoiceMuted(muted) {
   if (!activeMeeting?.self) return;
   try {
-    if (muted) {
-      await activeMeeting.self.disableAudio();
-    } else {
-      await activeMeeting.self.enableAudio();
-    }
+    if (muted) await activeMeeting.self.disableAudio();
+    else await activeMeeting.self.enableAudio();
   } catch {
     // microphone permission denied or unavailable
   }
+}
+
+export function syncSpeakerSuppression() {
+  applyAudioSuppression();
 }
 
 export async function joinVoiceRoom({ roomCode, playerId, name, sessionToken }) {
@@ -94,6 +120,10 @@ export async function joinVoiceRoom({ roomCode, playerId, name, sessionToken }) 
       }, 900);
     });
 
+    meeting.participants.joined.on('participantJoined', () => {
+      if (activeMeeting === meeting) applyAudioSuppression();
+    });
+
     meeting.participants.joined.on('audioUpdate', (participant, { audioEnabled }) => {
       if (activeMeeting !== meeting || !participant || audioEnabled) return;
       const mappedId = participant.customParticipantId || participant.id;
@@ -108,6 +138,7 @@ export async function joinVoiceRoom({ roomCode, playerId, name, sessionToken }) 
       return;
     }
 
+    applyAudioSuppression();
     useRoomStore.getState().setVoiceState({
       connected: true,
       muted: !meeting.self?.audioEnabled

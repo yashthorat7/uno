@@ -42,11 +42,9 @@ function sanitizeLiveSettings(raw = {}, current = DEFAULT_ROOM_SETTINGS) {
     mistakeMode,
     startingCards,
     turnTimeout,
-    stackDraw: raw.stackDraw !== undefined ? Boolean(raw.stackDraw) : current.stackDraw,
-    drawUntilPlayable:
-      raw.drawUntilPlayable !== undefined
-        ? Boolean(raw.drawUntilPlayable)
-        : current.drawUntilPlayable
+    stackDraw: true,
+    drawUntilPlayable: false,
+    voiceCall: raw.voiceCall !== undefined ? Boolean(raw.voiceCall) : current.voiceCall
   };
 }
 
@@ -82,20 +80,8 @@ export function createRoomManager() {
   }
 
   function getActiveRooms() {
-    const list = [];
-    for (const room of rooms.values()) {
-      if (room.status !== 'lobby') continue;
-      if (room.seats.length >= room.settings.roomSize) continue;
-      const host = room.seats.find((s) => s.id === room.hostId) || room.seats[0];
-      list.push({
-        code: room.code,
-        hostName: host?.name || 'Host',
-        playerCount: room.seats.length,
-        roomSize: room.settings.roomSize,
-        seatingMode: room.settings.seatingMode
-      });
-    }
-    return list;
+    // rooms are secret; never expose codes to non-members
+    return [];
   }
 
   function getRoomBySocket(socketId) {

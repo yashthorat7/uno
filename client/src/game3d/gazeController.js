@@ -15,6 +15,8 @@ function getScreenOrientationAngle() {
 }
 
 export function createGazeController(camera) {
+  let basePitch = DEFAULT_PITCH;
+
   const camCtrl = {
     yaw: 0,
     pitch: DEFAULT_PITCH,
@@ -32,6 +34,16 @@ export function createGazeController(camera) {
     gyroYaw: 0,
     gyroPitch: DEFAULT_PITCH
   };
+
+  function setDefaultPitch(nextPitch) {
+    const wasAtBase = Math.abs(camCtrl.targetPitch - basePitch) < 0.04;
+    basePitch = nextPitch;
+    if (wasAtBase) {
+      camCtrl.targetPitch = nextPitch;
+      camCtrl.pitch = nextPitch;
+    }
+    camCtrl.gyroPitch = nextPitch;
+  }
 
   let gyroListenerBound = false;
 
@@ -62,7 +74,7 @@ export function createGazeController(camera) {
 
     camCtrl.gyroYaw = THREE.MathUtils.clamp(THREE.MathUtils.degToRad(da), -YAW_MAX, YAW_MAX);
     camCtrl.gyroPitch = THREE.MathUtils.clamp(
-      DEFAULT_PITCH + THREE.MathUtils.degToRad(db),
+      basePitch + THREE.MathUtils.degToRad(db),
       PITCH_MIN,
       PITCH_MAX
     );
@@ -102,7 +114,7 @@ export function createGazeController(camera) {
 
   function recenter() {
     camCtrl.targetYaw = 0;
-    camCtrl.targetPitch = DEFAULT_PITCH;
+    camCtrl.targetPitch = basePitch;
     camCtrl.velYaw = 0;
     camCtrl.velPitch = 0;
     camCtrl.mouseYaw = 0;
@@ -201,6 +213,7 @@ export function createGazeController(camera) {
 
   return {
     camCtrl,
+    setDefaultPitch,
     setGyroEnabled,
     recenter,
     applyDragDelta,

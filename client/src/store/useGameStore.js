@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { EVENTS, MISTAKE_MODES, canTwinMerge, isLegalPlay } from '@uno/shared';
+import { getActiveBotMatch } from '@/game/botMatch.js';
 import { emitSocket } from '@/net/socket.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
 import { eventBus } from '@/utils/eventBus.js';
@@ -193,22 +194,29 @@ export const useGameStore = create((set, get) => ({
     }
     const cardIds = played.map((c) => c.id);
 
-    const roomSettings = useRoomStore.getState().currentRoom?.settings;
+    const room = useRoomStore.getState().currentRoom;
+    const roomSettings = room?.settings;
     const mistakeMode = roomSettings?.mistakeMode || MISTAKE_MODES.FREE_FORM;
+    const fullFreedom = mistakeMode === MISTAKE_MODES.FULL_FREEDOM;
     const stackLegal =
       state.pendingDraw > 0 &&
       roomSettings?.stackDraw &&
       ((state.discardTop?.value === '+2' && (card.value === '+2' || card.value === 'wild4')) ||
         (state.discardTop?.value === 'wild4' && card.value === 'wild4'));
-    const legal =
-      state.pendingDraw > 0 ? stackLegal : isLegalPlay(card, state.discardTop, state.activeColor);
+    const legal = fullFreedom
+      ? true
+      : state.pendingDraw > 0
+        ? stackLegal
+        : isLegalPlay(card, state.discardTop, state.activeColor);
 
+    const bot = room?.isBotMatch ? getActiveBotMatch() : null;
     if (!legal) {
       if (mistakeMode === MISTAKE_MODES.STRICT) {
         eventBus.emit('game:penalty');
         return;
       }
-      emitSocket(EVENTS.GAME_PLAY, { cardIds });
+      if (bot) bot.playCards({ cardIds });
+      else emitSocket(EVENTS.GAME_PLAY, { cardIds });
       return;
     }
 
@@ -232,11 +240,13 @@ export const useGameStore = create((set, get) => ({
     });
     eventBus.emit('game:play', { seatId: myId, cards: cardIds, cardObjs: played });
     tapHaptic(10);
-    emitSocket(EVENTS.GAME_PLAY, { cardIds });
+    if (bot) bot.playCards({ cardIds });
+    else emitSocket(EVENTS.GAME_PLAY, { cardIds });
   },
 
   pickWildColor(color) {
     const state = get();
+    const room = useRoomStore.getState().currentRoom;
     const myId = useRoomStore.getState().myId;
     const cardIds = state.pendingWildCardIds;
     if (!cardIds?.length) return;
@@ -261,7 +271,9 @@ export const useGameStore = create((set, get) => ({
       eventBus.emit('game:play', { seatId: myId, cards: cardIds, cardObjs: played });
     }
     tapHaptic(12);
-    emitSocket(EVENTS.GAME_PICK_WILD, { cardIds, wildColor: color });
+    const bot = room?.isBotMatch ? getActiveBotMatch() : null;
+    if (bot) bot.playCards({ cardIds, wildColor: color });
+    else emitSocket(EVENTS.GAME_PICK_WILD, { cardIds, wildColor: color });
   },
 
   cancelWildPick() {
@@ -270,18 +282,26 @@ export const useGameStore = create((set, get) => ({
 
   drawCard() {
     const state = get();
+    const room = useRoomStore.getState().currentRoom;
     const myId = useRoomStore.getState().myId;
-    if (state.over || state.turnSeatId !== myId || state.hasDrawn) return;
+    const fullFreedom = room?.settings?.mistakeMode === MISTAKE_MODES.FULL_FREEDOM;
+    if (state.over || state.turnSeatId !== myId || (state.hasDrawn && !fullFreedom)) return;
     tapHaptic(8);
-    emitSocket(EVENTS.GAME_DRAW);
+    const bot = room?.isBotMatch ? getActiveBotMatch() : null;
+    if (bot) bot.draw();
+    else emitSocket(EVENTS.GAME_DRAW);
   },
 
   passTurn() {
     const state = get();
+    const room = useRoomStore.getState().currentRoom;
     const myId = useRoomStore.getState().myId;
-    if (state.over || state.turnSeatId !== myId || !state.hasDrawn) return;
+    const fullFreedom = room?.settings?.mistakeMode === MISTAKE_MODES.FULL_FREEDOM;
+    if (state.over || state.turnSeatId !== myId || (!state.hasDrawn && !fullFreedom)) return;
     tapHaptic(6);
-    emitSocket(EVENTS.GAME_PASS);
+    const bot = room?.isBotMatch ? getActiveBotMatch() : null;
+    if (bot) bot.pass();
+    else emitSocket(EVENTS.GAME_PASS);
   },
 
   toggleMergeTwins() {
@@ -291,12 +311,19 @@ export const useGameStore = create((set, get) => ({
 
   callUno() {
     tapHaptic([14, 24, 18]);
-    emitSocket(EVENTS.GAME_CALL_UNO);
+    const bot = useRoomStore.getState().currentRoom?.isBotMatch ? getActiveBotMatch() : null;
+    if (bot) bot.callUno();
+    else emitSocket(EVENTS.GAME_CALL_UNO);
   },
 
-  startVoteKick(opponent) {
+  startVoteKick(opponent, kind = 'kick') {
     if (!opponent?.id) return;
-    emitSocket(EVENTS.VOTE_START, { targetId: opponent.id });
+    const bot = useRoomStore.getState().currentRoom?.isBotMatch ? getActiveBotMatch() : null;
+    if (bot) {
+      if (kind === 'penalty') bot.penalizeTarget(opponent.id);
+      return;
+    }
+    emitSocket(EVENTS.VOTE_START, { targetId: opponent.id, kind });
   },
 
   castVote(approve) {
@@ -314,7 +341,9 @@ export const useGameStore = create((set, get) => ({
   sendEmote(emote) {
     const myId = useRoomStore.getState().myId;
     eventBus.emit('avatar:emote', { ...emote, playerId: myId });
-    emitSocket(EVENTS.AVATAR_EMOTE, emote);
+    if (!useRoomStore.getState().currentRoom?.isBotMatch) {
+      emitSocket(EVENTS.AVATAR_EMOTE, emote);
+    }
   },
 
   tickTurnTimer() {

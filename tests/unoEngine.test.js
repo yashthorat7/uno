@@ -19,9 +19,10 @@ describe('unoEngine & shoe rules', () => {
     vi.useRealTimers();
   });
 
-  it('doubles the shoe when players * startingCards > 75', () => {
+  it('scales shoe decks so cards always have draw reserve', () => {
     expect(createShoe(5, 7)).toHaveLength(108);
     expect(createShoe(8, 10)).toHaveLength(216);
+    expect(createShoe(10, 15)).toHaveLength(324);
   });
 
   it('filters hidden hands cleanly per player snapshot', () => {
@@ -117,5 +118,27 @@ describe('unoEngine & shoe rules', () => {
     expect(
       canTwinMerge({ id: 1, color: 'red', value: '5' }, { id: 1, color: 'red', value: '5' })
     ).toBe(false);
+  });
+
+  it('allows any play, unlimited draws, and table penalty in Full Freedom mode', () => {
+    const match = createUnoMatch(
+      SEATS,
+      { ...DEFAULT_ROOM_SETTINGS, mistakeMode: MISTAKE_MODES.FULL_FREEDOM, turnTimeout: 0 },
+      {}
+    );
+    const snap = match.getSnapshotFor('p1');
+    const anyCard = snap.hand.find((c) => c.color !== 'wild') || snap.hand[0];
+
+    expect(match.draw('p1').kind).toBe('draw');
+    expect(match.draw('p1').turnSeatId).toBe('p1');
+    expect(match.getHand('p1')).toHaveLength(9);
+
+    const playRes = match.playCards('p1', { cardIds: [anyCard.id], wildColor: 'red' });
+    expect(playRes.status).toBe('ok');
+
+    const penRes = match.applyPenalty('p1');
+    expect(penRes.kind).toBe('uno_penalty');
+    expect(penRes.drawnCount).toBe(2);
+    match.dispose();
   });
 });

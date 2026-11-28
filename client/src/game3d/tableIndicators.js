@@ -86,7 +86,7 @@ function getUnoCircleTexture() {
   ctx.save();
   ctx.translate(96, 98);
   ctx.rotate(-0.1);
-  ctx.font = '900 41px "Comic Neue", "Comic Sans MS", "Comic Sans", sans-serif';
+  ctx.font = '900 italic 41px "Archivo", "Fredoka", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineWidth = 8;

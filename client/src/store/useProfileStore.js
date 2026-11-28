@@ -1,14 +1,51 @@
 import { create } from 'zustand';
-import { DEFAULT_AVATAR_CONFIG, GRAPHICS_MODES, LIMITS, sanitizeAvatarConfig } from '@uno/shared';
-import { readStorage, removeStorage, writeStorage } from '@/utils/storage.js';
+import {
+  DEFAULT_AVATAR_CONFIG,
+  DEFAULT_ROOM_SETTINGS,
+  GRAPHICS_MODES,
+  LIMITS,
+  MISTAKE_MODES,
+  SEATING_MODES,
+  TURN_TIMEOUTS,
+  getAvatarAccent,
+  sanitizeAvatarConfig
+} from '@uno/shared';
+import { readStorage, writeStorage } from '@/utils/storage.js';
 
 const PROFILE_KEY = 'profile';
 
 const DEFAULT_SETTINGS = {
   gyro: false,
   sfx: true,
-  graphics: 'eco'
+  graphics: 'med'
 };
+
+function sanitizeRoomPrefs(raw = {}) {
+  return {
+    roomSize: Math.max(
+      LIMITS.MIN_PLAYERS,
+      Math.min(LIMITS.MAX_PLAYERS, Number(raw.roomSize) || DEFAULT_ROOM_SETTINGS.roomSize)
+    ),
+    startingCards: Math.max(
+      LIMITS.MIN_STARTING_CARDS,
+      Math.min(
+        LIMITS.MAX_STARTING_CARDS,
+        Number(raw.startingCards) || DEFAULT_ROOM_SETTINGS.startingCards
+      )
+    ),
+    turnTimeout: TURN_TIMEOUTS.includes(Number(raw.turnTimeout))
+      ? Number(raw.turnTimeout)
+      : DEFAULT_ROOM_SETTINGS.turnTimeout,
+    seatingMode: Object.values(SEATING_MODES).includes(raw.seatingMode)
+      ? raw.seatingMode
+      : DEFAULT_ROOM_SETTINGS.seatingMode,
+    mistakeMode: Object.values(MISTAKE_MODES).includes(raw.mistakeMode)
+      ? raw.mistakeMode
+      : DEFAULT_ROOM_SETTINGS.mistakeMode,
+    voiceCall:
+      typeof raw.voiceCall === 'boolean' ? raw.voiceCall : DEFAULT_ROOM_SETTINGS.voiceCall
+  };
+}
 
 function loadInitialProfile() {
   const saved = readStorage(PROFILE_KEY, {});
@@ -18,9 +55,9 @@ function loadInitialProfile() {
     sessionToken: typeof saved?.sessionToken === 'string' ? saved.sessionToken : null,
     name:
       typeof saved?.name === 'string' && saved.name.trim()
-        ? saved.name.slice(0, LIMITS.NAME_MAX_LEN)
-        : 'You',
-    accentColor: avatarConfig.accentColor,
+        ? saved.name.trim().slice(0, LIMITS.NAME_MAX_LEN)
+        : 'Panda',
+    accentColor: getAvatarAccent(avatarConfig),
     avatarConfig,
     settings: {
       gyro: Boolean(rawSettings.gyro),
@@ -28,7 +65,8 @@ function loadInitialProfile() {
       graphics: GRAPHICS_MODES.includes(rawSettings.graphics)
         ? rawSettings.graphics
         : DEFAULT_SETTINGS.graphics
-    }
+    },
+    roomPrefs: sanitizeRoomPrefs(saved?.roomPrefs)
   };
 }
 
@@ -38,7 +76,8 @@ function persist(state) {
     name: state.name,
     accentColor: state.accentColor,
     avatarConfig: state.avatarConfig,
-    settings: state.settings
+    settings: state.settings,
+    roomPrefs: state.roomPrefs
   });
 }
 
@@ -52,7 +91,6 @@ export const useProfileStore = create((set, get) => ({
 
   clearSession() {
     set({ sessionToken: null });
-    removeStorage(PROFILE_KEY);
     persist({ ...get(), sessionToken: null });
   },
 
@@ -60,21 +98,21 @@ export const useProfileStore = create((set, get) => ({
     const clean =
       String(rawName || '')
         .trim()
-        .slice(0, LIMITS.NAME_MAX_LEN) || 'You';
+        .slice(0, LIMITS.NAME_MAX_LEN) || 'Panda';
     set({ name: clean });
     persist({ ...get(), name: clean });
   },
 
-  setAccentColor(accentColor) {
-    const avatarConfig = sanitizeAvatarConfig({ ...get().avatarConfig, accentColor });
-    set({ accentColor: avatarConfig.accentColor, avatarConfig });
-    persist({ ...get(), accentColor: avatarConfig.accentColor, avatarConfig });
-  },
-
   updateAvatar(patch) {
-    const avatarConfig = sanitizeAvatarConfig({ ...get().avatarConfig, ...patch });
-    set({ avatarConfig, accentColor: avatarConfig.accentColor });
-    persist({ ...get(), avatarConfig, accentColor: avatarConfig.accentColor });
+    const prev = get().avatarConfig;
+    const merged = { ...prev };
+    for (const [key, val] of Object.entries(patch || {})) {
+      if (val && typeof val === 'object') merged[key] = { ...prev[key], ...val };
+    }
+    const avatarConfig = sanitizeAvatarConfig(merged);
+    const accentColor = getAvatarAccent(avatarConfig);
+    set({ avatarConfig, accentColor });
+    persist({ ...get(), avatarConfig, accentColor });
   },
 
   updateSettings(patch) {
@@ -86,5 +124,11 @@ export const useProfileStore = create((set, get) => ({
     };
     set({ settings });
     persist({ ...get(), settings });
+  },
+
+  updateRoomPrefs(patch) {
+    const roomPrefs = sanitizeRoomPrefs({ ...get().roomPrefs, ...patch });
+    set({ roomPrefs });
+    persist({ ...get(), roomPrefs });
   }
 }));

@@ -33,10 +33,14 @@ export function createDeck(startId = 1) {
   return deck;
 }
 
+export function getDeckCount(playerCount, startingCards) {
+  return Math.max(1, Math.ceil((playerCount * startingCards) / LIMITS.DECK_DEAL_CAP));
+}
+
 export function createShoe(playerCount, startingCards) {
-  const useTwoDecks = playerCount * startingCards > LIMITS.TWO_DECK_THRESHOLD;
-  const shoe = createDeck(1);
-  if (useTwoDecks) {
+  const decks = getDeckCount(playerCount, startingCards);
+  const shoe = [];
+  for (let i = 0; i < decks; i++) {
     shoe.push(...createDeck(shoe.length + 1));
   }
   return shuffleCards(shoe);

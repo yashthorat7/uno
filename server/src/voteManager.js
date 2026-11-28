@@ -1,6 +1,6 @@
-import { LIMITS } from '@uno/shared';
+import { LIMITS, MISTAKE_MODES } from '@uno/shared';
 
-export function createVoteManager({ onVoteState, onKickPassed }) {
+export function createVoteManager({ onVoteState, onKickPassed, onPenaltyPassed }) {
   const votes = new Map();
   const cooldowns = new Map();
 
@@ -16,11 +16,13 @@ export function createVoteManager({ onVoteState, onKickPassed }) {
   function serializeVote(vote) {
     if (!vote) return null;
     return {
+      kind: vote.kind,
       targetId: vote.targetId,
       targetName: vote.targetName,
       yesIds: [...vote.yesIds],
       noIds: [...vote.noIds],
       totalActive: vote.totalActive,
+      needed: vote.needed,
       expiresAt: vote.expiresAt
     };
   }
@@ -29,7 +31,7 @@ export function createVoteManager({ onVoteState, onKickPassed }) {
     const vote = votes.get(code);
     if (!vote) return;
     clearTimeout(vote.timer);
-    if (applyCooldown) {
+    if (applyCooldown && vote.kind === 'kick') {
       getCooldownMap(code).set(vote.targetId, Date.now() + LIMITS.VOTE_COOLDOWN_MS);
     }
     votes.delete(code);
@@ -40,24 +42,33 @@ export function createVoteManager({ onVoteState, onKickPassed }) {
     cooldowns.delete(code);
   }
 
-  function startVote(room, initiatorId, targetId) {
+  function startVote(room, initiatorId, targetId, rawKind = 'kick') {
     if (!room || room.status !== 'playing' || !room.match) return { error: 'Not in match' };
     if (initiatorId === targetId) return { error: 'Cannot kick self' };
     if (votes.has(room.code)) return { error: 'Vote already active' };
+
+    const kind = rawKind === 'penalty' ? 'penalty' : 'kick';
+    if (kind === 'penalty' && room.settings?.mistakeMode !== MISTAKE_MODES.FULL_FREEDOM) {
+      return { error: 'Penalty vote disabled' };
+    }
 
     const activeIds = room.match.getActivePlayerIds();
     if (!activeIds.includes(initiatorId) || !activeIds.includes(targetId)) {
       return { error: 'Player not active' };
     }
 
-    const cdUntil = getCooldownMap(room.code).get(targetId) || 0;
-    if (Date.now() < cdUntil) return { error: 'Target on cooldown' };
+    if (kind === 'kick') {
+      const cdUntil = getCooldownMap(room.code).get(targetId) || 0;
+      if (Date.now() < cdUntil) return { error: 'Target on cooldown' };
+    }
 
     const target = room.seats.find((s) => s.id === targetId);
     const totalActive = activeIds.length;
-    const needed = Math.floor(totalActive * LIMITS.VOTE_THRESHOLD) + 1;
+    const basePool = kind === 'penalty' ? Math.max(1, totalActive - 1) : totalActive;
+    const needed = Math.floor(basePool * LIMITS.VOTE_THRESHOLD) + 1;
 
     const vote = {
+      kind,
       targetId,
       targetName: target?.name || 'Player',
       yesIds: new Set([initiatorId]),
@@ -76,7 +87,8 @@ export function createVoteManager({ onVoteState, onKickPassed }) {
     if (vote.yesIds.size >= vote.needed) {
       clearVote(room.code, false);
       onVoteState(room.code, null);
-      onKickPassed(room.code, targetId);
+      if (kind === 'penalty') onPenaltyPassed?.(room.code, targetId);
+      else onKickPassed?.(room.code, targetId);
       return { ok: true };
     }
 
@@ -101,14 +113,17 @@ export function createVoteManager({ onVoteState, onKickPassed }) {
     }
 
     if (vote.yesIds.size >= vote.needed) {
-      const kickedId = vote.targetId;
+      const targetId = vote.targetId;
+      const kind = vote.kind;
       clearVote(room.code, false);
       onVoteState(room.code, null);
-      onKickPassed(room.code, kickedId);
+      if (kind === 'penalty') onPenaltyPassed?.(room.code, targetId);
+      else onKickPassed?.(room.code, targetId);
       return;
     }
 
-    const maxPossibleYes = vote.totalActive - vote.noIds.size;
+    const votersPool = vote.kind === 'penalty' ? vote.totalActive - 1 : vote.totalActive;
+    const maxPossibleYes = votersPool - vote.noIds.size;
     if (maxPossibleYes < vote.needed) {
       clearVote(room.code, true);
       onVoteState(room.code, null);

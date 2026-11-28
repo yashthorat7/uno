@@ -19,6 +19,7 @@ export function createRaycaster({
 
   let dragging = false;
   let moved = false;
+  let startedOnCard = false;
   let activePointerId = null;
   let sx = 0;
   let sy = 0;
@@ -99,46 +100,27 @@ export function createRaycaster({
   function handleTap(e) {
     if (!updateNDC(e)) return;
     const hit = pickScene();
-    const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
 
-    if (!hit) {
-      if (selectedTouchSlotKey) {
-        selectedTouchSlotKey = null;
-        onClickSound?.();
-      }
-      return;
-    }
+    selectedTouchSlotKey = null;
+    if (!hit) return;
 
     if (hit.type === 'draw') {
-      selectedTouchSlotKey = null;
       onDraw?.();
       return;
     }
 
     if (hit.type === 'discard') {
-      selectedTouchSlotKey = null;
       onDiscardTap?.();
       return;
     }
 
     if (hit.type === 'opponent') {
-      selectedTouchSlotKey = null;
       onOpponentTap?.({ id: hit.id, name: hit.name });
       return;
     }
 
     if (hit.type === 'slot') {
-      if (isTouch) {
-        if (selectedTouchSlotKey === hit.slotKey) {
-          selectedTouchSlotKey = null;
-          onPlaySlot?.(hit.slotKey);
-        } else {
-          selectedTouchSlotKey = hit.slotKey;
-          onClickSound?.();
-        }
-      } else {
-        onPlaySlot?.(hit.slotKey);
-      }
+      onPlaySlot?.(hit.slotKey);
     }
   }
 
@@ -150,17 +132,24 @@ export function createRaycaster({
     gazeController.camCtrl.velPitch = 0;
     sx = downX = e.clientX;
     sy = downY = e.clientY;
+    const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
+    startedOnCard = isTouch && updateNDC(e) && pickScene()?.type === 'slot';
+    if (startedOnCard) {
+      selectedTouchSlotKey = pickScene()?.slotKey || null;
+      onClickSound?.();
+    }
   }
 
   function onPointerMove(e) {
     if (dragging && e.pointerId === activePointerId) {
-      if (!moved && Math.hypot(e.clientX - downX, e.clientY - downY) >= 12) moved = true;
+      const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
+      const dragThreshold = startedOnCard ? 36 : isTouch ? 22 : 10;
+      if (!moved && Math.hypot(e.clientX - downX, e.clientY - downY) >= dragThreshold) {
+        moved = true;
+        selectedTouchSlotKey = null;
+      }
       if (moved) {
-        gazeController.applyDragDelta(
-          e.clientX - sx,
-          e.clientY - sy,
-          e.pointerType === 'touch' || e.pointerType === 'pen'
-        );
+        gazeController.applyDragDelta(e.clientX - sx, e.clientY - sy, isTouch);
         sx = e.clientX;
         sy = e.clientY;
         hoveredSlotKey = null;
@@ -179,14 +168,19 @@ export function createRaycaster({
 
   function onPointerUp(e) {
     if (!dragging || e.pointerId !== activePointerId) return;
+    const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
+    const dragThreshold = startedOnCard ? 36 : isTouch ? 22 : 10;
     const totalTravel = Math.hypot(e.clientX - downX, e.clientY - downY);
     dragging = false;
+    startedOnCard = false;
     activePointerId = null;
 
-    if (!moved && totalTravel < 12) {
+    if (!moved && totalTravel < dragThreshold) {
       gazeController.camCtrl.velYaw = 0;
       gazeController.camCtrl.velPitch = 0;
       handleTap(e);
+    } else {
+      selectedTouchSlotKey = null;
     }
     if (e.pointerType === 'mouse' && updateNDC(e)) checkHover();
   }

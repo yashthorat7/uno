@@ -9,6 +9,7 @@ import {
 } from '@uno/shared';
 
 export function createUnoMatch(seats, settings, { onTurnTimeout }) {
+  const fullFreedom = settings.mistakeMode === MISTAKE_MODES.FULL_FREEDOM;
   const deck = createShoe(seats.length, settings.startingCards);
   let startIdx = deck.findIndex((c) => c.color !== 'wild');
   if (startIdx < 0) startIdx = 0;
@@ -194,8 +195,11 @@ export function createUnoMatch(seats, settings, { onTurnTimeout }) {
 
     const first = cards[0];
     const topCard = discardPile[discardPile.length - 1];
-    const legal =
-      pendingDraw > 0 ? isStackPlayable(first, topCard) : isLegalPlay(first, topCard, activeColor);
+    const legal = fullFreedom
+      ? true
+      : pendingDraw > 0
+        ? isStackPlayable(first, topCard)
+        : isLegalPlay(first, topCard, activeColor);
 
     if (!legal) {
       if (settings.mistakeMode === MISTAKE_MODES.STRICT) {
@@ -312,7 +316,7 @@ export function createUnoMatch(seats, settings, { onTurnTimeout }) {
   }
 
   function draw(playerId) {
-    if (over || turnSeatId !== playerId || hasDrawn) return null;
+    if (over || turnSeatId !== playerId || (hasDrawn && !fullFreedom)) return null;
     const hand = hands.get(playerId);
     if (!hand) return null;
 
@@ -321,7 +325,11 @@ export function createUnoMatch(seats, settings, { onTurnTimeout }) {
       hand.push(...dealt);
       pendingDraw = 0;
       unoCalledBy.delete(playerId);
-      turnSeatId = nextActiveSeat(playerId, 1);
+      if (fullFreedom) {
+        hasDrawn = true;
+      } else {
+        turnSeatId = nextActiveSeat(playerId, 1);
+      }
       resetTurnTimer();
       const entry = addHistory(seatNames.get(playerId), 'drew', null, `+${dealt.length}`);
       return {
@@ -331,7 +339,7 @@ export function createUnoMatch(seats, settings, { onTurnTimeout }) {
         counts: countsMap(),
         turnSeatId,
         turnExpiresAt,
-        hasDrawn: false,
+        hasDrawn,
         pendingDraw,
         historyEntry: entry,
         affectedIds: [playerId]
@@ -361,7 +369,9 @@ export function createUnoMatch(seats, settings, { onTurnTimeout }) {
     unoCalledBy.delete(playerId);
     const lastDrawn = drawn[drawn.length - 1];
     const canPlayDrawn =
-      !settings.drawUntilPlayable || isLegalPlay(lastDrawn, topCard, activeColor);
+      fullFreedom ||
+      !settings.drawUntilPlayable ||
+      isLegalPlay(lastDrawn, topCard, activeColor);
     hasDrawn = canPlayDrawn;
     if (!canPlayDrawn) {
       turnSeatId = nextActiveSeat(playerId, 1);
@@ -384,7 +394,7 @@ export function createUnoMatch(seats, settings, { onTurnTimeout }) {
   }
 
   function pass(playerId) {
-    if (over || turnSeatId !== playerId || !hasDrawn) return null;
+    if (over || turnSeatId !== playerId || (!hasDrawn && !fullFreedom)) return null;
     hasDrawn = false;
     turnSeatId = nextActiveSeat(playerId, 1);
     resetTurnTimer();
@@ -397,6 +407,24 @@ export function createUnoMatch(seats, settings, { onTurnTimeout }) {
       hasDrawn: false,
       historyEntry: entry,
       affectedIds: []
+    };
+  }
+
+  function applyPenalty(playerId) {
+    if (over) return null;
+    const hand = hands.get(playerId);
+    if (!hand || winners.includes(playerId)) return null;
+    const pen = pullCards(LIMITS.PENALTY_CARDS);
+    hand.push(...pen);
+    unoCalledBy.delete(playerId);
+    const entry = addHistory(seatNames.get(playerId), 'penalty', null, `+${pen.length}`);
+    return {
+      kind: 'uno_penalty',
+      actorId: playerId,
+      drawnCount: pen.length,
+      counts: countsMap(),
+      historyEntry: entry,
+      affectedIds: [playerId]
     };
   }
 
@@ -497,6 +525,7 @@ export function createUnoMatch(seats, settings, { onTurnTimeout }) {
     draw,
     pass,
     callUno,
+    applyPenalty,
     removePlayer,
     getSnapshotFor,
     getHand: (playerId) => hands.get(playerId) || [],

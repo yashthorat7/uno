@@ -18,7 +18,7 @@ import { computeSeatingLayout } from './seatingLayout.js';
 import { playSound, unlockAudio } from './sfx.js';
 import { createTableIndicators } from './tableIndicators.js';
 
-const DPR_CAP = { eco: 1.0, med: 1.25, high: 1.5 };
+const DPR_CAP = { eco: 1.5, med: 2.25, high: 3.0 };
 
 export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
   const scene = new THREE.Scene();
@@ -32,7 +32,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
   camera.rotation.order = 'YXZ';
 
   const renderer = new THREE.WebGLRenderer({
-    antialias: (window.devicePixelRatio || 1) < 2,
+    antialias: true,
     powerPreference: 'high-performance'
   });
   renderer.shadowMap.type = THREE.BasicShadowMap;
@@ -74,16 +74,13 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
       return av;
     });
 
-  const cardAtlas = createCardAtlas();
+  const cardAtlas = createCardAtlas(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
   const cardSystem = createCardSystem(scene, cardAtlas, CAM_POS);
   const indicators = createTableIndicators(scene, wildGlowLight);
   const gazeController = createGazeController(camera);
   const emoteSystem = createEmoteSystem();
 
   const initialGame = useGameStore.getState();
-  if (initialGame.discardTop?.id) cardSystem.pushDiscardCard(initialGame.discardTop);
-  cardSystem.syncPlayerHand(initialGame.hand, initialGame.mergeTwins, true);
-  cardSystem.updateOpponentFans(avatars, initialGame.opponents);
 
   const raycaster = createRaycaster({
     camera,
@@ -114,48 +111,67 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
     onClickSound: () => playSound('click')
   });
 
-  function applyResponsiveFraming() {
+  function applyResponsiveFraming(snap = false) {
     const cw = container.clientWidth || window.innerWidth || 800;
     const ch = container.clientHeight || window.innerHeight || 600;
     const aspect = cw / ch;
     if (aspect < 0.92) {
-      camera.fov = 66;
+      const fov = 64;
+      const handZ = 0.74;
+      const fullScreenW = 2 * (handZ - 0.06) * Math.tan(THREE.MathUtils.degToRad(fov / 2)) * aspect;
+      const handScale = THREE.MathUtils.clamp(aspect * 1.64, 0.74, 0.94);
+      const spanCap = THREE.MathUtils.clamp(
+        (fullScreenW - 0.045 - 0.162 * handScale) / handScale,
+        0.24,
+        0.44
+      );
+      camera.fov = fov;
+      gazeController.setDefaultPitch(-0.31);
       cardSystem.setFraming(
-        new THREE.Vector3(0, -0.455, -0.73),
-        new THREE.Vector3(0, -0.68, -0.64),
-        0.43
+        new THREE.Vector3(0, -0.54, -handZ),
+        new THREE.Vector3(0, -0.72, -0.66),
+        spanCap,
+        handScale
       );
     } else if (cw < 900) {
-      camera.fov = 58;
+      camera.fov = 60;
+      gazeController.setDefaultPitch(-0.23);
       cardSystem.setFraming(
-        new THREE.Vector3(0, -0.415, -0.66),
-        new THREE.Vector3(0, -0.63, -0.58),
-        0.48
+        new THREE.Vector3(0, -0.5, -0.66),
+        new THREE.Vector3(0, -0.68, -0.58),
+        0.48,
+        0.84
       );
     } else {
-      camera.fov = 52;
+      camera.fov = 56;
+      gazeController.setDefaultPitch(-0.23);
       cardSystem.setFraming(
-        new THREE.Vector3(0, -0.395, -0.62),
-        new THREE.Vector3(0, -0.62, -0.55),
-        0.5
+        new THREE.Vector3(0, -0.48, -0.64),
+        new THREE.Vector3(0, -0.68, -0.58),
+        0.52,
+        0.84
       );
     }
     camera.aspect = aspect;
     camera.updateProjectionMatrix();
     renderer.setSize(cw, ch);
+    const g = useGameStore.getState();
+    cardSystem.syncPlayerHand(g.hand, g.mergeTwins, snap);
   }
 
-  let dprCap = 1.0;
-  let adaptiveDpr = 1.0;
+  let dprCap = 1.5;
+  let adaptiveDpr = 1.5;
   let perfWindowSec = 0;
   let perfWindowFrames = 0;
+  let slowWindows = 0;
 
   function applyQuality() {
     const { graphics, gyro } = useProfileStore.getState().settings;
-    dprCap = Math.min(window.devicePixelRatio || 1, DPR_CAP[graphics] || 1.0);
+    dprCap = Math.min(window.devicePixelRatio || 1, DPR_CAP[graphics] || 2.25);
     adaptiveDpr = dprCap;
     perfWindowSec = 0;
     perfWindowFrames = 0;
+    slowWindows = 0;
     renderer.setPixelRatio(adaptiveDpr);
     const high = graphics === 'high';
     renderer.shadowMap.enabled = high;
@@ -165,7 +181,9 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
   }
 
   applyQuality();
-  applyResponsiveFraming();
+  applyResponsiveFraming(true);
+  if (initialGame.discardTop?.id) cardSystem.pushDiscardCard(initialGame.discardTop);
+  cardSystem.updateOpponentFans(avatars, initialGame.opponents);
   renderer.compile(scene, camera);
 
   const unsubProfile = useProfileStore.subscribe((state, prev) => {
@@ -306,9 +324,10 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
   let lastGazeYaw = 0;
   let lastGazePitch = 0;
 
+  const onResize = () => applyResponsiveFraming(false);
   const unlockOnce = () => unlockAudio();
   window.addEventListener('touchstart', unlockOnce, { passive: true, once: true });
-  window.addEventListener('resize', applyResponsiveFraming);
+  window.addEventListener('resize', onResize);
 
   let rafId = 0;
   let lastT = performance.now();
@@ -340,9 +359,15 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
       perfWindowFrames++;
       if (perfWindowSec >= 2.0) {
         const avgMs = (perfWindowSec * 1000) / perfWindowFrames;
-        if (avgMs > 18 && adaptiveDpr > 0.75) {
-          adaptiveDpr = Math.max(0.75, Number((adaptiveDpr - 0.25).toFixed(2)));
-          renderer.setPixelRatio(adaptiveDpr);
+        if (avgMs > 22) {
+          slowWindows++;
+          if (slowWindows >= 2 && adaptiveDpr > 1.25) {
+            adaptiveDpr = Math.max(1.25, Number((adaptiveDpr - 0.25).toFixed(2)));
+            renderer.setPixelRatio(adaptiveDpr);
+            slowWindows = 0;
+          }
+        } else {
+          slowWindows = 0;
         }
         perfWindowSec = 0;
         perfWindowFrames = 0;
@@ -429,7 +454,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
       unsubGame();
       unsubs.forEach((fn) => fn());
       document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('resize', applyResponsiveFraming);
+      window.removeEventListener('resize', onResize);
       window.removeEventListener('touchstart', unlockOnce);
       raycaster.dispose();
       gazeController.dispose();

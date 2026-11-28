@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LIMITS } from '@uno/shared';
+import { LIMITS, MISTAKE_MODES } from '@uno/shared';
 import { createVoteManager } from '../server/src/voteManager.js';
 
-function makeRoom() {
+function makeRoom(mistakeMode = MISTAKE_MODES.FREE_FORM) {
   const activeIds = ['p1', 'p2', 'p3'];
   return {
     code: 'ABCDE',
     status: 'playing',
+    settings: { mistakeMode },
     seats: [
       { id: 'p1', name: 'One' },
       { id: 'p2', name: 'Two' },
@@ -57,5 +58,21 @@ describe('voteManager', () => {
     expect(vm.startVote(room, 'p2', 'p3').error).toBe('Target on cooldown');
     vi.advanceTimersByTime(LIMITS.VOTE_COOLDOWN_MS);
     expect(vm.startVote(room, 'p2', 'p3').ok).toBe(true);
+  });
+
+  it('supports table penalty votes in Full Freedom mode', () => {
+    const onPenaltyPassed = vi.fn();
+    const vm = createVoteManager({
+      onVoteState: vi.fn(),
+      onKickPassed: vi.fn(),
+      onPenaltyPassed
+    });
+    const freeRoom = makeRoom(MISTAKE_MODES.FREE_FORM);
+    expect(vm.startVote(freeRoom, 'p1', 'p3', 'penalty').error).toBe('Penalty vote disabled');
+
+    const freedomRoom = makeRoom(MISTAKE_MODES.FULL_FREEDOM);
+    expect(vm.startVote(freedomRoom, 'p1', 'p3', 'penalty').ok).toBe(true);
+    vm.castVote(freedomRoom, 'p2', true);
+    expect(onPenaltyPassed).toHaveBeenCalledWith('ABCDE', 'p3');
   });
 });

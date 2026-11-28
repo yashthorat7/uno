@@ -73,6 +73,25 @@ const voteManager = createVoteManager({
   onVoteState: (code, vote) => {
     io.to(code).emit(EVENTS.VOTE_STATE, vote);
   },
+  onPenaltyPassed: (code, targetId) => {
+    const room = roomManager.rooms.get(code);
+    if (!room?.match) return;
+    const res = room.match.applyPenalty(targetId);
+    if (!res) return;
+    const base = { ...res };
+    delete base.affectedIds;
+    for (const seat of room.seats) {
+      const payload =
+        seat.id === targetId
+          ? {
+              ...base,
+              hand: room.match.getHand(seat.id),
+              unoCalled: room.match.isUnoCalled(seat.id)
+            }
+          : base;
+      io.to(seat.socketId).emit(EVENTS.GAME_DELTA, payload);
+    }
+  },
   onKickPassed: (code, targetId) => {
     const room = roomManager.rooms.get(code);
     if (!room) return;

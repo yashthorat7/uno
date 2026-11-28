@@ -1,0 +1,282 @@
+import { useEffect, useRef, useState } from 'react';
+import { GRAPHICS_MODES } from '@uno/shared';
+import {
+  FullscreenIcon,
+  GraphicsIcon,
+  GyroIcon,
+  LeaveIcon,
+  RecenterIcon,
+  SettingsIcon,
+  SoundIcon
+} from '@/components/Icons.jsx';
+import { useProfileStore } from '@/store/useProfileStore.js';
+import { eventBus } from '@/utils/eventBus.js';
+import {
+  isFullscreen,
+  subscribeFullscreen,
+  toggleGameFullscreen
+} from '@/utils/fullscreen.js';
+import { tapHaptic } from '@/utils/haptics.js';
+
+const TURN_C = 2 * Math.PI * 21;
+
+export function QuickSettings({
+  variant = 'light',
+  inGame = false,
+  turnTimer = null,
+  onLeave = null
+}) {
+  const settings = useProfileStore((s) => s.settings);
+  const updateSettings = useProfileStore((s) => s.updateSettings);
+
+  const [open, setOpen] = useState(false);
+  const [full, setFull] = useState(() => isFullscreen());
+  const wrapRef = useRef(null);
+  const isGlass = variant === 'glass';
+
+  useEffect(() => subscribeFullscreen(() => setFull(isFullscreen())), []);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const gfxIdx = Math.max(0, GRAPHICS_MODES.indexOf(settings.graphics));
+  const showTurnRing = Boolean(turnTimer?.active && !open);
+  const turnOffset = turnTimer ? TURN_C * (1 - Math.max(0, Math.min(1, turnTimer.ratio))) : 0;
+
+  return (
+    <div
+      ref={wrapRef}
+      className={
+        isGlass
+          ? 'fixed top-[max(0.7rem,env(safe-area-inset-top))] right-[max(0.7rem,env(safe-area-inset-right))] sm:top-3.5 sm:right-3.5 z-30 w-[38px] h-[38px]'
+          : 'relative w-[46px] h-[46px] shrink-0'
+      }
+    >
+      {isGlass && turnTimer && (
+        <svg
+          viewBox="0 0 46 46"
+          aria-hidden="true"
+          className={`pointer-events-none absolute -top-[3.5px] -right-[3.5px] w-[45px] h-[45px] -rotate-90 transition-opacity duration-200 z-10 ${
+            showTurnRing ? 'opacity-100' : 'opacity-0'
+          }`}
+        >
+          <circle
+            cx="23"
+            cy="23"
+            r="21"
+            fill="none"
+            stroke="rgba(255,255,255,0.12)"
+            strokeWidth="2.2"
+          />
+          <circle
+            cx="23"
+            cy="23"
+            r="21"
+            fill="none"
+            stroke={turnTimer.urgent ? '#FF3B30' : '#F7B500'}
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeDasharray={TURN_C.toFixed(2)}
+            strokeDashoffset={turnOffset.toFixed(2)}
+          />
+        </svg>
+      )}
+
+      <div
+        className={`${
+          isGlass ? 'hud-glass qs-glass-shell' : 'qs-light-shell'
+        } ${open ? 'open' : ''}`}
+      >
+        <div
+          className={`absolute flex flex-col justify-between ${
+            isGlass
+              ? 'top-[2.5px] right-[2.5px] w-[128px] h-[154px]'
+              : 'top-[3px] right-[3px] w-[148px] h-[136px]'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              aria-label="Sound"
+              onClick={() => {
+                tapHaptic(6);
+                updateSettings({ sfx: !settings.sfx });
+              }}
+              className={`qs-reveal flex shrink-0 items-center justify-center cursor-pointer outline-none active:scale-90 transition-colors duration-150 ${
+                isGlass ? 'w-[30px] h-[30px] rounded-[9px]' : 'w-9 h-9 rounded-[11px]'
+              } ${
+                settings.sfx
+                  ? 'bg-[#F7B500] text-[#1E202B]'
+                  : isGlass
+                    ? 'bg-white/10 text-white/50'
+                    : 'bg-[#F2F4F9] text-[#1E202B]/45'
+              }`}
+            >
+              <SoundIcon muted={!settings.sfx} className={isGlass ? 'w-4 h-4' : 'w-5 h-5'} />
+            </button>
+
+            <button
+              type="button"
+              aria-label="Fullscreen"
+              onClick={() => {
+                tapHaptic(6);
+                toggleGameFullscreen();
+              }}
+              className={`qs-reveal flex shrink-0 items-center justify-center cursor-pointer outline-none active:scale-90 transition-colors duration-150 ${
+                isGlass ? 'w-[30px] h-[30px] rounded-[9px]' : 'w-9 h-9 rounded-[11px]'
+              } ${
+                full
+                  ? 'bg-[#F7B500] text-[#1E202B]'
+                  : isGlass
+                    ? 'bg-white/10 text-white/80'
+                    : 'bg-[#F2F4F9] text-[#1E202B]/70'
+              }`}
+            >
+              <FullscreenIcon exit={full} className={isGlass ? 'w-4 h-4' : 'w-5 h-5'} />
+            </button>
+
+            <button
+              type="button"
+              aria-label="Settings"
+              aria-expanded={open}
+              onClick={() => {
+                tapHaptic(6);
+                setOpen((v) => !v);
+              }}
+              className={`shrink-0 flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-transform ${
+                isGlass
+                  ? 'w-[30px] h-[30px] rounded-full text-white/90'
+                  : 'w-9 h-9 rounded-[11px] bg-white text-[#1E202B]'
+              }`}
+            >
+              <SettingsIcon
+                className={`${isGlass ? 'w-4 h-4' : 'w-5 h-5'} transition-transform duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  open ? 'rotate-45' : ''
+                }`}
+                strokeWidth={isGlass ? 2 : 1.9}
+              />
+            </button>
+          </div>
+
+          <div
+            className={`qs-reveal flex items-center justify-between ${
+              isGlass
+                ? 'h-[34px] rounded-[9px] bg-white/[0.06] pl-2.5 pr-1'
+                : 'h-10 rounded-[11px] bg-[#F2F4F9] pl-3 pr-1'
+            }`}
+          >
+            <span
+              className={`text-[14px] font-medium ${
+                isGlass ? 'text-white/90' : 'text-[#1E202B]'
+              }`}
+            >
+              Gyro
+            </span>
+            <button
+              type="button"
+              aria-label="Gyro"
+              onClick={() => {
+                tapHaptic(6);
+                updateSettings({ gyro: !settings.gyro });
+              }}
+              className={`shrink-0 flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-colors duration-150 ${
+                isGlass ? 'w-7 h-[26px] rounded-[7px]' : 'w-9 h-8 rounded-[9px]'
+              } ${
+                settings.gyro
+                  ? 'bg-[#F7B500] text-[#1E202B]'
+                  : isGlass
+                    ? 'bg-white/10 text-white/50'
+                    : 'bg-white text-[#1E202B]/45'
+              }`}
+            >
+              <GyroIcon className={isGlass ? 'w-4 h-4' : 'w-5 h-5'} strokeWidth={isGlass ? 2 : 1.9} />
+            </button>
+          </div>
+
+          <div
+            className={`qs-reveal relative grid grid-cols-3 p-1 ${
+              isGlass ? 'h-[34px] rounded-[9px] bg-white/[0.06]' : 'h-10 rounded-[11px] bg-[#F2F4F9]'
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              style={{ transform: `translate3d(${gfxIdx * 100}%,0,0)` }}
+              className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/3)] bg-[#F7B500] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                isGlass ? 'rounded-[7px]' : 'rounded-[8px]'
+              }`}
+            />
+            {GRAPHICS_MODES.map((mode) => {
+              const active = settings.graphics === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-label={mode}
+                  onClick={() => {
+                    tapHaptic(6);
+                    updateSettings({ graphics: mode });
+                  }}
+                  className={`relative z-10 flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-colors duration-150 ${
+                    active
+                      ? 'text-[#1E202B]'
+                      : isGlass
+                        ? 'text-white/50'
+                        : 'text-[#1E202B]/45'
+                  }`}
+                >
+                  <GraphicsIcon
+                    mode={mode}
+                    className={isGlass ? 'w-[14px] h-[14px]' : 'w-[18px] h-[18px]'}
+                    strokeWidth={isGlass ? 2.1 : 1.9}
+                  />
+                </button>
+              );
+            })}
+          </div>
+
+          {inGame && (
+            <div className="qs-reveal grid grid-cols-2 gap-1">
+              <button
+                type="button"
+                aria-label="Recenter"
+                onClick={() => {
+                  tapHaptic(6);
+                  eventBus.emit('game:recenter');
+                  setOpen(false);
+                }}
+                className="h-8 rounded-[9px] bg-white/[0.08] text-white/85 flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-transform"
+              >
+                <RecenterIcon className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                aria-label="Leave"
+                onClick={() => {
+                  tapHaptic(8);
+                  onLeave?.();
+                }}
+                className="h-8 rounded-[9px] bg-[#E53935]/20 text-[#FF6B6B] flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-transform"
+              >
+                <LeaveIcon className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

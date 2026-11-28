@@ -1,0 +1,73 @@
+import { HeaderBar, PageShell } from '@/components/PageShell.jsx';
+import { PatternBackdrop } from '@/components/PatternBackdrop.jsx';
+import { PushButton } from '@/components/PushButton.jsx';
+import { QuickSettings } from '@/components/QuickSettings.jsx';
+import { UnoLogoHero } from '@/components/UnoLogoHero.jsx';
+import { useProfileStore } from '@/store/useProfileStore.js';
+import { requestGameFullscreen } from '@/utils/fullscreen.js';
+import { tapHaptic } from '@/utils/haptics.js';
+
+export function HomePage({ onPlayBots, onCreateRoom, onJoinRoom, onOpenAvatar }) {
+  const name = useProfileStore((s) => s.name);
+
+  function handleLogoClick() {
+    tapHaptic(8);
+    requestGameFullscreen();
+  }
+
+  return (
+    <div className="relative w-full h-[100dvh] overflow-hidden bg-[#F6F7FB] text-[#1E202B]">
+      <PatternBackdrop variant="light" />
+
+      <PageShell>
+        <HeaderBar
+          leftSlot={
+            <button
+              type="button"
+              onClick={() => {
+                tapHaptic(6);
+                onOpenAvatar();
+              }}
+              className="inline-block text-[22px] sm:text-[24px] font-medium tracking-tight leading-none pb-[3px] border-b-2 border-[#1E202B]/35 cursor-pointer outline-none active:scale-95 transition-transform duration-100"
+            >
+              {name}
+            </button>
+          }
+          rightSlot={<QuickSettings variant="light" />}
+        />
+
+        <UnoLogoHero onClick={handleLogoClick} />
+
+        <nav
+          className="relative z-20 flex flex-col gap-3 sm:gap-3.5 shrink-0 max-w-sm mx-auto w-full"
+          aria-label="Menu"
+        >
+          <PushButton color="red" onClick={onPlayBots}>
+            Play with Bots
+          </PushButton>
+
+          <PushButton color="blue" onClick={onCreateRoom}>
+            Create Room
+          </PushButton>
+
+          <PushButton color="green" onClick={onJoinRoom}>
+            Join Room
+          </PushButton>
+
+          <div className="mt-1 sm:mt-2 h-9 shrink-0 flex items-center justify-center">
+            <a
+              href="https://github.com/yashthorat7"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => tapHaptic(6)}
+              className="inline-flex items-center px-2 py-1 text-[14px] tracking-tight text-[#1E202B]/55 outline-none"
+            >
+              <span className="font-normal">made by&nbsp;</span>
+              <span className="font-medium text-[#1E202B]/85">yashthorat7</span>
+            </a>
+          </div>
+        </nav>
+      </PageShell>
+    </div>
+  );
+}

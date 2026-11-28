@@ -35,6 +35,23 @@ export async function requestGameFullscreen() {
   }
 }
 
+export async function exitGameFullscreen() {
+  if (typeof document === 'undefined' || !isFullscreen() || isStandalonePwa()) return false;
+  const exit = document.exitFullscreen || document.webkitExitFullscreen;
+  if (typeof exit !== 'function') return false;
+  try {
+    await exit.call(document);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function toggleGameFullscreen() {
+  if (isFullscreen()) return exitGameFullscreen();
+  return requestGameFullscreen();
+}
+
 export function subscribeFullscreen(onChange) {
   if (typeof document === 'undefined') return () => {};
   document.addEventListener('fullscreenchange', onChange);

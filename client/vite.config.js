@@ -14,8 +14,8 @@ export default defineConfig({
       manifest: {
         name: 'Uno',
         short_name: 'Uno',
-        theme_color: '#FF3B30',
-        background_color: '#FAF7F0',
+        theme_color: '#F6F7FB',
+        background_color: '#F6F7FB',
         display: 'standalone',
         orientation: 'any',
         icons: [
@@ -38,6 +38,9 @@ export default defineConfig({
         ]
       },
       workbox: {
+        clientsClaim: true,
+        skipWaiting: true,
+        cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,svg,png,woff,woff2}']
       }
     })

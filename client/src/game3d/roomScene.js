@@ -13,9 +13,10 @@ import {
 
 function createOakFloorTexture() {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
+  c.width = 512;
+  c.height = 512;
   const ctx = c.getContext('2d');
+  ctx.scale(2, 2);
   ctx.fillStyle = '#40291b';
   ctx.fillRect(0, 0, 256, 256);
   const shades = ['#482e1e', '#3d2618', '#4f3322', '#432b1c'];
@@ -33,14 +34,16 @@ function createOakFloorTexture() {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(4, 4);
+  tex.anisotropy = 4;
   return tex;
 }
 
 function createBohoRugTexture() {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
+  c.width = 512;
+  c.height = 512;
   const ctx = c.getContext('2d');
+  ctx.scale(2, 2);
   const bands = [
     [128, '#9e6a4a'],
     [121, '#e2d2bb'],
@@ -67,6 +70,7 @@ function createBohoRugTexture() {
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
 

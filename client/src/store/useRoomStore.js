@@ -1,8 +1,17 @@
 import { create } from 'zustand';
-import { arrayMove } from '@dnd-kit/sortable';
 import { EVENTS, LIMITS } from '@uno/shared';
+import { createBotMatch, stopBotMatch } from '@/game/botMatch.js';
 import { emitSocket, getClientId } from '@/net/socket.js';
-import { setVoiceMuted } from '@/net/voiceClient.js';
+import { setVoiceMuted, syncSpeakerSuppression } from '@/net/voiceClient.js';
+import { useGameStore } from '@/store/useGameStore.js';
+import { eventBus } from '@/utils/eventBus.js';
+
+function moveItem(list, fromIdx, toIdx) {
+  const next = [...list];
+  const [item] = next.splice(fromIdx, 1);
+  next.splice(toIdx, 0, item);
+  return next;
+}
 
 export const useRoomStore = create((set, get) => ({
   activeRooms: [],
@@ -12,6 +21,8 @@ export const useRoomStore = create((set, get) => ({
   roomError: null,
   voice: {
     muted: false,
+    speakerMuted: false,
+    mutedPeers: {},
     connected: false,
     speakers: {}
   },
@@ -34,6 +45,7 @@ export const useRoomStore = create((set, get) => ({
         code: room.code,
         hostId: room.hostId,
         status: room.status,
+        isBotMatch: Boolean(room.isBotMatch),
         settings: room.settings
       },
       seats: room.seats || [],
@@ -46,11 +58,12 @@ export const useRoomStore = create((set, get) => ({
   },
 
   clearCurrentRoom() {
+    stopBotMatch();
     set({
       currentRoom: null,
       seats: [],
       roomError: null,
-      voice: { muted: false, connected: false, speakers: {} }
+      voice: { muted: false, speakerMuted: false, mutedPeers: {}, connected: false, speakers: {} }
     });
   },
 
@@ -59,11 +72,41 @@ export const useRoomStore = create((set, get) => ({
   },
 
   createRoom(settings, profile) {
+    stopBotMatch();
     set({ roomError: null });
     emitSocket(EVENTS.ROOM_CREATE, { settings, profile });
   },
 
+  startBotsMatch(settings, profile) {
+    const myId = get().myId || getClientId();
+    set({ roomError: null });
+    createBotMatch({
+      settings,
+      playerId: myId,
+      playerName: profile?.name,
+      playerAvatar: profile?.avatarConfig,
+      onSnapshot: (snapshot, seats) => {
+        set({
+          currentRoom: {
+            code: 'BOTS',
+            hostId: myId,
+            status: 'playing',
+            isBotMatch: true,
+            settings
+          },
+          seats,
+          roomError: null
+        });
+        useGameStore.getState().applySnapshot(snapshot);
+        eventBus.emit('game:snapshot', snapshot);
+      },
+      onDelta: (delta) => useGameStore.getState().applyDelta(delta),
+      onRejected: (payload) => useGameStore.getState().rollbackRejected(payload)
+    });
+  },
+
   joinRoom(rawCode, profile) {
+    stopBotMatch();
     const code = String(rawCode || '')
       .trim()
       .toUpperCase()
@@ -75,8 +118,10 @@ export const useRoomStore = create((set, get) => ({
   },
 
   leaveRoom() {
-    emitSocket(EVENTS.ROOM_LEAVE);
+    const isBots = get().currentRoom?.isBotMatch;
+    if (!isBots) emitSocket(EVENTS.ROOM_LEAVE);
     get().clearCurrentRoom();
+    useGameStore.getState().clearMatch();
   },
 
   updateLiveSettings(patch) {
@@ -91,7 +136,7 @@ export const useRoomStore = create((set, get) => ({
     const oldIndex = seats.findIndex((s) => s.id === activeId);
     const newIndex = seats.findIndex((s) => s.id === overId);
     if (oldIndex >= 0 && newIndex >= 0) {
-      set({ seats: arrayMove(seats, oldIndex, newIndex) });
+      set({ seats: moveItem(seats, oldIndex, newIndex) });
       emitSocket(EVENTS.ROOM_REORDER_SEATS, { activeId, overId });
     }
   },
@@ -101,6 +146,12 @@ export const useRoomStore = create((set, get) => ({
   },
 
   startMatch() {
+    const room = get().currentRoom;
+    if (room?.isBotMatch) {
+      const me = get().seats.find((s) => s.id === get().myId);
+      get().startBotsMatch(room.settings, { name: me?.name, avatarConfig: me?.avatarConfig });
+      return;
+    }
     emitSocket(EVENTS.ROOM_START);
   },
 
@@ -109,22 +160,29 @@ export const useRoomStore = create((set, get) => ({
     const muted = !voice.muted;
     const nextSpeakers = { ...voice.speakers };
     if (muted) delete nextSpeakers[get().myId];
-    set({
-      voice: {
-        ...voice,
-        muted,
-        speakers: nextSpeakers
-      }
-    });
+    set({ voice: { ...voice, muted, speakers: nextSpeakers } });
     setVoiceMuted(muted);
   },
 
+  toggleSpeakerMute() {
+    const voice = get().voice;
+    set({ voice: { ...voice, speakerMuted: !voice.speakerMuted } });
+    syncSpeakerSuppression();
+  },
+
+  togglePeerMute(peerId) {
+    if (!peerId) return;
+    if (peerId === get().myId) {
+      get().toggleMute();
+      return;
+    }
+    const voice = get().voice;
+    const nextPeers = { ...voice.mutedPeers, [peerId]: !voice.mutedPeers?.[peerId] };
+    set({ voice: { ...voice, mutedPeers: nextPeers } });
+    syncSpeakerSuppression();
+  },
+
   setVoiceState(patch) {
-    set({
-      voice: {
-        ...get().voice,
-        ...patch
-      }
-    });
+    set({ voice: { ...get().voice, ...patch } });
   }
 }));
