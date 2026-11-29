@@ -1,5 +1,5 @@
 import { io } from 'socket.io-client';
-import { EVENTS } from '@uno/shared';
+import { EVENTS, SINGLE_TAB_LOCK } from '@uno/shared';
 import { resetPasscodeLengthCache, verifySession } from '@/net/api.js';
 import { useGameStore } from '@/store/useGameStore.js';
 import { useProfileStore } from '@/store/useProfileStore.js';
@@ -13,14 +13,15 @@ export function getSocket() {
   return socket;
 }
 
-export function emitSocket(event, payload) {
+export function emitSocket(event, payload, ack) {
   if (!socket) {
     const token = useProfileStore.getState().sessionToken;
     if (token) connectSocket(token);
   }
   if (!socket) return false;
   if (socket.disconnected && !socket.active) socket.connect();
-  socket.emit(event, payload);
+  if (typeof ack === 'function') socket.emit(event, payload, ack);
+  else socket.emit(event, payload);
   return true;
 }
 
@@ -97,6 +98,27 @@ export function connectSocket(token) {
   });
   socket = currentSocket;
 
+  let hasConnectedOnce = false;
+  const rejoinCurrentRoom = () => {
+    const room = useRoomStore.getState().currentRoom;
+    if (!room || room.isBotMatch || !room.code) return;
+    const { name, avatarConfig } = useProfileStore.getState();
+    const lastRoom = readLastRoom();
+    const hostKey = lastRoom?.code === room.code ? lastRoom.hostKey : null;
+    currentSocket.emit(EVENTS.ROOM_JOIN, {
+      code: room.code,
+      profile: { name, avatarConfig, hostKey }
+    });
+  };
+
+  currentSocket.on('connect', () => {
+    if (!hasConnectedOnce) {
+      hasConnectedOnce = true;
+      return;
+    }
+    rejoinCurrentRoom();
+  });
+
   currentSocket.on('connect_error', (err) => {
     if (err?.message === 'unauthorized') {
       invalidateSession(token, currentSocket);
@@ -108,7 +130,9 @@ export function connectSocket(token) {
   });
 
   currentSocket.on(EVENTS.AUTH_INVALID, () => invalidateSession(token, currentSocket));
-  currentSocket.on(EVENTS.TAB_REPLACED, () => eventBus.emit('tab:displaced'));
+  if (SINGLE_TAB_LOCK) {
+    currentSocket.on(EVENTS.TAB_REPLACED, () => eventBus.emit('tab:displaced'));
+  }
   currentSocket.on(EVENTS.ROOM_STATE, (room) => useRoomStore.getState().setRoomState(room));
 
   currentSocket.on(EVENTS.ROOM_ERROR, (err) => {
@@ -125,23 +149,20 @@ export function connectSocket(token) {
     useRoomStore.getState().setRoomError(msg);
   });
 
-  currentSocket.io.on('reconnect', () => {
-    const room = useRoomStore.getState().currentRoom;
-    if (!room || room.isBotMatch || !room.code) return;
-    const { name, avatarConfig } = useProfileStore.getState();
-    const lastRoom = readLastRoom();
-    const hostKey = lastRoom?.code === room.code ? lastRoom.hostKey : null;
-    currentSocket.emit(EVENTS.ROOM_JOIN, {
-      code: room.code,
-      profile: { name, avatarConfig, hostKey }
-    });
-  });
+  currentSocket.io.on('reconnect', rejoinCurrentRoom);
 
   currentSocket.on(EVENTS.PLAYER_KICKED, (payload) => {
     if (!payload?.self) return;
     clearLastRoom(useRoomStore.getState().currentRoom?.code);
     useRoomStore.getState().clearCurrentRoom();
     useGameStore.getState().clearMatch();
+  });
+
+  currentSocket.on(EVENTS.ROOM_CLOSED, (payload) => {
+    clearLastRoom(payload?.code || useRoomStore.getState().currentRoom?.code);
+    useRoomStore.getState().clearCurrentRoom();
+    useGameStore.getState().clearMatch();
+    eventBus.emit('room:closed', payload);
   });
 
   currentSocket.on(EVENTS.GAME_SNAPSHOT, (snapshot) => {
@@ -152,7 +173,10 @@ export function connectSocket(token) {
   currentSocket.on(EVENTS.GAME_REJECTED, (payload) =>
     useGameStore.getState().rollbackRejected(payload)
   );
-  currentSocket.on(EVENTS.GAME_UNO_BANNER, (payload) => eventBus.emit('game:uno', payload));
+  currentSocket.on(EVENTS.GAME_UNO_BANNER, (payload) => {
+    useGameStore.getState().markUnoCalled(payload);
+    eventBus.emit('game:uno', payload);
+  });
   currentSocket.on(EVENTS.GAME_WILD_CALL, (payload) => eventBus.emit('game:wild', payload));
   currentSocket.on(EVENTS.GAME_OVER, (payload) =>
     useGameStore.getState().setPodium(payload?.podium || [])

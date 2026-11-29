@@ -7,6 +7,7 @@ export function createRaycaster({
   cardSystem,
   gazeController,
   getOpponentHitMeshes,
+  canDraw,
   onPlaySlot,
   onDraw,
   onDiscardTap,
@@ -16,6 +17,7 @@ export function createRaycaster({
   const raycaster = new THREE.Raycaster();
   const ptr = new THREE.Vector2();
   const dom = renderer.domElement;
+  const keys = new Set();
 
   let dragging = false;
   let moved = false;
@@ -25,6 +27,7 @@ export function createRaycaster({
   let sy = 0;
   let downX = 0;
   let downY = 0;
+  let lastEmptyTap = 0;
 
   let hoveredSlotKey = null;
   let selectedTouchSlotKey = null;
@@ -41,6 +44,7 @@ export function createRaycaster({
     camera.updateMatrixWorld();
     cardSystem.handPivot.updateMatrixWorld(true);
     cardSystem.drawPileGroup.updateMatrixWorld(true);
+    cardSystem.discardGroup?.updateMatrixWorld(true);
     raycaster.setFromCamera(ptr, camera);
 
     hitCandidates.length = 0;
@@ -86,9 +90,14 @@ export function createRaycaster({
       hoveredSlotKey = hit.slotKey;
       hoveringDraw = false;
       dom.style.cursor = 'pointer';
-    } else if (hit?.type === 'draw' || hit?.type === 'discard' || hit?.type === 'opponent') {
+    } else if (hit?.type === 'draw') {
       hoveredSlotKey = null;
-      hoveringDraw = hit.type === 'draw';
+      const drawable = canDraw ? canDraw() : true;
+      hoveringDraw = drawable;
+      dom.style.cursor = drawable ? 'pointer' : dragging ? 'grabbing' : 'grab';
+    } else if (hit?.type === 'discard' || hit?.type === 'opponent') {
+      hoveredSlotKey = null;
+      hoveringDraw = false;
       dom.style.cursor = 'pointer';
     } else {
       hoveredSlotKey = null;
@@ -102,7 +111,12 @@ export function createRaycaster({
     const hit = pickScene();
 
     selectedTouchSlotKey = null;
-    if (!hit) return;
+    if (!hit) {
+      const now = performance.now();
+      if (now - lastEmptyTap < 300) gazeController.recenter();
+      lastEmptyTap = now;
+      return;
+    }
 
     if (hit.type === 'draw') {
       onDraw?.();
@@ -133,9 +147,10 @@ export function createRaycaster({
     sx = downX = e.clientX;
     sy = downY = e.clientY;
     const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
-    startedOnCard = isTouch && updateNDC(e) && pickScene()?.type === 'slot';
+    const hit = isTouch && updateNDC(e) ? pickScene() : null;
+    startedOnCard = hit?.type === 'slot';
     if (startedOnCard) {
-      selectedTouchSlotKey = pickScene()?.slotKey || null;
+      selectedTouchSlotKey = hit.slotKey || null;
       onClickSound?.();
     }
   }
@@ -143,10 +158,11 @@ export function createRaycaster({
   function onPointerMove(e) {
     if (dragging && e.pointerId === activePointerId) {
       const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
-      const dragThreshold = startedOnCard ? 36 : isTouch ? 22 : 10;
+      const dragThreshold = startedOnCard ? 36 : isTouch ? 12 : 6;
       if (!moved && Math.hypot(e.clientX - downX, e.clientY - downY) >= dragThreshold) {
         moved = true;
         selectedTouchSlotKey = null;
+        hoveredSlotKey = null;
       }
       if (moved) {
         gazeController.applyDragDelta(e.clientX - sx, e.clientY - sy, isTouch);
@@ -169,7 +185,7 @@ export function createRaycaster({
   function onPointerUp(e) {
     if (!dragging || e.pointerId !== activePointerId) return;
     const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
-    const dragThreshold = startedOnCard ? 36 : isTouch ? 22 : 10;
+    const dragThreshold = startedOnCard ? 36 : isTouch ? 12 : 6;
     const totalTravel = Math.hypot(e.clientX - downX, e.clientY - downY);
     dragging = false;
     startedOnCard = false;
@@ -193,18 +209,36 @@ export function createRaycaster({
     }
   }
 
+  function onKeyDown(e) {
+    const tag = e.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    const k = e.key.toLowerCase();
+    if (k === 'r') gazeController.recenter();
+    else if (k === 'w' || k === 'a' || k === 's' || k === 'd' || k.startsWith('arrow')) {
+      keys.add(k);
+    }
+  }
+
+  function onKeyUp(e) {
+    keys.delete(e.key.toLowerCase());
+  }
+
   dom.addEventListener('pointerdown', onPointerDown);
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerUp);
   window.addEventListener('pointercancel', onPointerCancel);
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
 
   return {
-    getState: () => ({ dragging, hoveredSlotKey, selectedTouchSlotKey, hoveringDraw }),
+    getState: () => ({ dragging, hoveredSlotKey, selectedTouchSlotKey, hoveringDraw, keys }),
     dispose() {
       dom.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerCancel);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
     }
   };
 }

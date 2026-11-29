@@ -1,26 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <g transform="rotate(-4 32 32)">
-    <path
-      d="M27 55C22 55 19.3 50.8 18 46.2L14.3 35.2C13.3 32.3 14.9 29.3 17.6 28.6C19.9 28 22.2 29.2 23.3 31.3L24.5 33.6V16.2A3.2 3.2 0 0 1 30.9 16.2V27.5V12.2A3.2 3.2 0 0 1 37.3 12.2V27.5V14.7A3.2 3.2 0 0 1 43.7 14.7V29V21.2A3.2 3.2 0 0 1 50.1 21.2V40.5C50.1 48.6 44.7 55 37 55H27Z"
-      fill="#161823"
-      stroke="#FFFFFF"
-      stroke-width="2.6"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-    />
-    <path
-      d="M30.9 27.5V30.5M37.3 27.5V30.5M43.7 29V31.8"
-      stroke="#FFFFFF"
-      stroke-opacity="0.32"
-      stroke-width="2"
-      stroke-linecap="round"
-    />
-    <path
-      d="M24.6 34.8C28.2 36.2 30.4 39.8 30.1 44.2"
-      stroke="#FFFFFF"
-      stroke-opacity="0.3"
-      stroke-width="2"
-      stroke-linecap="round"
-    />
-  </g>
+  <path
+    d="M22.5 57C18.8 57 16.8 53.5 15.2 48L8.2 37.5C5.6 34.4 9.6 30.3 12.6 33.6L19.8 40.5L15.5 18C14.6 13.8 20.3 12.6 21.2 16.8L24.2 31.2C24.6 33.4 28 33.2 28.2 30.8L27.5 11.5C27.3 7.1 33.5 6.9 33.7 11.3L34.3 30.6C34.4 33.2 37.8 33.5 38.3 31.4L40.5 15C41.2 10.9 47.1 11.9 46.4 16L43.2 33.2C42.8 35.6 45.8 36.6 46.8 34.8L51.2 24.5C52.8 20.8 57.8 22.8 56.2 26.5L50.8 41.5C49.5 49 46.5 57 41.5 57H22.5Z"
+    fill="#161823"
+    stroke="#FFFFFF"
+    stroke-width="4.8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    paint-order="stroke"
+  />
 </svg>

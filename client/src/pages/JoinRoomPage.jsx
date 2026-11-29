@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { LIMITS, normalizeRoomCode } from '@uno/shared';
 import { ChevronRightIcon } from '@/components/icons/index.js';
 import { HeaderBar, PageShell } from '@/components/layout/PageShell.jsx';
@@ -8,6 +8,7 @@ import { PushButton } from '@/components/ui/PushButton.jsx';
 import { Spinner } from '@/components/ui/Spinner.jsx';
 import { useProfileStore } from '@/store/useProfileStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
+import { tapHaptic } from '@/utils/haptics.js';
 import { clearLastRoom, readLastRoom } from '@/utils/storage.js';
 import { sanitizeCodeInput } from '@/utils/text.js';
 
@@ -16,15 +17,26 @@ export function JoinRoomPage({ initialCode = '', onBack }) {
   const avatarConfig = useProfileStore((s) => s.avatarConfig);
   const roomError = useRoomStore((s) => s.roomError);
   const joinRoom = useRoomStore((s) => s.joinRoom);
+  const checkHostedRoom = useRoomStore((s) => s.checkHostedRoom);
   const setRoomError = useRoomStore((s) => s.setRoomError);
 
-  const [code, setCode] = useState(() =>
-    normalizeRoomCode(initialCode || readLastRoom()?.code || '')
-  );
+  const [code, setCode] = useState(() => normalizeRoomCode(initialCode || ''));
+  const [hostedCode, setHostedCode] = useState(null);
   const [busy, setBusy] = useState(false);
   const [hasError, setHasError] = useState(false);
   const [caretPos, setCaretPos] = useState(() => code.length);
   const inputRef = useRef(null);
+
+  const refreshHosted = useCallback(async () => {
+    const found = await checkHostedRoom();
+    if (found) {
+      setHostedCode(found);
+      return;
+    }
+    const last = readLastRoom();
+    if (last?.isHost) clearLastRoom(last.code);
+    setHostedCode(null);
+  }, [checkHostedRoom]);
 
   useEffect(() => {
     setRoomError(null);
@@ -34,15 +46,24 @@ export function JoinRoomPage({ initialCode = '', onBack }) {
       el.setSelectionRange?.(len, len);
       setCaretPos(len);
     }
-  }, [setRoomError]);
+    refreshHosted();
+    const onVis = () => {
+      if (!document.hidden) refreshHosted();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [setRoomError, refreshHosted]);
 
   useEffect(() => {
     if (!roomError) return;
     setBusy(false);
-    setHasError(true);
-    if (roomError === 'Room not found') clearLastRoom(inputRef.current?.value);
+    if (roomError === 'Room not found') {
+      clearLastRoom(inputRef.current?.value);
+      refreshHosted();
+    }
+    if (code) setHasError(true);
     requestAnimationFrame(() => inputRef.current?.focus());
-  }, [roomError]);
+  }, [roomError, code, refreshHosted]);
 
   useEffect(() => {
     const onDocClick = (e) => {
@@ -71,6 +92,17 @@ export function JoinRoomPage({ initialCode = '', onBack }) {
     if (!joinRoom(code, { name, avatarConfig })) {
       setBusy(false);
       setHasError(true);
+    }
+  }
+
+  function handleRejoinOwn() {
+    if (busy || !hostedCode) return;
+    tapHaptic(8);
+    setHasError(false);
+    setBusy(true);
+    if (!joinRoom(hostedCode, { name, avatarConfig })) {
+      setBusy(false);
+      setHostedCode(null);
     }
   }
 
@@ -124,9 +156,26 @@ export function JoinRoomPage({ initialCode = '', onBack }) {
               )}
             </PushButton>
           </form>
+          <p
+            role="alert"
+            className="h-5 mt-2.5 text-[13px] font-medium text-[#E53935] text-center"
+          >
+            {hasError && roomError ? roomError : ''}
+          </p>
         </section>
 
-        <div className="h-[46px] shrink-0" aria-hidden="true" />
+        <div className="h-[46px] shrink-0 flex items-center justify-center">
+          {hostedCode && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleRejoinOwn}
+              className="px-2 py-1 text-[15px] font-medium tracking-tight text-[#1E88E5] cursor-pointer outline-none active:scale-95 transition-transform disabled:opacity-50"
+            >
+              Join Created Room
+            </button>
+          )}
+        </div>
       </PageShell>
     </div>
   );

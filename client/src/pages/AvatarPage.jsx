@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AVATAR_CATEGORIES, LIMITS, getAvailableColors, isEyesHiddenByFace } from '@uno/shared';
+import { AVATAR_CATEGORIES, LIMITS, getAvailableColors } from '@uno/shared';
 import { NoneIcon, PencilIcon } from '@/components/icons/index.js';
 import { HeaderBar, PageShell } from '@/components/layout/PageShell.jsx';
 import { PatternBackdrop } from '@/components/layout/PatternBackdrop.jsx';
@@ -138,8 +138,6 @@ export function AvatarPage({ onBack }) {
     previewRef.current?.updateConfig(avatarConfig);
   }, [avatarConfig]);
 
-  const eyesDisabled = isEyesHiddenByFace(avatarConfig.face.s);
-
   const cat = AVATAR_CATEGORIES.find((c) => c.id === activeCat) || AVATAR_CATEGORIES[0];
   const curSlot = avatarConfig[cat.id];
   const hidePresetsRow = cat.id === 'skin';
@@ -240,15 +238,12 @@ export function AvatarPage({ onBack }) {
         <section className="relative z-20 flex flex-col gap-2.5 sm:gap-3 shrink-0 -mx-5 sm:-mx-6">
           <ScrollRow className="gap-2">
             {AVATAR_CATEGORIES.map((item) => {
-              const disabled = item.id === 'eyes' && eyesDisabled;
-              const on = item.id === activeCat && !disabled;
+              const on = item.id === activeCat;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  disabled={disabled}
                   onClick={(e) => {
-                    if (disabled) return;
                     tapHaptic(6);
                     setActiveCat(item.id);
                     e.currentTarget.scrollIntoView({
@@ -257,12 +252,10 @@ export function AvatarPage({ onBack }) {
                       block: 'nearest'
                     });
                   }}
-                  className={`jelly shrink-0 h-9 px-3.5 rounded-[13px] text-[14px] font-medium border-2 ${
-                    disabled
-                      ? 'bg-white/60 text-[#1E202B]/25 border-[#E3E7F0]/60 cursor-not-allowed'
-                      : on
-                        ? 'bg-[#1E202B] text-white border-[#1E202B] cursor-pointer'
-                        : 'bg-white text-[#1E202B]/65 border-[#E3E7F0] cursor-pointer'
+                  className={`jelly shrink-0 h-9 px-3.5 rounded-[13px] text-[14px] font-medium border-2 cursor-pointer ${
+                    on
+                      ? 'bg-[#1E202B] text-white border-[#1E202B]'
+                      : 'bg-white text-[#1E202B]/65 border-[#E3E7F0]'
                   }`}
                 >
                   {item.label}

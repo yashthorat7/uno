@@ -1,13 +1,20 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { UNO_HEX } from '@uno/shared';
-import { tmpColorA, tmpColorB, tmpE1, tmpM4, tmpQ1, tmpScale, tmpV1 } from '../core/scratch.js';
+import { SCALE_TABLE, tmpColorA, tmpColorB, tmpE1, tmpM4, tmpQ1, tmpV1 } from '../core/scratch.js';
 import { PILE_Z } from '../room/seatingLayout.js';
+
+const RING_IN = 0.36;
+const RING_OUT = 0.455;
+const RING_MID = (RING_IN + RING_OUT) / 2;
+const DOT_COUNT = 6;
+const HEAD_BADGE_DURATION_SEC = 10;
+const UNO_POPUP_DELAY_SEC = 1.4;
 
 const texCache = new Map();
 
 function getWildCircleTexture(color) {
-  const key = `wild_orb_${color}`;
+  const key = `wild_min_${color}`;
   if (texCache.has(key)) return texCache.get(key);
   const c = document.createElement('canvas');
   c.width = 128;
@@ -15,34 +22,18 @@ function getWildCircleTexture(color) {
   const ctx = c.getContext('2d');
   const col = UNO_HEX[color] || UNO_HEX.red;
 
-  const halo = ctx.createRadialGradient(64, 64, 30, 64, 64, 62);
-  halo.addColorStop(0, `${col}bb`);
-  halo.addColorStop(0.65, `${col}33`);
-  halo.addColorStop(1, `${col}00`);
-  ctx.fillStyle = halo;
   ctx.beginPath();
-  ctx.arc(64, 64, 62, 0, Math.PI * 2);
+  ctx.arc(64, 64, 42, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
   ctx.fill();
 
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = 'rgba(255, 250, 240, 0.72)';
   ctx.beginPath();
-  ctx.arc(64, 64, 41, 0, Math.PI * 2);
-  ctx.stroke();
-
-  const core = ctx.createRadialGradient(53, 50, 5, 64, 64, 35);
-  core.addColorStop(0, '#ffffff');
-  core.addColorStop(0.24, col);
-  core.addColorStop(1, col);
-  ctx.fillStyle = core;
-  ctx.beginPath();
-  ctx.arc(64, 64, 34, 0, Math.PI * 2);
+  ctx.arc(64, 64, 38, 0, Math.PI * 2);
+  ctx.fillStyle = col;
   ctx.fill();
 
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
-  ctx.beginPath();
-  ctx.arc(64, 64, 34, 0, Math.PI * 2);
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
   ctx.stroke();
 
   const tex = new THREE.CanvasTexture(c);
@@ -52,54 +43,111 @@ function getWildCircleTexture(color) {
 }
 
 function getUnoCircleTexture() {
-  const key = 'uno_badge_circle';
+  const key = 'uno_min_pill';
   if (texCache.has(key)) return texCache.get(key);
   const c = document.createElement('canvas');
   c.width = 192;
   c.height = 192;
   const ctx = c.getContext('2d');
 
-  const halo = ctx.createRadialGradient(96, 96, 42, 96, 96, 92);
-  halo.addColorStop(0, 'rgba(255, 196, 61, 0.85)');
-  halo.addColorStop(0.6, 'rgba(229, 57, 53, 0.35)');
-  halo.addColorStop(1, 'rgba(229, 57, 53, 0)');
-  ctx.fillStyle = halo;
+  const x = 22;
+  const y = 52;
+  const w = 148;
+  const h = 88;
+  const r = 44;
   ctx.beginPath();
-  ctx.arc(96, 96, 92, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
 
-  const bg = ctx.createRadialGradient(82, 75, 9, 96, 96, 57);
-  bg.addColorStop(0, '#ff5f52');
-  bg.addColorStop(0.55, '#d9322c');
-  bg.addColorStop(1, '#9b1c1c');
-  ctx.fillStyle = bg;
-  ctx.beginPath();
-  ctx.arc(96, 96, 56, 0, Math.PI * 2);
+  ctx.fillStyle = '#E53935';
   ctx.fill();
-
-  ctx.lineWidth = 4.5;
-  ctx.strokeStyle = '#fde68a';
-  ctx.beginPath();
-  ctx.arc(96, 96, 56, 0, Math.PI * 2);
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
   ctx.stroke();
 
   ctx.save();
   ctx.translate(96, 98);
-  ctx.rotate(-0.1);
-  ctx.font = '900 italic 41px "Archivo", "Fredoka", sans-serif';
+  ctx.rotate(-0.07);
+  ctx.font = '900 italic 48px "Archivo", "Fredoka", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.lineWidth = 8;
-  ctx.strokeStyle = '#1a1114';
-  ctx.strokeText('UNO', 0, 1);
-  ctx.fillStyle = '#ffe066';
-  ctx.fillText('UNO', 0, 1);
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = '#1E202B';
+  ctx.strokeText('UNO', 0, 0);
+  ctx.fillStyle = '#FFE047';
+  ctx.fillText('UNO', 0, 0);
   ctx.restore();
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   texCache.set(key, tex);
   return tex;
+}
+
+function createTurnRingGeometry() {
+  const rTip = 0.017;
+  const tipCY = 0.535;
+  const baseAng = 0.18;
+  const filletAng = 0.22;
+
+  const shX = RING_OUT * Math.sin(baseAng);
+  const shY = RING_OUT * Math.cos(baseAng);
+  const dx = shX;
+  const dy = shY - tipCY;
+  const beta = Math.atan2(dy, dx) + Math.acos(rTip / Math.hypot(dx, dy));
+  const tanX = rTip * Math.cos(beta);
+  const tanY = tipCY + rTip * Math.sin(beta);
+
+  const arcX = RING_OUT * Math.sin(filletAng);
+  const arcY = RING_OUT * Math.cos(filletAng);
+  const flankX = THREE.MathUtils.lerp(shX, tanX, 0.16);
+  const flankY = THREE.MathUtils.lerp(shY, tanY, 0.16);
+
+  const shape = new THREE.Shape();
+  shape.moveTo(arcX, arcY);
+  shape.quadraticCurveTo(shX, shY, flankX, flankY);
+  shape.lineTo(tanX, tanY);
+  shape.absarc(0, tipCY, rTip, beta, Math.PI - beta, false);
+  shape.lineTo(-flankX, flankY);
+  shape.quadraticCurveTo(-shX, shY, -arcX, arcY);
+  shape.absarc(0, 0, RING_OUT, Math.PI / 2 + filletAng, Math.PI * 2 + Math.PI / 2 - filletAng, false);
+
+  const hole = new THREE.Path();
+  hole.absarc(0, 0, RING_IN, 0, Math.PI * 2, true);
+  shape.holes.push(hole);
+
+  const geo = new THREE.ShapeGeometry(shape, 48);
+  geo.rotateX(Math.PI / 2);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createSpinCirclesGeometry() {
+  const raw = new THREE.CircleGeometry(0.0185, 18);
+  const base = raw.index ? raw.toNonIndexed() : raw;
+  if (base !== raw) raw.dispose();
+  base.rotateX(-Math.PI / 2);
+
+  const parts = [];
+  for (let i = 0; i < DOT_COUNT; i++) {
+    const a = (i / DOT_COUNT) * Math.PI * 2;
+    const part = base.clone();
+    tmpV1.set(Math.sin(a) * RING_MID, 0, Math.cos(a) * RING_MID);
+    tmpE1.set(0, a, 0);
+    tmpQ1.setFromEuler(tmpE1);
+    tmpM4.compose(tmpV1, tmpQ1, SCALE_TABLE);
+    part.applyMatrix4(tmpM4);
+    parts.push(part);
+  }
+  base.dispose();
+
+  const merged = mergeGeometries(parts, false);
+  for (const p of parts) p.dispose();
+  return merged;
 }
 
 function shortestAngleLerp(current, target, alpha) {
@@ -112,57 +160,56 @@ export function createTableIndicators(scene, wildGlowLight) {
   const dirRingGroup = new THREE.Group();
   dirRingGroup.position.set(0, 0.006, PILE_Z);
 
-  const dirRingMat = new THREE.MeshBasicMaterial({
-    color: 0xe53935,
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: UNO_HEX.red,
     transparent: true,
-    opacity: 0.78,
-    side: THREE.DoubleSide
+    opacity: 0.2,
+    side: THREE.DoubleSide,
+    depthWrite: false
   });
-  const ringRaw = new THREE.RingGeometry(0.49, 0.535, 36);
-  const ringGeo = ringRaw.index ? ringRaw.toNonIndexed() : ringRaw;
-  if (ringGeo !== ringRaw) ringRaw.dispose();
-  ringGeo.rotateX(-Math.PI / 2);
+  const ringMesh = new THREE.Mesh(createTurnRingGeometry(), ringMat);
+  ringMesh.renderOrder = 3;
+  dirRingGroup.add(ringMesh);
 
-  const flowRaw = new THREE.ConeGeometry(0.036, 0.088, 3);
-  const flowBase = flowRaw.index ? flowRaw.toNonIndexed() : flowRaw;
-  if (flowBase !== flowRaw) flowRaw.dispose();
-
-  const ringParts = [ringGeo];
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2;
-    const part = flowBase.clone();
-    tmpV1.set(Math.cos(a) * 0.512, 0.003, Math.sin(a) * 0.512);
-    tmpE1.set(Math.PI / 2, 0, a);
-    tmpQ1.setFromEuler(tmpE1);
-    tmpScale.set(1, 1, 1);
-    tmpM4.compose(tmpV1, tmpQ1, tmpScale);
-    part.applyMatrix4(tmpM4);
-    ringParts.push(part);
-  }
-  flowBase.dispose();
-  const mergedRingGeo = mergeGeometries(ringParts, false);
-  for (const p of ringParts) p.dispose();
-  dirRingGroup.add(new THREE.Mesh(mergedRingGeo, dirRingMat));
-  scene.add(dirRingGroup);
-
-  const turnPointerPivot = new THREE.Group();
-  turnPointerPivot.position.set(0, 0.01, PILE_Z);
-  const turnPointerMat = new THREE.MeshBasicMaterial({
-    color: 0xffd54f,
+  const trianglesGroup = new THREE.Group();
+  trianglesGroup.position.set(0, 0.002, 0);
+  const triMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
     transparent: true,
     opacity: 0.92,
-    side: THREE.DoubleSide
+    side: THREE.DoubleSide,
+    depthWrite: false
   });
-  const ptrCone = new THREE.Mesh(new THREE.ConeGeometry(0.074, 0.165, 3), turnPointerMat);
-  ptrCone.rotation.x = Math.PI / 2;
-  ptrCone.scale.set(1, 1, 0.16);
-  ptrCone.position.set(0, 0.003, 0.63);
-  turnPointerPivot.add(ptrCone);
-  scene.add(turnPointerPivot);
+  const triMesh = new THREE.Mesh(createSpinCirclesGeometry(), triMat);
+  triMesh.renderOrder = 4;
+  trianglesGroup.add(triMesh);
+  dirRingGroup.add(trianglesGroup);
+
+  scene.add(dirRingGroup);
 
   let ringFlashRed = 0;
   let pointerAngle = 0;
+  let spinAngle = 0;
+  let spinElapsed = 0;
+  let spinDur = 0;
+  let spinFrom = 0;
+  let spinTo = 0;
   let wildOwnerId = null;
+  let ringScale = 1;
+
+  function spinToStarter(targetAngle) {
+    spinElapsed = 0;
+    spinDur = 1.25;
+    spinFrom = pointerAngle;
+    let diff = ((targetAngle - pointerAngle + Math.PI) % (Math.PI * 2)) - Math.PI;
+    if (diff < -Math.PI) diff += Math.PI * 2;
+    spinTo = pointerAngle + diff - Math.PI * 4;
+  }
+
+  function setDeckScale(ds) {
+    ringScale = 0.85 + 0.15 * ds;
+    dirRingGroup.scale.setScalar(ringScale);
+  }
 
   function triggerRedFlash() {
     ringFlashRed = 1;
@@ -170,7 +217,8 @@ export function createTableIndicators(scene, wildGlowLight) {
 
   function showWildOrb(avatars, playerId, color) {
     for (const av of avatars) {
-      if (av.wildOrb) av.wildTargetAlpha = 0;
+      av.wildTimerSec = 0;
+      av.wildTargetAlpha = 0;
     }
     const target = avatars.find((a) => a.id === playerId);
     if (!target || !target.wildOrb) {
@@ -180,25 +228,29 @@ export function createTableIndicators(scene, wildGlowLight) {
     target.wildOrb.material.map = getWildCircleTexture(color);
     target.wildOrb.material.needsUpdate = true;
     target.wildOrb.visible = true;
+    target.wildTimerSec = HEAD_BADGE_DURATION_SEC;
     target.wildTargetAlpha = 1;
     wildOwnerId = playerId;
-    wildGlowLight.color.set(UNO_HEX[color] || UNO_HEX.red);
+    wildGlowLight?.color?.set(UNO_HEX[color] || UNO_HEX.red);
   }
 
   function clearWildOrbs(avatars) {
     wildOwnerId = null;
     for (const av of avatars) {
-      if (av.wildOrb) av.wildTargetAlpha = 0;
+      av.wildTimerSec = 0;
+      av.wildTargetAlpha = 0;
+      av.unoDelaySec = 0;
+      av.unoTimerSec = 0;
     }
   }
 
-  function showUnoBadge(avatars, playerId) {
+  function showUnoBadge(avatars, playerId, delaySec = UNO_POPUP_DELAY_SEC) {
     const target = avatars.find((a) => a.id === playerId);
     if (!target || !target.unoBadge) return;
     target.unoBadge.material.map = getUnoCircleTexture();
     target.unoBadge.material.needsUpdate = true;
-    target.unoBadge.visible = true;
-    target.unoTimerSec = 3.5;
+    target.unoDelaySec = delaySec;
+    target.unoTimerSec = HEAD_BADGE_DURATION_SEC;
   }
 
   function update(
@@ -207,17 +259,38 @@ export function createTableIndicators(scene, wildGlowLight) {
     { activeColor, direction, targetAngle, activeSeatId, gameOver, avatars }
   ) {
     const smoothCam = 1 - Math.exp(-10 * dt);
+    const smoothBadge = 1 - Math.exp(-8 * dt);
     if (ringFlashRed > 0.001) ringFlashRed = Math.max(0, ringFlashRed - dt * 2.8);
-    tmpColorA.set(UNO_HEX[activeColor] || UNO_HEX.red);
-    dirRingMat.color.copy(tmpColorA).lerp(tmpColorB, ringFlashRed);
-    dirRingGroup.scale.x = direction;
-    dirRingGroup.rotation.y -= dt * 0.52 * direction;
 
-    pointerAngle = shortestAngleLerp(pointerAngle, targetAngle, smoothCam);
-    turnPointerPivot.rotation.y = pointerAngle;
-    turnPointerMat.opacity = gameOver ? 0 : 0.76 + Math.sin(sec * 4.2) * 0.2;
+    tmpColorA.set(UNO_HEX[activeColor] || UNO_HEX.red);
+    ringMat.color.copy(tmpColorA).lerp(tmpColorB, ringFlashRed);
+    triMat.color.setHex(0xffffff);
+
+    const spinActive = spinDur > 0 && spinElapsed < spinDur;
+    if (spinActive) {
+      spinElapsed = Math.min(spinDur, spinElapsed + dt);
+      const u = 1 - Math.pow(1 - spinElapsed / spinDur, 3);
+      pointerAngle = spinFrom + (spinTo - spinFrom) * u;
+      if (spinElapsed >= spinDur) {
+        spinDur = 0;
+        pointerAngle = targetAngle;
+      }
+    } else {
+      pointerAngle = shortestAngleLerp(pointerAngle, targetAngle, smoothCam);
+    }
+    spinAngle -= dt * (spinActive ? 2.4 : 0.55) * direction;
+
+    dirRingGroup.scale.setScalar(ringScale);
+    dirRingGroup.rotation.y = pointerAngle;
+    ringMat.opacity = gameOver ? 0 : Math.min(0.45, 0.2 + ringFlashRed * 0.25);
+
+    trianglesGroup.scale.set(direction, 1, 1);
+    // subtract parent pointerAngle so spinning circles glide smoothly when turn pointer swings
+    trianglesGroup.rotation.y = spinAngle - pointerAngle;
+    triMat.opacity = gameOver ? 0 : 0.92;
 
     let activeWildAlpha = 0;
+    let wildOwner = null;
     for (const av of avatars) {
       const isTurn = av.id === activeSeatId && !gameOver;
       if (av.turnArrow) {
@@ -228,46 +301,72 @@ export function createTableIndicators(scene, wildGlowLight) {
         }
       }
 
+      if ((av.wildTimerSec || 0) > 0) av.wildTimerSec = Math.max(0, av.wildTimerSec - dt);
+      av.wildTargetAlpha = av.wildTimerSec > 0 ? 1 : 0;
+      av.wildAlpha = THREE.MathUtils.lerp(av.wildAlpha || 0, av.wildTargetAlpha, smoothBadge);
+
+      if ((av.unoDelaySec || 0) > 0) {
+        av.unoDelaySec = Math.max(0, av.unoDelaySec - dt);
+      } else if ((av.unoTimerSec || 0) > 0) {
+        av.unoTimerSec = Math.max(0, av.unoTimerSec - dt);
+      }
+      const unoTarget = av.unoDelaySec === 0 && av.unoTimerSec > 0 ? 1 : 0;
+      av.unoAlpha = THREE.MathUtils.lerp(av.unoAlpha || 0, unoTarget, smoothBadge);
+
+      const badgeBaseY = (av.headBadgeY ?? 0.36) + (av.hasCap ? 0.095 : 0);
+      const bothActive = av.wildAlpha > 0.02 && av.unoAlpha > 0.02;
+
       if (av.wildOrb) {
-        av.wildAlpha = THREE.MathUtils.lerp(
-          av.wildAlpha,
-          av.wildTargetAlpha,
-          1 - Math.exp(-7 * dt)
-        );
         if (av.wildAlpha > 0.01) {
           av.wildOrb.visible = true;
           av.wildOrb.material.opacity = av.wildAlpha;
-          av.wildOrb.position.y = 0.22 + Math.sin(sec * 3.4 + av.phase) * 0.022;
-          const s = 0.26 + av.wildAlpha * 0.04;
+          av.wildOrb.position.x = THREE.MathUtils.lerp(
+            av.wildOrb.position.x,
+            bothActive ? 0.115 : 0,
+            smoothBadge
+          );
+          av.wildOrb.position.y = badgeBaseY + Math.sin(sec * 3.2 + av.phase) * 0.015;
+          const s = 0.2 + av.wildAlpha * 0.03;
           av.wildOrb.scale.set(s, s, 1);
-          if (wildOwnerId === av.id) activeWildAlpha = av.wildAlpha;
+          if (wildOwnerId === av.id) {
+            activeWildAlpha = av.wildAlpha;
+            wildOwner = av;
+          }
         } else {
           av.wildOrb.visible = false;
           av.wildOrb.material.opacity = 0;
+          av.wildOrb.position.x = 0;
         }
       }
 
       if (av.unoBadge) {
-        if (av.unoTimerSec > 0) av.unoTimerSec = Math.max(0, av.unoTimerSec - dt);
-        av.unoAlpha = THREE.MathUtils.lerp(
-          av.unoAlpha,
-          av.unoTimerSec > 0 ? 1 : 0,
-          1 - Math.exp(-8 * dt)
-        );
         if (av.unoAlpha > 0.01) {
           av.unoBadge.visible = true;
           av.unoBadge.material.opacity = av.unoAlpha;
-          av.unoBadge.position.y = 0.24 + Math.sin(sec * 4 + av.phase) * 0.024;
-          const us = 0.28 + av.unoAlpha * 0.07;
+          av.unoBadge.position.x = THREE.MathUtils.lerp(
+            av.unoBadge.position.x,
+            bothActive ? -0.115 : 0,
+            smoothBadge
+          );
+          av.unoBadge.position.y = badgeBaseY + Math.sin(sec * 3.6 + av.phase) * 0.015;
+          const us = 0.24 + av.unoAlpha * 0.04;
           av.unoBadge.scale.set(us, us, 1);
         } else {
           av.unoBadge.visible = false;
           av.unoBadge.material.opacity = 0;
+          av.unoBadge.position.x = 0;
         }
       }
     }
 
-    wildGlowLight.intensity = activeWildAlpha * 4.8;
+    if (wildGlowLight) {
+      if (wildOwner && activeWildAlpha > 0.01) {
+        wildGlowLight.position.set(wildOwner.root.position.x, 1.15, wildOwner.root.position.z);
+        wildGlowLight.intensity = activeWildAlpha * 2.4;
+      } else {
+        wildGlowLight.intensity = 0;
+      }
+    }
   }
 
   function dispose() {
@@ -276,6 +375,10 @@ export function createTableIndicators(scene, wildGlowLight) {
   }
 
   return {
+    dirRingGroup,
+    trianglesGroup,
+    setDeckScale,
+    spinToStarter,
     triggerRedFlash,
     showWildOrb,
     clearWildOrbs,

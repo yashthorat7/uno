@@ -1,10 +1,10 @@
 export const EMOTE_DURATION_MS = 3500;
 
 export const FACE_EMOTES = Object.freeze([
-  { id: 'smile', glyph: '😄' },
-  { id: 'wink', glyph: '😉' },
-  { id: 'joy', glyph: '😂' },
-  { id: 'shock', glyph: '😱' },
-  { id: 'love', glyph: '😍' },
-  { id: 'sleep', glyph: '😴' }
+  { id: 'teeth', glyph: '😬' },
+  { id: 'angry', glyph: '😠' },
+  { id: 'sus', glyph: '😒' },
+  { id: 'stare', glyph: '😐' },
+  { id: 'sweat', glyph: '😰' },
+  { id: 'laugh', glyph: '😂' }
 ]);

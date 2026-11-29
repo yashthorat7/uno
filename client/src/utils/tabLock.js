@@ -1,3 +1,5 @@
+import { SINGLE_TAB_LOCK } from '@uno/shared';
+
 const CHANNEL_NAME = 'uno:tab';
 const ACTIVE_TAB_KEY = 'uno:v1:activeTab';
 const TAB_INSTANCE_ID = `tab_${Math.random().toString(36).slice(2, 10)}_${Date.now().toString(36)}`;
@@ -32,7 +34,7 @@ function broadcastClaim() {
 }
 
 export function claimActiveTab(onDisplaced) {
-  if (typeof window === 'undefined') return () => {};
+  if (!SINGLE_TAB_LOCK || typeof window === 'undefined') return () => {};
   displacedHandler = onDisplaced;
 
   const ch = ensureChannel();
@@ -66,5 +68,6 @@ export function claimActiveTab(onDisplaced) {
 }
 
 export function reclaimActiveTab() {
+  if (!SINGLE_TAB_LOCK) return;
   broadcastClaim();
 }

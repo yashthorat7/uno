@@ -93,7 +93,7 @@
       "#1F355E",
       "#E59F1F"
     ],
-    "oxygen": ["#5CC8E8", "#38BDF8", "#34D399", "#A7F3D0", "#EAE6DD", "#E85D88", "#F59E0B"],
+    "oxygen": ["#5CC8E8", "#38BDF8", "#7DD3FC", "#60A5FA", "#0EA5E9", "#93C5FD"],
     "tee": [
       "#226CE0",
       "#DC3535",
@@ -181,7 +181,7 @@
     { "id": 1, "hidesEyes": false, "hidesNose": false, "palette": "mouth" },
     { "id": 2, "hidesEyes": false, "hidesNose": false, "palette": "mouth" },
     { "id": 3, "hidesEyes": false, "hidesNose": false, "palette": "mouth" },
-    { "id": 4, "hidesEyes": false, "hidesNose": false, "palette": "lip" },
+    { "id": 4, "hidesEyes": false, "hidesNose": false, "palette": "mouth" },
     { "id": 5, "hidesEyes": false, "hidesNose": false, "palette": "mouth" },
     { "id": 6, "hidesEyes": false, "hidesNose": false, "palette": "faceHair" },
     { "id": 7, "hidesEyes": false, "hidesNose": false, "palette": "faceHair" },

@@ -30,6 +30,8 @@ export const DEFAULT_ICE_SERVERS = Object.freeze([
   { urls: 'stun:stun1.l.google.com:19302' }
 ]);
 
+export const SINGLE_TAB_LOCK = true;
+
 export const LIMITS = Object.freeze({
   MIN_PLAYERS: 2,
   MAX_PLAYERS: 10,

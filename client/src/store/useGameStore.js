@@ -56,8 +56,24 @@ function emitDeltaEffects(delta, myId, newlyDrawn) {
 
   if (delta.kind === 'bounce') {
     eventBus.emit('game:play', { seatId: delta.actorId, cardObj: delta.card, illegal: true });
-  } else if (delta.kind === 'uno_penalty' && delta.actorId === myId) {
-    eventBus.emit('game:penalty');
+    const count = delta.drawnCount || 2;
+    const who = delta.actorName || delta.historyEntry?.player || 'Player';
+    eventBus.emit('game:notice', {
+      text: delta.actorId === myId ? `Wrong · +${count}` : `${who} · Wrong +${count}`
+    });
+  } else if (delta.kind === 'uno_penalty') {
+    if (delta.actorId === myId) eventBus.emit('game:penalty');
+    if (delta.historyEntry?.action === 'caught') {
+      eventBus.emit('game:caught', {
+        catcherId: delta.catcherId,
+        catcherName: delta.catcherName || 'Player',
+        targetId: delta.actorId,
+        targetName: delta.targetName || delta.historyEntry.player || 'Player',
+        drawnCount: delta.drawnCount || 2
+      });
+    } else if (delta.actorId === myId) {
+      eventBus.emit('game:notice', { text: `Penalty +${delta.drawnCount || 2}` });
+    }
   }
 
   if (
@@ -87,6 +103,7 @@ export const useGameStore = create((set, get) => ({
   pendingDraw: 0,
   mergeTwins: false,
   unoCalled: false,
+  unoVulnerableId: null,
   pendingWildCardIds: null,
   activeVote: null,
   podium: [],
@@ -104,6 +121,7 @@ export const useGameStore = create((set, get) => ({
       pendingDraw: 0,
       mergeTwins: false,
       unoCalled: false,
+      unoVulnerableId: null,
       pendingWildCardIds: null,
       activeVote: null,
       podium: [],
@@ -129,6 +147,7 @@ export const useGameStore = create((set, get) => ({
       hasDrawn: Boolean(snapshot.hasDrawn),
       pendingDraw: snapshot.pendingDraw || 0,
       unoCalled: Boolean(snapshot.unoCalled),
+      unoVulnerableId: snapshot.unoVulnerableId || null,
       pendingWildCardIds: null,
       podium: snapshot.podium || [],
       over: Boolean(snapshot.over),
@@ -161,7 +180,7 @@ export const useGameStore = create((set, get) => ({
     set({
       hand: nextHand,
       opponents,
-      discardTop: delta.card || state.discardTop,
+      discardTop: delta.kind === 'play' && delta.card ? delta.card : state.discardTop,
       history: delta.historyEntry ? [delta.historyEntry, ...state.history] : state.history,
       turnSeatId: delta.turnSeatId || state.turnSeatId,
       turnExpiresAt,
@@ -172,6 +191,8 @@ export const useGameStore = create((set, get) => ({
         delta.turnSeatId && delta.turnSeatId !== myId ? false : (delta.hasDrawn ?? state.hasDrawn),
       pendingDraw: delta.pendingDraw ?? state.pendingDraw,
       unoCalled: delta.unoCalled ?? state.unoCalled,
+      unoVulnerableId:
+        delta.unoVulnerableId !== undefined ? delta.unoVulnerableId : state.unoVulnerableId,
       podium: delta.podium || state.podium,
       over: delta.over ?? state.over,
       optimisticRollback: null
@@ -291,7 +312,14 @@ export const useGameStore = create((set, get) => ({
     const room = useRoomStore.getState().currentRoom;
     const myId = useRoomStore.getState().myId;
     const fullFreedom = room?.settings?.mistakeMode === MISTAKE_MODES.FULL_FREEDOM;
-    if (state.over || state.turnSeatId !== myId || (!state.hasDrawn && !fullFreedom)) return;
+    if (
+      state.over ||
+      state.turnSeatId !== myId ||
+      state.pendingDraw > 0 ||
+      (!state.hasDrawn && !fullFreedom)
+    ) {
+      return;
+    }
     tapHaptic(6);
     const bot = activeBot();
     if (bot) bot.pass();
@@ -308,6 +336,22 @@ export const useGameStore = create((set, get) => ({
     const bot = activeBot();
     if (bot) bot.callUno();
     else emitSocket(EVENTS.GAME_CALL_UNO);
+  },
+
+  catchUno() {
+    tapHaptic(8);
+    const bot = activeBot();
+    if (bot) bot.catchUno();
+    else emitSocket(EVENTS.GAME_CATCH_UNO);
+  },
+
+  markUnoCalled(payload) {
+    const myId = useRoomStore.getState().myId;
+    set((s) => ({
+      unoVulnerableId:
+        payload?.unoVulnerableId !== undefined ? payload.unoVulnerableId : s.unoVulnerableId,
+      unoCalled: payload?.playerId === myId ? true : s.unoCalled
+    }));
   },
 
   startVoteKick(opponent, kind = 'kick') {

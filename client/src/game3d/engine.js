@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { EVENTS, LIMITS } from '@uno/shared';
+import { EVENTS, LIMITS, MISTAKE_MODES } from '@uno/shared';
 import { emitVolatile } from '@/net/socket.js';
 import { useGameStore } from '@/store/useGameStore.js';
 import { useProfileStore } from '@/store/useProfileStore.js';
@@ -18,40 +18,46 @@ import { playSound, unlockAudio } from './interaction/sfx.js';
 import { createTableIndicators } from './interaction/tableIndicators.js';
 import { buildPropsAndShadows } from './room/propsAndShadows.js';
 import { buildCozyLivingRoom } from './room/roomScene.js';
-import { computeSeatingLayout } from './room/seatingLayout.js';
+import { PILE_Z, computeDrawPilePose, computeSeatingLayout, getResponsiveConfig } from './room/seatingLayout.js';
 
 const DPR_CAP = { eco: 1.5, med: 2.25, high: 3.0 };
 
 function createSceneLights(scene) {
-  scene.add(new THREE.HemisphereLight(0xffe7cc, 0x3b2419, 1.55));
+  scene.add(new THREE.HemisphereLight(0xffe9cf, 0x3b2419, 1.55));
 
-  const overheadLight = new THREE.PointLight(0xffdfb8, 12.5, 11, 1.35);
-  overheadLight.position.set(0, 2.52, 0.14);
+  const overheadLight = new THREE.PointLight(0xffdfb6, 13.5, 13, 1.25);
+  overheadLight.position.set(0, 2.58, PILE_Z);
   overheadLight.shadow.mapSize.set(512, 512);
   overheadLight.shadow.camera.near = 0.4;
   overheadLight.shadow.camera.far = 7.5;
   overheadLight.shadow.bias = -0.002;
   scene.add(overheadLight);
 
-  const moonDir = new THREE.DirectionalLight(0x8bb4f7, 0.85);
-  moonDir.position.set(-3.2, 1.9, -0.55);
+  const moonDir = new THREE.DirectionalLight(0x8bb6f7, 0.9);
+  moonDir.position.set(-3.8, 2.1, -0.2);
   scene.add(moonDir);
+
+  const fireLight = new THREE.PointLight(0xff8e3c, 6.2, 6.5, 1.4);
+  fireLight.position.set(3.25, 0.62, -0.15);
+  scene.add(fireLight);
 
   const wildGlowLight = new THREE.PointLight(0xffffff, 0, 2.6, 1.3);
   wildGlowLight.position.set(0, -10, 0);
   scene.add(wildGlowLight);
 
-  return { overheadLight, wildGlowLight };
+  return { overheadLight, fireLight, wildGlowLight };
 }
 
 export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x1b130f);
-  scene.fog = new THREE.FogExp2(0x1b130f, 0.036);
+  scene.fog = new THREE.FogExp2(0x1b130f, 0.025);
 
   const w = container.clientWidth || window.innerWidth || 800;
   const h = container.clientHeight || window.innerHeight || 600;
-  const camera = new THREE.PerspectiveCamera(52, w / h, 0.05, 22);
+  let currentCfg = getResponsiveConfig(w / Math.max(1, h));
+
+  const camera = new THREE.PerspectiveCamera(currentCfg.fov, w / Math.max(1, h), 0.12, 28);
   camera.position.copy(CAM_POS);
   camera.rotation.order = 'YXZ';
 
@@ -59,7 +65,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
   renderer.shadowMap.type = THREE.BasicShadowMap;
   container.appendChild(renderer.domElement);
 
-  const { overheadLight, wildGlowLight } = createSceneLights(scene);
+  const { overheadLight, fireLight, wildGlowLight } = createSceneLights(scene);
   const sharedGeoSet = buildSharedGeoSet(getAvatarSharedSet());
 
   function resolvePlayers() {
@@ -82,13 +88,13 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
   }
 
   let { myId, players } = resolvePlayers();
-  let seatLayouts = computeSeatingLayout(players, myId);
+  let seatLayouts = computeSeatingLayout(players, myId, currentCfg);
 
   const updateRoomLights = buildCozyLivingRoom(scene);
-  const { updateSeatShadows } = buildPropsAndShadows(scene, seatLayouts);
+  const { updateSeatShadows, updateDeckShadows } = buildPropsAndShadows(scene, seatLayouts, myId);
 
   let avatars = seatLayouts
-    .filter((s) => s.seatIndex > 0)
+    .filter((s) => s.id !== myId)
     .map((seat) => {
       const av = createFriendAvatar(seat, { withGameAttachments: true });
       av.cfgSig = JSON.stringify(seat.avatarConfig || null);
@@ -96,12 +102,18 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
       return av;
     });
 
+  const cardAtlas = createCardAtlas(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+  const cardSystem = createCardSystem(scene, cardAtlas, CAM_POS);
+  const indicators = createTableIndicators(scene, wildGlowLight);
+  const gazeController = createGazeController(camera);
+  const emoteSystem = createEmoteSystem();
+
   function syncTableSeats() {
     const next = resolvePlayers();
     myId = next.myId;
-    const nextLayouts = computeSeatingLayout(next.players, myId);
+    const nextLayouts = computeSeatingLayout(next.players, myId, currentCfg);
     const nextOppSig = nextLayouts
-      .filter((s) => s.seatIndex > 0)
+      .filter((s) => s.id !== myId)
       .map((s) => `${s.id}:${s.seatIndex}:${s.name}:${JSON.stringify(s.avatarConfig || null)}`)
       .join('|');
     const curOppSig = avatars
@@ -109,7 +121,20 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
       .join('|');
 
     seatLayouts = nextLayouts;
-    updateSeatShadows(seatLayouts);
+    const mySeat = seatLayouts.find((s) => s.id === myId) || seatLayouts[0];
+    const myAngle = mySeat?.ringAngle || 0;
+    const seatR = mySeat ? Math.max(0.76, Math.hypot(mySeat.x, mySeat.z - PILE_Z)) : 1.12;
+    const camR = seatR + currentCfg.camDepth;
+    const drawPose = computeDrawPilePose(seatLayouts, currentCfg);
+    gazeController.setCameraPose(
+      Math.sin(myAngle) * camR,
+      currentCfg.eyeY,
+      PILE_Z + Math.cos(myAngle) * camR
+    );
+    gazeController.setBaseYaw(myAngle);
+    cardSystem.setDrawPilePose(drawPose);
+    updateDeckShadows(currentCfg.deckScale, drawPose);
+    updateSeatShadows(seatLayouts, myId);
 
     if (nextOppSig !== curOppSig) {
       for (const av of avatars) {
@@ -117,22 +142,25 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
         disposeSceneObject(av.root, sharedGeoSet);
       }
       avatars = seatLayouts
-        .filter((s) => s.seatIndex > 0)
+        .filter((s) => s.id !== myId)
         .map((seat) => {
           const av = createFriendAvatar(seat, { withGameAttachments: true });
           av.cfgSig = JSON.stringify(seat.avatarConfig || null);
           scene.add(av.root);
           return av;
         });
+    } else {
+      for (const av of avatars) {
+        const s = seatLayouts.find((seat) => seat.id === av.id) || seatLayouts[av.seatIndex];
+        if (s) {
+          av.root.position.set(s.x, 0, s.z);
+          av.root.rotation.y = s.rotY;
+          av.ringAngle = s.ringAngle;
+        }
+      }
     }
-    cardSystem.updateOpponentFans(avatars, useGameStore.getState().opponents);
+    cardSystem.updateOpponentFans(avatars, useGameStore.getState().opponents, nextOppSig !== curOppSig);
   }
-
-  const cardAtlas = createCardAtlas(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
-  const cardSystem = createCardSystem(scene, cardAtlas, CAM_POS);
-  const indicators = createTableIndicators(scene, wildGlowLight);
-  const gazeController = createGazeController(camera);
-  const emoteSystem = createEmoteSystem();
 
   const initialGame = useGameStore.getState();
 
@@ -142,6 +170,17 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
     cardSystem,
     gazeController,
     getOpponentHitMeshes: () => avatars.map((a) => a.hitMesh).filter(Boolean),
+    canDraw() {
+      const g = useGameStore.getState();
+      const rs = useRoomStore.getState();
+      const fullFreedom = rs.currentRoom?.settings?.mistakeMode === MISTAKE_MODES.FULL_FREEDOM;
+      return (
+        !g.over &&
+        g.podium.length === 0 &&
+        g.turnSeatId === rs.myId &&
+        (g.pendingDraw > 0 || !g.hasDrawn || fullFreedom)
+      );
+    },
     onPlaySlot(slotKey) {
       unlockAudio();
       const slot = cardSystem.getSlots().find((s) => s.slotKey === slotKey);
@@ -168,47 +207,18 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
   function applyResponsiveFraming(snap = false) {
     const cw = container.clientWidth || window.innerWidth || 800;
     const ch = container.clientHeight || window.innerHeight || 600;
-    const aspect = cw / ch;
-    if (aspect < 0.92) {
-      const fov = 64;
-      const handZ = 0.74;
-      const fullScreenW = 2 * (handZ - 0.06) * Math.tan(THREE.MathUtils.degToRad(fov / 2)) * aspect;
-      const handScale = THREE.MathUtils.clamp(aspect * 1.64, 0.74, 0.94);
-      const spanCap = THREE.MathUtils.clamp(
-        (fullScreenW - 0.045 - 0.162 * handScale) / handScale,
-        0.24,
-        0.44
-      );
-      camera.fov = fov;
-      gazeController.setDefaultPitch(-0.31);
-      cardSystem.setFraming(
-        new THREE.Vector3(0, -0.54, -handZ),
-        new THREE.Vector3(0, -0.72, -0.66),
-        spanCap,
-        handScale
-      );
-    } else if (cw < 900) {
-      camera.fov = 60;
-      gazeController.setDefaultPitch(-0.23);
-      cardSystem.setFraming(
-        new THREE.Vector3(0, -0.5, -0.66),
-        new THREE.Vector3(0, -0.68, -0.58),
-        0.48,
-        0.84
-      );
-    } else {
-      camera.fov = 56;
-      gazeController.setDefaultPitch(-0.23);
-      cardSystem.setFraming(
-        new THREE.Vector3(0, -0.48, -0.64),
-        new THREE.Vector3(0, -0.68, -0.58),
-        0.52,
-        0.84
-      );
-    }
+    const aspect = cw / Math.max(1, ch);
+    currentCfg = getResponsiveConfig(aspect);
+
+    camera.fov = currentCfg.fov;
     camera.aspect = aspect;
     camera.updateProjectionMatrix();
     renderer.setSize(cw, ch);
+
+    cardSystem.setFraming(currentCfg);
+    indicators.setDeckScale(currentCfg.deckScale);
+    syncTableSeats();
+
     const g = useGameStore.getState();
     cardSystem.syncPlayerHand(g.hand, g.mergeTwins, snap);
   }
@@ -239,10 +249,22 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
     });
   }
 
+  function triggerStarterSpinIfFresh(gameState) {
+    if (
+      !gameState?.over &&
+      gameState?.history?.length === 1 &&
+      gameState.history[0]?.action === 'open'
+    ) {
+      const startSeat = seatLayouts.find((s) => s.id === gameState.turnSeatId) || seatLayouts[0];
+      indicators.spinToStarter(startSeat.ringAngle);
+    }
+  }
+
   applyQuality();
   applyResponsiveFraming(true);
   if (initialGame.discardTop?.value) cardSystem.pushDiscardCard(initialGame.discardTop);
-  cardSystem.updateOpponentFans(avatars, initialGame.opponents);
+  cardSystem.updateOpponentFans(avatars, initialGame.opponents, true);
+  triggerStarterSpinIfFresh(initialGame);
   renderer.compile(scene, camera);
 
   const unsubProfile = useProfileStore.subscribe((state, prev) => {
@@ -276,8 +298,9 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
       cardSystem.clearDiscardPile();
       if (snap.discardTop?.value) cardSystem.pushDiscardCard(snap.discardTop);
       cardSystem.syncPlayerHand(snap.hand || [], useGameStore.getState().mergeTwins, true);
-      cardSystem.updateOpponentFans(avatars, snap.opponents || []);
+      cardSystem.updateOpponentFans(avatars, snap.opponents || [], true);
       indicators.clearWildOrbs(avatars);
+      triggerStarterSpinIfFresh(snap);
       for (const av of avatars) {
         av.hasCap = false;
         av.capPop = 0;
@@ -297,6 +320,13 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
             indicators.triggerRedFlash();
             playSound('bad');
           });
+        } else if (payload.seatId && payload.cardObj) {
+          const av = avatars.find((a) => a.id === payload.seatId);
+          if (av) av.lean = 1;
+          cardSystem.animateOpponentPlay(av, payload.cardObj, true, () => {
+            indicators.triggerRedFlash();
+            playSound('bad');
+          });
         } else {
           indicators.triggerRedFlash();
           playSound('bad');
@@ -311,7 +341,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
         if (payload.cardObj) cardSystem.animateOpponentPlay(av, payload.cardObj);
       } else if (payload.cardObjs?.length) {
         playSound(payload.cardObjs.length > 1 ? 'twin' : 'flick');
-        payload.cardObjs.forEach((c) => cardSystem.animatePlayerPlay(c, false));
+        payload.cardObjs.forEach((c, idx) => cardSystem.animatePlayerPlay(c, false, null, idx));
       }
     }),
     eventBus.on('game:draw', (payload) => {
@@ -413,12 +443,15 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
 
     const g = useGameStore.getState();
     const rayState = raycaster.getState();
-    const activeSeat = seatLayouts.find((s) => s.id === g.turnSeatId) || seatLayouts[0];
+    const mySeat = seatLayouts.find((s) => s.id === myId) || seatLayouts[0];
+    const activeSeat = seatLayouts.find((s) => s.id === g.turnSeatId) || mySeat;
 
     gazeController.update(dt, sec, {
       dragging: rayState.dragging,
       avatars,
-      focusSeatIdx: activeSeat.seatIndex
+      focusSeatIdx: activeSeat.seatIndex,
+      focusSeat: activeSeat,
+      keys: rayState.keys
     });
 
     const curYaw = gazeController.camCtrl.yaw;
@@ -437,8 +470,11 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
       });
     }
 
-    cardSystem.update(dt, {
+    cardSystem.update(dt, sec, {
+      camPos: camera.position,
+      baseYaw: gazeController.getBaseYaw(),
       camYaw: gazeController.camCtrl.yaw,
+      prevCamYaw: gazeController.camCtrl.prevYaw,
       camPitch: gazeController.camCtrl.pitch,
       hoveredSlotKey: rayState.hoveredSlotKey,
       selectedTouchSlotKey: rayState.selectedTouchSlotKey,
@@ -455,12 +491,13 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard }) {
     });
 
     emoteSystem.update(dt, avatars);
-    updateRoomLights(sec);
+    updateRoomLights(sec, fireLight);
 
     for (const av of avatars) {
-      av.upper.scale.y = 1 + Math.sin(sec * 2.1 + av.phase) * 0.02;
+      av.upper.scale.y = 1 + Math.sin(sec * 2.1 + av.phase) * 0.018;
       av.lean = THREE.MathUtils.lerp(av.lean, 0, 1 - Math.exp(-6 * dt));
       av.upper.rotation.x = av.lean * 0.24;
+      av.updateArms?.(dt, sec);
 
       if (av.hasCap && av.capPop < 1) {
         av.capPop = Math.min(1, av.capPop + dt * 3.4);

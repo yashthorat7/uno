@@ -191,6 +191,7 @@ export function serializeSeat(seat) {
     name: seat.name,
     ready: seat.ready,
     isHost: seat.isHost,
+    connected: seat.connected !== false,
     avatarConfig: seat.avatarConfig
   };
 }

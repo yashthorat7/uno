@@ -13,6 +13,7 @@ import { setVoiceMuted, syncSpeakerSuppression } from '@/net/voiceClient.js';
 import { useGameStore } from '@/store/useGameStore.js';
 import { eventBus } from '@/utils/eventBus.js';
 import {
+  clearLastRoom,
   createHostKey,
   getClientId,
   readLastRoom,
@@ -134,9 +135,34 @@ export const useRoomStore = create((set, get) => ({
     return emitSocket(EVENTS.ROOM_JOIN, { code, profile: { ...profile, hostKey } });
   },
 
+  checkHostedRoom() {
+    const lastRoom = readLastRoom();
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (code) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(code || null);
+      };
+      const timer = setTimeout(() => done(null), 2500);
+      const sent = emitSocket(
+        EVENTS.ROOM_HOST_CHECK,
+        {
+          code: lastRoom?.isHost ? lastRoom.code : '',
+          hostKey: lastRoom?.isHost ? lastRoom.hostKey : null
+        },
+        (res) => done(res?.exists && res.code ? res.code : null)
+      );
+      if (!sent) done(null);
+    });
+  },
+
   leaveRoom({ keepLastRoom = false } = {}) {
-    const isBots = get().currentRoom?.isBotMatch;
-    if (!isBots) emitSocket(EVENTS.ROOM_LEAVE);
+    const room = get().currentRoom;
+    const isHost = room?.hostId === get().myId;
+    if (!room?.isBotMatch) emitSocket(EVENTS.ROOM_LEAVE);
+    if (!keepLastRoom && !isHost && room?.code) clearLastRoom(room.code);
     get().clearCurrentRoom({ keepLastRoom });
     useGameStore.getState().clearMatch();
   },

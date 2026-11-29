@@ -1,10 +1,16 @@
 import * as THREE from 'three';
 import { FACE_META, isEyesHiddenByFace, sanitizeAvatarConfig } from '@uno/shared';
 import { createColorBatcher } from '../core/batchUtils.js';
-import { getAvatarGeos } from './avatarGeos.js';
+import { tmpV1, tmpV2, tmpV3, tmpV4 } from '../core/scratch.js';
+import { FORE_ARM_LEN, UPPER_ARM_LEN, getAvatarGeos, getHeadSurfaceFrame } from './avatarGeos.js';
 import presets from './data/avatarPresets.json' with { type: 'json' };
-import { populateArms, populateBody, populateLegs } from './parts/bodyParts.js';
+import { buildArticulatedArmSide, populateBody, populateLegs } from './parts/bodyParts.js';
 import { populateEyesAndEyewear, populateFace, populateHead } from './parts/headParts.js';
+
+const UP_Y = new THREE.Vector3(0, 1, 0);
+const POLE_L = new THREE.Vector3(0.85, -0.55, -0.2).normalize();
+const POLE_R = new THREE.Vector3(-0.85, -0.55, -0.2).normalize();
+const TMP_WRIST = new THREE.Vector3();
 
 function scaleHex(cssHex, mult) {
   return new THREE.Color(cssHex).multiplyScalar(mult).getHex();
@@ -12,22 +18,25 @@ function scaleHex(cssHex, mult) {
 
 function resolveAvatarColors(cfg, mutedDim, ghost) {
   if (ghost) return presets.ghostColorsHex;
+  const bodyCol = new THREE.Color(cfg.body.c);
+  const lum = bodyCol.r * 0.299 + bodyCol.g * 0.587 + bodyCol.b * 0.114;
   return {
     skin: scaleHex(cfg.skin.c, mutedDim),
-    nose: scaleHex(cfg.skin.c, mutedDim * 0.9),
+    nose: scaleHex(cfg.skin.c, mutedDim * 0.94),
     body: scaleHex(cfg.body.c, mutedDim),
-    bodyTrim: scaleHex(cfg.body.c, mutedDim * 0.82),
+    bodyTrim: scaleHex(cfg.body.c, mutedDim * (lum < 0.12 ? 0.72 : 0.84)),
+    cord: scaleHex(lum > 0.55 ? '#262833' : '#F5F5F7', mutedDim),
     legs: scaleHex(cfg.legs.c, mutedDim),
-    legsTrim: scaleHex(cfg.legs.c, mutedDim * 0.8),
+    legsTrim: scaleHex(cfg.legs.c, mutedDim * 0.82),
     head: scaleHex(cfg.head.c, mutedDim),
-    headTrim: scaleHex(cfg.head.c, mutedDim * 0.8),
+    headTrim: scaleHex(cfg.head.c, mutedDim * 0.82),
     underHair: scaleHex('#2C1D17', mutedDim),
     eyes: scaleHex(cfg.eyes.c, mutedDim),
     face: scaleHex(cfg.face.c, mutedDim),
     faceTrim: scaleHex(cfg.face.c, mutedDim * 0.82),
     wrist: scaleHex(cfg.wrist.c, mutedDim),
     wristTrim: scaleHex(cfg.wrist.c, mutedDim * 0.8),
-    sock: scaleHex('#F4F2EE', mutedDim),
+    sock: scaleHex('#F4F3EF', mutedDim),
     dark: scaleHex('#1E202B', mutedDim),
     white: scaleHex('#FFFFFF', mutedDim)
   };
@@ -47,22 +56,48 @@ function createEmitter(batched, batch, group, mats, colors) {
   };
 }
 
-export function buildIsolatedEyesPreview(styleIdx, colorHex) {
-  const geos = getAvatarGeos();
-  const grp = new THREE.Group();
-  const colors = { eyes: new THREE.Color(colorHex).getHex(), dark: 0x1e202b };
-  const mats = {
-    eyes: new THREE.MeshLambertMaterial({ color: colors.eyes }),
-    dark: new THREE.MeshLambertMaterial({ color: colors.dark }),
-    white: new THREE.MeshBasicMaterial({ color: 0xffffff })
-  };
-  populateEyesAndEyewear(grp, styleIdx, colors, mats, false, geos);
-  return grp;
+function solveArmIK(side, arm, wristTarget) {
+  const pole = side > 0 ? POLE_L : POLE_R;
+  const shoulder = arm.upperGrp.position;
+
+  tmpV1.subVectors(wristTarget, shoulder);
+  const rawDist = tmpV1.length();
+  const maxReach = UPPER_ARM_LEN + FORE_ARM_LEN - 0.008;
+  const dist = THREE.MathUtils.clamp(rawDist, 0.08, maxReach);
+  if (rawDist > 1e-5) tmpV1.multiplyScalar(1 / rawDist);
+  else tmpV1.set(0, -1, 0);
+
+  const cosA = THREE.MathUtils.clamp(
+    (UPPER_ARM_LEN * UPPER_ARM_LEN + dist * dist - FORE_ARM_LEN * FORE_ARM_LEN) /
+      (2 * UPPER_ARM_LEN * dist),
+    -1,
+    1
+  );
+  const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+
+  tmpV2.copy(pole).addScaledVector(tmpV1, -pole.dot(tmpV1));
+  if (tmpV2.lengthSq() > 1e-6) tmpV2.normalize();
+  else tmpV2.set(side, 0, 0);
+
+  // tmpV3 = analytical elbow point E
+  tmpV3
+    .copy(shoulder)
+    .addScaledVector(tmpV1, UPPER_ARM_LEN * cosA)
+    .addScaledVector(tmpV2, UPPER_ARM_LEN * sinA);
+
+  tmpV4.subVectors(tmpV3, shoulder).normalize();
+  arm.upperGrp.quaternion.setFromUnitVectors(UP_Y, tmpV4);
+
+  arm.foreGrp.position.copy(tmpV3);
+  tmpV4.subVectors(wristTarget, tmpV3);
+  if (tmpV4.lengthSq() > 1e-6) tmpV4.normalize();
+  else tmpV4.set(0, 0, 1);
+  arm.foreGrp.quaternion.setFromUnitVectors(UP_Y, tmpV4);
 }
 
 export function buildStylizedAvatar(
   rawConfig,
-  { batched = false, mutedDim = 1, ghost = false } = {}
+  { batched = false, mutedDim = 1, ghost = false, pose = 'hold' } = {}
 ) {
   const cfg = sanitizeAvatarConfig(rawConfig);
   const geos = getAvatarGeos();
@@ -70,51 +105,72 @@ export function buildStylizedAvatar(
   const needsDoubleSide = !ghost && (cfg.head.s === 12 || cfg.body.s === 10);
   const colors = resolveAvatarColors(cfg, mutedDim, ghost);
 
+  const clay = (hex, roughness = 0.8, metalness = 0.02, extra = {}) =>
+    new THREE.MeshStandardMaterial({ color: hex, roughness, metalness, ...extra });
+
   const mats = batched
     ? null
     : {
-        skin: new THREE.MeshLambertMaterial({ color: colors.skin }),
-        nose: new THREE.MeshLambertMaterial({ color: colors.nose }),
-        body: new THREE.MeshLambertMaterial({
-          color: colors.body,
+        skin: clay(colors.skin, 0.78),
+        nose: clay(colors.nose, 0.78),
+        body: clay(colors.body, 0.82, 0.02, {
           side: cfg.body.s === 10 ? THREE.DoubleSide : THREE.FrontSide
         }),
-        bodyTrim: new THREE.MeshLambertMaterial({ color: colors.bodyTrim }),
-        legs: new THREE.MeshLambertMaterial({ color: colors.legs }),
-        legsTrim: new THREE.MeshLambertMaterial({ color: colors.legsTrim }),
-        head: new THREE.MeshLambertMaterial({
-          color: colors.head,
+        bodyTrim: clay(colors.bodyTrim, 0.85),
+        cord: clay(colors.cord, 0.82),
+        legs: clay(colors.legs, 0.84),
+        legsTrim: clay(colors.legsTrim, 0.86),
+        head: clay(colors.head, 0.82, 0.02, {
           side: cfg.head.s === 12 ? THREE.DoubleSide : THREE.FrontSide
         }),
-        headTrim: new THREE.MeshLambertMaterial({ color: colors.headTrim }),
-        underHair: new THREE.MeshLambertMaterial({ color: colors.underHair }),
-        eyes: new THREE.MeshLambertMaterial({ color: colors.eyes }),
-        face: new THREE.MeshLambertMaterial({ color: colors.face }),
-        faceTrim: new THREE.MeshLambertMaterial({ color: colors.faceTrim }),
-        wrist: new THREE.MeshLambertMaterial({ color: colors.wrist }),
-        wristTrim: new THREE.MeshLambertMaterial({ color: colors.wristTrim }),
-        sock: new THREE.MeshLambertMaterial({ color: colors.sock }),
-        dark: new THREE.MeshLambertMaterial({ color: colors.dark }),
-        white: new THREE.MeshLambertMaterial({ color: colors.white })
+        headTrim: clay(colors.headTrim, 0.85),
+        underHair: clay(colors.underHair, 0.84),
+        eyes: clay(colors.eyes, 0.55),
+        face: clay(colors.face, 0.78),
+        faceTrim: clay(colors.faceTrim, 0.82),
+        wrist: clay(colors.wrist, 0.65),
+        wristTrim: clay(colors.wristTrim, 0.72),
+        sock: clay(colors.sock, 0.8),
+        dark: clay(colors.dark, 0.68),
+        white: clay(colors.white, 0.8)
       };
 
   const batchMat = batched
-    ? new THREE.MeshLambertMaterial({
+    ? new THREE.MeshStandardMaterial({
         vertexColors: true,
+        roughness: 0.82,
+        metalness: 0.02,
         side: needsDoubleSide ? THREE.DoubleSide : THREE.FrontSide
       })
     : null;
 
+  const armMatCache = new Map();
+  const getArmMat = (key) => {
+    if (!batched) return mats[key];
+    if (armMatCache.has(key)) return armMatCache.get(key);
+    const m = clay(colors[key], key === 'skin' ? 0.78 : 0.82);
+    armMatCache.set(key, m);
+    return m;
+  };
+
   const root = new THREE.Group();
   const legsGrp = new THREE.Group();
   const upperGrp = new THREE.Group();
-  upperGrp.position.set(0, 0.12, 0);
-  const armsGrp = new THREE.Group();
+  upperGrp.position.set(0, 0.118, 0);
+
+  const armPivot = new THREE.Group();
+  armPivot.position.set(0, 0.376, 0);
+
   const headGrp = new THREE.Group();
-  headGrp.position.set(0, 0.7, 0.008);
+  headGrp.position.set(0, 0.485, 0.005);
+  headGrp.rotation.order = 'YXZ';
+
+  const headCenterGrp = new THREE.Group();
+  headCenterGrp.position.set(0, 0.155, 0);
+  headGrp.add(headCenterGrp);
 
   const legS = ghost ? 1 : cfg.legs.s;
-  const bodyS = ghost ? 1 : cfg.body.s;
+  const bodyS = ghost ? 2 : cfg.body.s;
   const wristS = ghost ? 0 : cfg.wrist.s;
   const headS = ghost ? 0 : cfg.head.s;
 
@@ -132,66 +188,169 @@ export function buildStylizedAvatar(
     if (m) upperGrp.add(m);
   }
 
-  const armsBatch = batched ? createColorBatcher() : null;
-  populateArms(createEmitter(batched, armsBatch, armsGrp, mats, colors), bodyS, wristS, geos);
-  if (batched) {
-    const m = armsBatch.buildMesh(batchMat);
-    if (m) armsGrp.add(m);
-  }
-  upperGrp.add(armsGrp);
+  const leftArm = buildArticulatedArmSide({ side: 1, bodyS, wristS, getMat: getArmMat, geos });
+  const rightArm = buildArticulatedArmSide({ side: -1, bodyS, wristS, getMat: getArmMat, geos });
+  armPivot.add(
+    leftArm.upperGrp,
+    leftArm.foreGrp,
+    leftArm.handGrp,
+    rightArm.upperGrp,
+    rightArm.foreGrp,
+    rightArm.handGrp
+  );
+  upperGrp.add(armPivot);
 
   const headBatch = batched ? createColorBatcher() : null;
-  const headEmit = createEmitter(batched, headBatch, headGrp, mats, colors);
-  headEmit('skin', geos.head, 0, 0, 0, 1, 1, 0.96);
+  const headEmit = createEmitter(batched, headBatch, headCenterGrp, mats, colors);
+  headEmit('skin', geos.head, 0, 0, 0);
 
   if (!(!ghost && (headS === 12 || headS === 13 || headS === 14))) {
     [-1, 1].forEach((side) => {
-      headEmit(
-        'skin',
-        geos.sphereLo,
-        side * 0.208,
-        -0.018,
-        -0.008,
-        0.028,
-        0.044,
-        0.036,
-        0,
-        0,
-        -side * 0.14
-      );
+      headEmit('skin', geos.sphere, side * 0.205, -0.01, -0.006, 0.036, 0.044, 0.03, 0, 0, -side * 0.12);
     });
   }
 
   if (ghost || !faceMeta.hidesNose) {
-    headEmit('nose', geos.nose, 0, -0.028, 0.203, 0.021, 0.016, 0.022);
+    const noseF = getHeadSurfaceFrame(-0.022, 0);
+    headEmit(
+      'nose',
+      geos.sphereLo,
+      noseF.pos.x + noseF.normal.x * 0.005,
+      noseF.pos.y + noseF.normal.y * 0.005,
+      noseF.pos.z + noseF.normal.z * 0.005,
+      0.015,
+      0.011,
+      0.013
+    );
   }
   if (!ghost) populateFace(headEmit, cfg.face.s, geos);
-  const capY = populateHead(headEmit, headS, geos);
+  const capY = populateHead(headEmit, headS, geos) + 0.155;
 
   if (batched) {
     const m = headBatch.buildMesh(batchMat);
-    if (m) headGrp.add(m);
+    if (m) headCenterGrp.add(m);
   }
 
   const eyeGrps =
     ghost || isEyesHiddenByFace(cfg.face.s)
       ? []
-      : populateEyesAndEyewear(headGrp, cfg.eyes.s, colors, mats, batched, geos);
+      : populateEyesAndEyewear(headCenterGrp, cfg.eyes.s, colors, mats, batched, geos);
 
   upperGrp.add(headGrp);
   root.add(legsGrp, upperGrp);
 
+  const armState = {
+    poseBlend: pose === 'relaxed' ? 0 : 1,
+    targetPose: pose === 'relaxed' ? 0 : 1,
+    curSpread: 0.112,
+    targetSpread: 0.112,
+    curHandY: -0.166,
+    targetHandY: -0.166,
+    curHandZ: 0.236,
+    targetHandZ: 0.236,
+    curSlantZ: 0,
+    targetSlantZ: 0,
+    curTilt: 0.12,
+    targetTilt: 0.12
+  };
+
+  function applyArmPositions(sec = 0) {
+    const p = armState.poseBlend;
+    const breathArm = Math.sin(sec * 2.0 - 0.5) * 0.014;
+    armPivot.rotation.x = THREE.MathUtils.lerp(0.24, 0, p) + breathArm;
+
+    const holdLX = armState.curSpread;
+    const holdRX = -armState.curSpread;
+    const holdY = armState.curHandY;
+    const holdLZ = armState.curHandZ + armState.curSlantZ;
+    const holdRZ = armState.curHandZ;
+
+    const relX = 0.205;
+    const relY = -0.255;
+    const relZ = 0.145;
+
+    // left wrist & hand
+    const lx = THREE.MathUtils.lerp(relX, holdLX, p);
+    const ly = THREE.MathUtils.lerp(relY, holdY, p);
+    const lz = THREE.MathUtils.lerp(relZ, holdLZ, p);
+    TMP_WRIST.set(lx + 0.011 * p, ly, lz - 0.014 * p);
+    solveArmIK(1, leftArm, TMP_WRIST);
+    leftArm.handGrp.position.set(lx, ly, lz);
+    leftArm.handGrp.rotation.set(
+      THREE.MathUtils.lerp(0.05, -0.16, p),
+      THREE.MathUtils.lerp(-0.12, -0.24, p),
+      THREE.MathUtils.lerp(0.05, 0.06 + armState.curTilt, p)
+    );
+
+    // right wrist & hand
+    const rx = THREE.MathUtils.lerp(-relX, holdRX, p);
+    const ry = THREE.MathUtils.lerp(relY, holdY, p);
+    const rz = THREE.MathUtils.lerp(relZ, holdRZ, p);
+    TMP_WRIST.set(rx - 0.011 * p, ry, rz - 0.014 * p);
+    solveArmIK(-1, rightArm, TMP_WRIST);
+    rightArm.handGrp.position.set(rx, ry, rz);
+    rightArm.handGrp.rotation.set(
+      THREE.MathUtils.lerp(0.05, -0.16, p),
+      THREE.MathUtils.lerp(0.12, 0.24, p),
+      THREE.MathUtils.lerp(-0.05, -(0.06 + armState.curTilt), p)
+    );
+  }
+
+  function setCardHold(cardCount, cardScale = 0.52, immediate = false) {
+    const n = Math.max(0, cardCount);
+    const cs = cardScale || 0.52;
+    const cW = 0.265 * cs;
+    const fanN = Math.min(20, n);
+    const stepX = fanN <= 1 ? 0 : Math.min(0.04 * (cs / 0.6), (0.36 * (cs / 0.6)) / (fanN - 1));
+    const span = Math.max(0, (fanN - 1) * stepX);
+
+    armState.targetPose = n === 0 && pose === 'relaxed' ? 0 : 1;
+    armState.targetSpread =
+      n === 0 ? 0.112 : THREE.MathUtils.clamp(span * 0.5 + cW * 0.44, 0.058, 0.232);
+    armState.targetHandY = -0.178 - (n > 1 ? 0.006 : 0);
+    armState.targetHandZ = 0.256;
+    armState.targetSlantZ = Math.min(19, Math.max(0, n - 1)) * 0.004;
+    armState.targetTilt = n <= 1 ? 0.04 : Math.min(0.2, (fanN - 1) * 0.014);
+
+    if (immediate) {
+      armState.poseBlend = armState.targetPose;
+      armState.curSpread = armState.targetSpread;
+      armState.curHandY = armState.targetHandY;
+      armState.curHandZ = armState.targetHandZ;
+      armState.curSlantZ = armState.targetSlantZ;
+      armState.curTilt = armState.targetTilt;
+      applyArmPositions(0);
+    }
+  }
+
+  function updateArms(dt, sec) {
+    const k = 1 - Math.exp(-9 * dt);
+    armState.poseBlend = THREE.MathUtils.lerp(armState.poseBlend, armState.targetPose, k);
+    armState.curSpread = THREE.MathUtils.lerp(armState.curSpread, armState.targetSpread, k);
+    armState.curHandY = THREE.MathUtils.lerp(armState.curHandY, armState.targetHandY, k);
+    armState.curHandZ = THREE.MathUtils.lerp(armState.curHandZ, armState.targetHandZ, k);
+    armState.curSlantZ = THREE.MathUtils.lerp(armState.curSlantZ, armState.targetSlantZ, k);
+    armState.curTilt = THREE.MathUtils.lerp(armState.curTilt, armState.targetTilt, k);
+    applyArmPositions(sec);
+  }
+
+  applyArmPositions(0);
+
   function setColors(nextRaw, nextDim = 1) {
     if (!mats) return;
     const next = sanitizeAvatarConfig(nextRaw);
+    const bodyCol = new THREE.Color(next.body.c);
+    const lum = bodyCol.r * 0.299 + bodyCol.g * 0.587 + bodyCol.b * 0.114;
+
     mats.skin.color.set(next.skin.c).multiplyScalar(nextDim);
-    mats.nose.color.set(next.skin.c).multiplyScalar(nextDim * 0.9);
+    mats.nose.color.set(next.skin.c).multiplyScalar(nextDim * 0.94);
     mats.body.color.set(next.body.c).multiplyScalar(nextDim);
-    mats.bodyTrim.color.set(next.body.c).multiplyScalar(nextDim * 0.82);
+    mats.bodyTrim.color.set(next.body.c).multiplyScalar(nextDim * (lum < 0.12 ? 0.72 : 0.84));
+    mats.cord.color.set(lum > 0.55 ? '#262833' : '#F5F5F7').multiplyScalar(nextDim);
     mats.legs.color.set(next.legs.c).multiplyScalar(nextDim);
-    mats.legsTrim.color.set(next.legs.c).multiplyScalar(nextDim * 0.8);
+    mats.legsTrim.color.set(next.legs.c).multiplyScalar(nextDim * 0.82);
     mats.head.color.set(next.head.c).multiplyScalar(nextDim);
-    mats.headTrim.color.set(next.head.c).multiplyScalar(nextDim * 0.8);
+    mats.headTrim.color.set(next.head.c).multiplyScalar(nextDim * 0.82);
     mats.eyes.color.set(next.eyes.c).multiplyScalar(nextDim);
     mats.face.color.set(next.face.c).multiplyScalar(nextDim);
     mats.faceTrim.color.set(next.face.c).multiplyScalar(nextDim * 0.82);
@@ -203,12 +362,17 @@ export function buildStylizedAvatar(
     root,
     legsGrp,
     upper: upperGrp,
-    armsGrp,
+    armsGrp: armPivot,
+    armPivot,
+    hands: [leftArm.handGrp, rightArm.handGrp],
     headGrp,
+    headCenterGrp,
     eyeGrps,
     capY,
     hasEyesOpen: eyeGrps.length > 0 && cfg.eyes.s !== 9 && cfg.eyes.s !== 10,
     setColors,
+    setCardHold,
+    updateArms,
     configKey: JSON.stringify([
       cfg.skin.s,
       cfg.head.s,

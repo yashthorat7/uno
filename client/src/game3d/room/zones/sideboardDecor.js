@@ -1,263 +1,120 @@
 import * as THREE from 'three';
-import { ID_QUAT, SHARED_GEOS, tmpE1, tmpQ1, tmpScale, tmpV1 } from '../../core/scratch.js';
-import { addGroupedPart, addLampBloom } from '../roomHelpers.js';
-import { createMirrorGlassTexture } from '../roomTextures.js';
+import { SHARED_GEOS } from '../../core/scratch.js';
+import { addGroupedPart, addLampBloom, makeRoomFrame } from '../roomHelpers.js';
 
-export function buildSideboardMirrorAndCornerPlant(lambertBatch, basicBatch, scene, bloomTex, W) {
-  tmpV1.set(2.98, 0, -0.35);
-  tmpE1.set(0, -Math.PI / 2, 0);
-  tmpQ1.setFromEuler(tmpE1);
-  tmpScale.set(1, 1, 1);
-  const cm = new THREE.Matrix4().compose(tmpV1, tmpQ1, tmpScale);
+export function buildCredenzaDoorAndPlants(lambertBatch, basicBatch, scene, bloomTex, artTextures, D) {
+  let fm = makeRoomFrame(0, 0, D / 2 - 0.04, Math.PI);
+  const cx = -0.72;
+  const shadeGeo = new THREE.CylinderGeometry(0.11, 0.18, 0.22, 10);
 
-  addGroupedPart(lambertBatch, cm, SHARED_GEOS.UNIT_BOX, 0x68432b, 0, 0.44, 0, 1.54, 0.44, 0.46);
-  addGroupedPart(lambertBatch, cm, SHARED_GEOS.UNIT_BOX, 0x774e33, 0, 0.668, 0, 1.58, 0.028, 0.49);
-  [
-    [-0.64, -0.17, 0.08, -0.08],
-    [-0.64, 0.17, -0.08, -0.08],
-    [0.64, -0.17, 0.08, 0.08],
-    [0.64, 0.17, -0.08, 0.08]
-  ].forEach(([lx, lz, rx, rz]) => {
+  [cx - 0.96, cx + 0.96].forEach((lx) => {
+    [0.16, 0.52].forEach((lz) => {
+      addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_CYL, 0x352014, lx, 0.09, lz, 0.028, 0.18, 0.028);
+    });
+  });
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0x5d3b25, cx, 0.46, 0.34, 2.16, 0.56, 0.46);
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0x3f2618, cx, 0.765, 0.34, 2.24, 0.05, 0.5);
+  [-0.68, 0, 0.68].forEach((dx) => {
+    addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0x6b452c, cx + dx, 0.46, 0.582, 0.62, 0.46, 0.022);
     addGroupedPart(
       lambertBatch,
-      cm,
+      fm,
       SHARED_GEOS.UNIT_CYL,
-      0x3c2518,
-      lx,
-      0.11,
-      lz,
-      0.022,
-      0.23,
-      0.022,
-      rx,
-      0,
-      rz
-    );
-  });
-  [-0.48, 0, 0.48].forEach((dx) => {
-    addGroupedPart(
-      lambertBatch,
-      cm,
-      SHARED_GEOS.UNIT_BOX,
-      0x3c2518,
-      dx,
-      0.44,
-      0.225,
-      0.44,
-      0.36,
-      0.03
-    );
-    addGroupedPart(
-      lambertBatch,
-      cm,
-      SHARED_GEOS.UNIT_DODECA0,
-      0xd9aa52,
-      dx,
+      0xdca94f,
+      cx + dx + (dx < 0 ? 0.22 : -0.22),
       0.48,
-      0.252,
-      0.018,
-      0.018,
-      0.018
+      0.605,
+      0.016,
+      0.026,
+      0.016,
+      Math.PI / 2,
+      0,
+      0
     );
   });
 
-  addGroupedPart(
-    lambertBatch,
-    cm,
-    SHARED_GEOS.UNIT_CYL,
-    0x3c2518,
-    -0.46,
-    0.695,
-    -0.02,
-    0.078,
-    0.035,
-    0.078
-  );
-  addGroupedPart(
-    basicBatch,
-    cm,
-    SHARED_GEOS.UNIT_CONE4,
-    0xffa654,
-    -0.46,
-    0.83,
-    -0.02,
-    0.082,
-    0.22,
-    0.082,
-    0,
-    0.3,
-    0
-  );
-  addGroupedPart(
-    basicBatch,
-    cm,
-    SHARED_GEOS.UNIT_CONE4,
-    0xff8d42,
-    -0.5,
-    0.78,
-    0.02,
-    0.054,
-    0.14,
-    0.054,
-    0.25,
-    0.8,
-    0.28
-  );
-  addGroupedPart(
-    basicBatch,
-    cm,
-    SHARED_GEOS.UNIT_CONE4,
-    0xffbd75,
-    -0.42,
-    0.77,
-    -0.04,
-    0.048,
-    0.13,
-    0.048,
-    -0.2,
-    -0.5,
-    -0.24
-  );
-  addLampBloom(scene, bloomTex, 2.98 + 0.02, 0.82, -0.35 - 0.46, 0.75, 0xff9f45, 0.68);
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_CYL, 0xc36544, cx - 0.76, 0.89, 0.34, 0.072, 0.2, 0.072);
+  addGroupedPart(basicBatch, fm, shadeGeo, 0xffd796, cx - 0.76, 1.08, 0.34, 0.95, 0.95, 0.95);
+  shadeGeo.dispose();
+  addLampBloom(scene, bloomTex, -cx + 0.76, 1.09, D / 2 - 0.38, 0.92, 0xffcf82, 0.48);
 
-  addGroupedPart(
-    lambertBatch,
-    cm,
-    SHARED_GEOS.UNIT_CYL,
-    0xc26946,
-    0.04,
-    0.73,
-    0.04,
-    0.064,
-    0.1,
-    0.064
-  );
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0x2d2420, cx + 0.04, 0.84, 0.34, 0.46, 0.09, 0.36);
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_CYL, 0x181516, cx + 0.04, 0.895, 0.34, 0.14, 0.014, 0.14);
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_CYL, 0x4d7367, cx + 0.76, 0.89, 0.34, 0.072, 0.2, 0.072);
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_DODECA0, 0x569660, cx + 0.76, 1.04, 0.34, 0.11, 0.1, 0.11);
+
   [
-    [0, 0, 0.19, 0, 0, 0x4f8c5b],
-    [-0.024, 0.01, 0.16, 0.18, 0.22, 0x62a36c],
-    [0.024, -0.01, 0.17, -0.15, -0.24, 0x437a4e],
-    [0.01, 0.024, 0.15, -0.22, 0.12, 0x62a36c],
-    [-0.015, -0.022, 0.14, 0.24, -0.14, 0x4f8c5b]
-  ].forEach(([ox, oz, lh, rx, rz, col]) => {
-    addGroupedPart(
-      lambertBatch,
-      cm,
-      SHARED_GEOS.UNIT_CONE4,
-      col,
-      0.04 + ox,
-      0.78 + lh * 0.42,
-      0.04 + oz,
-      0.024,
-      lh,
-      0.008,
-      rx,
-      0.4,
-      rz
+    [-0.62, 0],
+    [0, 2],
+    [0.62, 1]
+  ].forEach(([ox, v]) => {
+    addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0x3b2417, cx + ox, 1.84, 0.045, 0.52, 0.68, 0.044);
+    addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0xefe5d5, cx + ox, 1.84, 0.074, 0.44, 0.6, 0.012);
+    const art = new THREE.Mesh(
+      SHARED_GEOS.UNIT_PLANE,
+      new THREE.MeshLambertMaterial({ map: artTextures[v] })
     );
+    art.scale.set(0.38, 0.54, 1);
+    art.position.set(-(cx + ox), 1.84, D / 2 - 0.125);
+    art.rotation.y = Math.PI;
+    scene.add(art);
   });
 
-  addGroupedPart(
-    lambertBatch,
-    cm,
-    SHARED_GEOS.UNIT_BOX,
-    0x3c2518,
-    0.46,
-    0.755,
-    0,
-    0.34,
-    0.17,
-    0.2,
-    0,
-    -0.18,
-    0
-  );
-  addGroupedPart(
-    lambertBatch,
-    cm,
-    SHARED_GEOS.UNIT_BOX,
-    0x262220,
-    0.46,
-    0.755,
-    0.1,
-    0.27,
-    0.11,
-    0.016,
-    0,
-    -0.18,
-    0
-  );
-  addGroupedPart(
-    lambertBatch,
-    cm,
-    SHARED_GEOS.UNIT_CYL,
-    0xd9aa52,
-    0.56,
-    0.72,
-    0.112,
-    0.016,
-    0.014,
-    0.016,
-    Math.PI / 2,
-    0,
-    -0.18
-  );
-  addGroupedPart(
-    lambertBatch,
-    cm,
-    SHARED_GEOS.UNIT_CYL,
-    0x1b191a,
-    0.46,
-    0.848,
-    0,
-    0.088,
-    0.012,
-    0.088,
-    0,
-    -0.18,
-    0
-  );
+  [cx - 1.22, cx + 1.22].forEach((sx) => {
+    addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_CYL, 0xdca94f, sx, 1.86, 0.06, 0.048, 0.032, 0.048, Math.PI / 2, 0, 0);
+    addGroupedPart(basicBatch, fm, SHARED_GEOS.UNIT_CYL, 0xffe0a0, sx, 1.94, 0.11, 0.044, 0.14, 0.044);
+    addLampBloom(scene, bloomTex, -sx, 1.94, D / 2 - 0.16, 0.68, 0xffcf82, 0.5);
+  });
 
-  tmpV1.set(W / 2 - 0.035, 1.72, -0.35);
-  const mm = new THREE.Matrix4().compose(tmpV1, tmpQ1, tmpScale);
-  const mRingGeo = new THREE.TorusGeometry(0.45, 0.034, 6, 12);
-  addGroupedPart(lambertBatch, mm, mRingGeo, 0xd9aa52, 0, 0, 0, 1, 1, 1);
-  mRingGeo.dispose();
-
-  const mirrorGlass = new THREE.Mesh(
-    new THREE.CircleGeometry(0.435, 12),
-    new THREE.MeshBasicMaterial({ map: createMirrorGlassTexture() })
-  );
-  mirrorGlass.position.set(W / 2 - 0.04, 1.72, -0.35);
-  mirrorGlass.rotation.y = -Math.PI / 2;
-  scene.add(mirrorGlass);
-
-  tmpV1.set(2.74, 0, -2.58);
-  tmpQ1.copy(ID_QUAT);
-  const pm = new THREE.Matrix4().compose(tmpV1, tmpQ1, tmpScale);
-  addGroupedPart(lambertBatch, pm, SHARED_GEOS.UNIT_CYL, 0xb86240, 0, 0.16, 0, 0.2, 0.32, 0.2);
-  addGroupedPart(lambertBatch, pm, SHARED_GEOS.UNIT_CYL, 0x9b4f31, 0, 0.31, 0, 0.215, 0.045, 0.215);
-  addGroupedPart(lambertBatch, pm, SHARED_GEOS.UNIT_CYL, 0x4f3222, 0, 0.56, 0, 0.025, 0.56, 0.025);
+  const dx = 1.95;
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0x3b2417, dx, 2.24, 0.105, 1.18, 0.09, 0.11);
+  [dx - 0.545, dx + 0.545].forEach((jx) => {
+    addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0x3b2417, jx, 1.095, 0.105, 0.09, 2.19, 0.11);
+  });
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0x623e27, dx, 1.095, 0.092, 1.0, 2.19, 0.042);
   [
-    [0, 0.94, 0, 0.16, 0.26, 0.04, 0.25, 0.2, 0, 0x4c8a56],
-    [-0.16, 0.82, 0.09, 0.14, 0.22, 0.04, 0.4, 0.8, 0.4, 0x5ba164],
-    [0.16, 0.84, -0.06, 0.14, 0.22, 0.04, -0.3, -0.7, -0.45, 0x3f7848],
-    [-0.08, 0.7, -0.14, 0.13, 0.2, 0.04, -0.5, 2.2, 0.2, 0x4c8a56],
-    [0.1, 0.72, 0.15, 0.13, 0.2, 0.04, 0.55, -0.4, -0.3, 0x5ba164]
-  ].forEach(([lx, ly, lz, sx, sy, sz, rx, ry, rz, col]) => {
-    addGroupedPart(
-      lambertBatch,
-      pm,
-      SHARED_GEOS.UNIT_CONE4,
-      col,
-      lx,
-      ly,
-      lz,
-      sx,
-      sy,
-      sz,
-      rx,
-      ry,
-      rz
-    );
+    [dx, 1.56, 0.68, 0.76],
+    [dx, 0.56, 0.68, 0.72]
+  ].forEach(([px, py, pw, ph]) => {
+    addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0x52321e, px, py, 0.122, pw, ph, 0.016);
   });
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_DODECA0, 0xdca94f, dx - 0.36, 1.02, 0.148, 0.036, 0.036, 0.036);
+
+  [
+    [3.15, -3.1, 1.15],
+    [-3.15, 2.95, 1.02],
+    [3.15, 2.95, 1.05]
+  ].forEach(([px, pz, s]) => {
+    fm = makeRoomFrame(px, 0, pz, 0);
+    addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_CYL, 0xc36544, 0, 0.2 * s, 0, 0.23 * s, 0.4 * s, 0.23 * s);
+    addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_CYL, 0x4d3020, 0, 0.66 * s, 0, 0.028 * s, 0.66 * s, 0.028 * s);
+    [
+      [0, 1.08, 0, 0.2, 0.3, 0.25, 0.2, 0, 0x4c8f58],
+      [-0.18, 0.92, 0.12, 0.17, 0.26, 0.42, 0.85, 0.42, 0x5ca666],
+      [0.19, 0.95, -0.08, 0.17, 0.26, -0.35, -0.75, -0.45, 0x3f7c4a],
+      [-0.06, 0.84, -0.16, 0.16, 0.24, -0.45, 0.3, 0.2, 0x54985f],
+      [0.12, 0.8, 0.18, 0.15, 0.22, 0.48, -0.4, -0.3, 0x458551]
+    ].forEach(([lx, ly, lz, sx, sy, rx, ry, rz, c]) => {
+      addGroupedPart(
+        lambertBatch,
+        fm,
+        SHARED_GEOS.UNIT_CONE4,
+        c,
+        lx * s,
+        ly * s,
+        lz * s,
+        sx * s,
+        sy * s,
+        0.05 * s,
+        rx,
+        ry,
+        rz
+      );
+    });
+  });
+
+  const poufGeo = new THREE.CylinderGeometry(0.28, 0.26, 0.16, 10);
+  lambertBatch.add(poufGeo, 0xc7743c, -2.75, 0.082, -1.55);
+  lambertBatch.add(poufGeo, 0x4d7367, 2.75, 0.082, 1.55, 1.05, 0.95, 1.05);
+  poufGeo.dispose();
 }

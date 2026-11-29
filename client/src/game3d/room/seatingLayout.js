@@ -1,21 +1,89 @@
+import * as THREE from 'three';
 import { LIMITS } from '@uno/shared';
 
-export const PILE_Z = 0.12;
-export const PLAYER_EYE_Y = 0.9;
-export const PLAYER_SEAT_Z = 1.85;
+export const PILE_Z = 0.08;
+export const BODY_W = 0.62;
+export const PLAYER_EYE_Y = 0.89;
+export const PLAYER_SEAT_Z = PILE_Z + 1.12;
+export const DRAW_RING_RADIUS = 0.4075;
+export const DRAW_RING_ANGLE = -Math.PI * 0.58;
 
-const RUG_CENTER_Z = 0.16;
+export const MOBILE_CONFIG = Object.freeze({
+  expandThreshold: 2,
+  radiusOffset: -0.03,
+  gapRatio: 0.4,
+  fov: 75,
+  camDepth: -0.07,
+  eyeY: 0.89,
+  deckScale: 1.0,
+  handScale: 1.4,
+  oppCardScale: 0.55,
+  yawFollow: 0.08,
+  pitchParallax: -0.3,
+  handY: -0.36,
+  handDist: 0.6,
+  cardStep: 0.04
+});
 
-export function computeSeatingLayout(players, localId = 'you') {
+export const DESKTOP_CONFIG = Object.freeze({
+  expandThreshold: 2,
+  radiusOffset: 0.0,
+  gapRatio: 0.42,
+  fov: 54,
+  camDepth: 0.0,
+  eyeY: 0.89,
+  deckScale: 0.8,
+  handScale: 1.14,
+  oppCardScale: 0.48,
+  yawFollow: 0.22,
+  pitchParallax: -0.32,
+  handY: -0.29,
+  handDist: 0.54,
+  cardStep: 0.034
+});
+
+export function getResponsiveConfig(aspect) {
+  const safeAspect = Number.isFinite(aspect) && aspect > 0 ? aspect : 16 / 9;
+  const t = THREE.MathUtils.clamp(
+    Math.log(Math.max(0.35, safeAspect) / 0.5) / Math.log(1.65 / 0.5),
+    0,
+    1
+  );
+  const u = t * t * (3 - 2 * t);
+  const out = {};
+  for (const k in MOBILE_CONFIG) {
+    out[k] = THREE.MathUtils.lerp(MOBILE_CONFIG[k], DESKTOP_CONFIG[k], u);
+  }
+  out.expandThreshold = Math.round(out.expandThreshold);
+  return out;
+}
+
+export function computeCircleRadius(playerCount, cfg = null) {
+  const resolved = cfg || getResponsiveConfig(16 / 9);
+  const n = Math.max(2, Math.min(LIMITS.MAX_PLAYERS, Math.round(playerCount)));
+  const chordR = (BODY_W * (1 + resolved.gapRatio)) / (2 * Math.sin(Math.PI / n));
+  const baseR =
+    n === 2
+      ? 0.96
+      : n <= resolved.expandThreshold
+        ? n === 3
+          ? 1.08
+          : 1.18
+        : Math.max(n === 3 ? 1.02 : 1.12, chordR);
+  return Math.max(0.76, baseR + resolved.radiusOffset);
+}
+
+export function computeSeatingLayout(players, localId = 'you', cfg = null) {
   const list = Array.isArray(players) ? players.filter(Boolean) : [];
   if (list.length === 0) {
+    const radius = computeCircleRadius(2, cfg);
     return [
       {
         id: localId,
         name: 'You',
         seatIndex: 0,
         x: 0,
-        z: PLAYER_SEAT_Z,
+        z: PILE_Z + radius,
         rotY: Math.PI,
         ringAngle: 0,
         scale: 1
@@ -24,38 +92,13 @@ export function computeSeatingLayout(players, localId = 'you') {
   }
 
   const count = Math.min(LIMITS.MAX_PLAYERS, list.length);
-  const localIdx = Math.max(
-    0,
-    list.findIndex((p) => p.id === localId)
-  );
-  const ordered = [];
-  for (let i = 0; i < count; i++) {
-    ordered.push(list[(localIdx + i) % count]);
-  }
+  const radius = computeCircleRadius(count, cfg);
 
-  const radius = count <= 4 ? 1.52 : count <= 7 ? 1.72 : 1.92;
-  const avatarScale = count <= 5 ? 1 : count <= 8 ? 0.9 : 0.82;
-
-  return ordered.map((player, idx) => {
-    if (idx === 0) {
-      return {
-        ...player,
-        seatIndex: 0,
-        x: 0,
-        z: PLAYER_SEAT_Z,
-        rotY: Math.PI,
-        ringAngle: 0,
-        scale: 1
-      };
-    }
-
-    const oppCount = count - 1;
-    const t = oppCount === 1 ? 0.5 : (idx - 1) / (oppCount - 1);
-    const spanRad = count <= 3 ? Math.PI * 0.72 : Math.PI * 1.18;
-    const theta = Math.PI - spanRad * 0.5 + t * spanRad;
-    const x = Math.sin(theta) * radius;
-    const z = RUG_CENTER_Z + Math.cos(theta) * radius;
-    const rotY = Math.atan2(-x, PILE_Z + 0.35 - z);
+  return list.slice(0, count).map((player, idx) => {
+    const angle = -(idx / count) * Math.PI * 2;
+    const x = Math.sin(angle) * radius;
+    const z = PILE_Z + Math.cos(angle) * radius;
+    const rotY = Math.atan2(-x, PILE_Z - z);
     const ringAngle = Math.atan2(x, z - PILE_Z);
 
     return {
@@ -65,7 +108,23 @@ export function computeSeatingLayout(players, localId = 'you') {
       z,
       rotY,
       ringAngle,
-      scale: avatarScale
+      scale: 1
     };
   });
+}
+
+// fixed living-room world coordinates on top of the center ring so every player sees the same draw spot
+export function computeDrawPilePose(_seatLayouts = [], cfg = null) {
+  const ds = cfg?.deckScale ?? DESKTOP_CONFIG.deckScale;
+  const ringScale = 0.85 + 0.15 * ds;
+  const radius = DRAW_RING_RADIUS * ringScale;
+  const x = Math.sin(DRAW_RING_ANGLE) * radius;
+  const z = PILE_Z + Math.cos(DRAW_RING_ANGLE) * radius;
+  return {
+    x,
+    z,
+    rotY: 0.12,
+    radius,
+    angle: DRAW_RING_ANGLE
+  };
 }

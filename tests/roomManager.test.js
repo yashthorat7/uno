@@ -47,8 +47,10 @@ describe('roomManager', () => {
     expect(room.settings.roomSize).toBe(2);
   });
 
-  it('supports manual reordering, ready gate, and host migration', () => {
-    const rm = createRoomManager();
+  it('supports manual reordering, ready gate, and keeps host across leave grace until timeout', () => {
+    vi.useFakeTimers();
+    const timedOut = [];
+    const rm = createRoomManager({ onHostTimeout: (r) => timedOut.push(r.code) });
     const room = rm.createRoom(
       's1',
       { id: 'u1', name: 'Host' },
@@ -70,11 +72,18 @@ describe('roomManager', () => {
 
     const left = rm.leaveRoom('s1');
     expect(left.empty).toBe(false);
-    expect(room.hostId).toBe('u3');
-    expect(room.seats[0].isHost).toBe(true);
+    expect(left.hostDeferred).toBe(true);
+    expect(room.hostId).toBe('u1');
+    expect(room.seats.find((s) => s.id === 'u2')?.isHost).toBe(false);
+    expect(room.seats.find((s) => s.id === 'u3')?.isHost).toBe(false);
+
+    vi.advanceTimersByTime(59_999);
+    expect(rm.rooms.has(room.code)).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(timedOut).toEqual([room.code]);
   });
 
-  it('retains lobby and host across disconnect grace and creator rejoin', () => {
+  it('retains lobby and host across leave/disconnect grace and creator rejoin via hostKey', () => {
     const rm = createRoomManager();
     const room = rm.createRoom(
       's1',
@@ -92,13 +101,14 @@ describe('roomManager', () => {
     expect(room.hostId).toBe('u1');
     expect(room.seats[0].isHost).toBe(true);
 
-    const leftEmpty = rm.leaveRoom('s1_new', { keepEmptyLobby: true });
+    const leftEmpty = rm.leaveRoom('s1_new');
     expect(leftEmpty.empty).toBe(true);
-    expect(leftEmpty.retained).toBe(true);
+    expect(leftEmpty.hostDeferred).toBe(true);
     expect(rm.rooms.has(room.code)).toBe(true);
 
     rm.joinRoom('s2', { id: 'u2', name: 'Guest' }, room.code);
-    expect(room.hostId).toBe('u2');
+    expect(room.hostId).toBe('u1');
+    expect(room.seats.find((s) => s.id === 'u2')?.isHost).toBe(false);
 
     const hostBack = rm.joinRoom(
       's1_tab2',
@@ -129,24 +139,24 @@ describe('roomManager', () => {
     expect(rm.kickPlayer('s2', 'u1')).toBeNull();
   });
 
-  it('deletes an empty lobby after 20 seconds unless someone joins in time', () => {
+  it('deletes an empty lobby after 20 seconds unless host rejoins in time', () => {
     vi.useFakeTimers();
     const expired = [];
     const rm = createRoomManager({ onRoomExpired: (room) => expired.push(room.code) });
     const room = rm.createRoom('s1', { id: 'u1', name: 'Host' }, { roomSize: 4 });
 
-    rm.leaveRoom('s1', { keepEmptyLobby: true });
+    rm.leaveRoom('s1');
     expect(rm.rooms.has(room.code)).toBe(true);
 
     vi.advanceTimersByTime(19_000);
     expect(rm.rooms.has(room.code)).toBe(true);
 
-    rm.joinRoom('s2', { id: 'u2', name: 'Guest' }, room.code);
-    vi.advanceTimersByTime(25_000);
+    rm.joinRoom('s1_back', { id: 'u1', name: 'Host' }, room.code);
+    vi.advanceTimersByTime(65_000);
     expect(rm.rooms.has(room.code)).toBe(true);
     expect(expired).toEqual([]);
 
-    rm.leaveRoom('s2', { keepEmptyLobby: true });
+    rm.leaveRoom('s1_back');
     vi.advanceTimersByTime(19_999);
     expect(rm.rooms.has(room.code)).toBe(true);
     vi.advanceTimersByTime(1);
@@ -182,26 +192,24 @@ describe('roomManager', () => {
     expect(expired).toEqual([room.code]);
   });
 
-  it('keeps offline host grace running when a guest rescues an empty lobby before 20 seconds', () => {
+  it('closes the room for remaining guests after host 60s grace expires', () => {
     vi.useFakeTimers();
-    const expiredPlayers = [];
-    const rm = createRoomManager();
+    const closedRooms = [];
+    const rm = createRoomManager({ onHostTimeout: (room) => {
+      closedRooms.push(room.code);
+      rm.disposeRoom(room);
+    } });
     const room = rm.createRoom('s1', { id: 'u1', name: 'Host' }, { roomSize: 4 });
 
-    rm.disconnectPlayer('s1', (res) => expiredPlayers.push(res.playerId));
+    rm.disconnectPlayer('s1');
     vi.advanceTimersByTime(10_000);
     rm.joinRoom('s2', { id: 'u2', name: 'Guest' }, room.code);
 
-    vi.advanceTimersByTime(25_000);
+    vi.advanceTimersByTime(49_999);
     expect(rm.rooms.has(room.code)).toBe(true);
 
-    vi.advanceTimersByTime(90_000);
-    expect(expiredPlayers).toEqual(['u1']);
-    expect(room.hostId).toBe('u2');
-    expect(room.seats.map((s) => s.id)).toEqual(['u2']);
-
-    rm.leaveRoom('s2', { keepEmptyLobby: true });
-    vi.advanceTimersByTime(20_000);
+    vi.advanceTimersByTime(1);
+    expect(closedRooms).toEqual([room.code]);
     expect(rm.rooms.has(room.code)).toBe(false);
   });
 
@@ -287,5 +295,167 @@ describe('roomManager', () => {
     expect(rm.rooms.has(room.code)).toBe(false);
     expect(matchDisposeSpy).toHaveBeenCalledTimes(1);
     expect(voiceRegistry.getPeers(room.code)).toEqual([]);
+  });
+
+  it('closes room for all participants on host timeout, answers host check, and closes prior room on new create', () => {
+    vi.useFakeTimers();
+    let onConnection = null;
+    const roomEvents = [];
+    const io = {
+      sockets: { sockets: new Map() },
+      on(event, fn) {
+        if (event === 'connection') onConnection = fn;
+      },
+      to(target) {
+        return {
+          emit(ev, payload) {
+            roomEvents.push({ target, ev, payload });
+          }
+        };
+      },
+      emit() {}
+    };
+    const rm = createRoomManager();
+    const voiceRegistry = createVoiceRoomRegistry();
+    const voteManager = createVoteManager({
+      onVoteState() {},
+      onKickPassed() {},
+      onPenaltyPassed() {}
+    });
+    registerSocketHandlers(io, rm, voteManager, voiceRegistry);
+
+    const makeSocket = (id, clientId) => {
+      const handlers = new Map();
+      const sock = {
+        id,
+        handshake: { auth: { clientId, token: 'test' } },
+        join() {},
+        leave() {},
+        use() {},
+        on(ev, fn) {
+          handlers.set(ev, fn);
+        },
+        emit() {},
+        disconnect() {},
+        trigger(ev, payload, ack) {
+          handlers.get(ev)?.(payload, ack);
+        }
+      };
+      io.sockets.sockets.set(id, sock);
+      return sock;
+    };
+
+    const s1 = makeSocket('sock-h', 'host1');
+    const s2 = makeSocket('sock-g', 'guest1');
+    onConnection(s1);
+    onConnection(s2);
+
+    s1.trigger(EVENTS.ROOM_CREATE, {
+      settings: { roomSize: 4 },
+      profile: { name: 'Host', hostKey: 'hk_1' }
+    });
+    const [roomA] = rm.rooms.values();
+    s2.trigger(EVENTS.ROOM_JOIN, { code: roomA.code, profile: { name: 'Guest' } });
+
+    s1.trigger(EVENTS.ROOM_LEAVE);
+    expect(rm.rooms.has(roomA.code)).toBe(true);
+
+    let checkRes = null;
+    s1.trigger(EVENTS.ROOM_HOST_CHECK, { code: roomA.code, hostKey: 'hk_1' }, (r) => {
+      checkRes = r;
+    });
+    expect(checkRes).toEqual({ exists: true, code: roomA.code, status: 'lobby' });
+
+    s1.trigger(EVENTS.ROOM_CREATE, {
+      settings: { roomSize: 4 },
+      profile: { name: 'Host', hostKey: 'hk_1' }
+    });
+    expect(rm.rooms.has(roomA.code)).toBe(false);
+    expect(
+      roomEvents.some((e) => e.target === roomA.code && e.ev === EVENTS.ROOM_CLOSED)
+    ).toBe(true);
+
+    const [roomB] = rm.rooms.values();
+    s2.trigger(EVENTS.ROOM_JOIN, { code: roomB.code, profile: { name: 'Guest' } });
+    s1.trigger(EVENTS.ROOM_LEAVE);
+    vi.advanceTimersByTime(60_000);
+    expect(rm.rooms.has(roomB.code)).toBe(false);
+    expect(
+      roomEvents.some((e) => e.target === roomB.code && e.ev === EVENTS.ROOM_CLOSED)
+    ).toBe(true);
+
+    let afterClose = null;
+    s1.trigger(EVENTS.ROOM_HOST_CHECK, { code: roomB.code, hostKey: 'hk_1' }, (r) => {
+      afterClose = r;
+    });
+    expect(afterClose).toEqual({ exists: false });
+  });
+
+  it('promotes next connected player as host during active match instead of closing room', () => {
+    vi.useFakeTimers();
+    let onConnection = null;
+    const roomEvents = [];
+    const io = {
+      sockets: { sockets: new Map() },
+      on(event, fn) {
+        if (event === 'connection') onConnection = fn;
+      },
+      to(target) {
+        return {
+          emit(ev, payload) {
+            roomEvents.push({ target, ev, payload });
+          }
+        };
+      },
+      emit() {}
+    };
+    const rm = createRoomManager();
+    const voiceRegistry = createVoiceRoomRegistry();
+    const voteManager = createVoteManager({
+      onVoteState() {},
+      onKickPassed() {},
+      onPenaltyPassed() {}
+    });
+    registerSocketHandlers(io, rm, voteManager, voiceRegistry);
+
+    const makeSocket = (id, clientId) => {
+      const handlers = new Map();
+      const sock = {
+        id,
+        handshake: { auth: { clientId, token: 'test' } },
+        join() {},
+        leave() {},
+        use() {},
+        on(ev, fn) {
+          handlers.set(ev, fn);
+        },
+        emit() {},
+        disconnect() {},
+        trigger(ev, payload, ack) {
+          handlers.get(ev)?.(payload, ack);
+        }
+      };
+      io.sockets.sockets.set(id, sock);
+      return sock;
+    };
+
+    const s1 = makeSocket('sock-h', 'host1');
+    const s2 = makeSocket('sock-g', 'guest1');
+    onConnection(s1);
+    onConnection(s2);
+
+    s1.trigger(EVENTS.ROOM_CREATE, { settings: { roomSize: 4 }, profile: { name: 'Host' } });
+    const [room] = rm.rooms.values();
+    s2.trigger(EVENTS.ROOM_JOIN, { code: room.code, profile: { name: 'Guest' } });
+    s2.trigger(EVENTS.ROOM_SET_READY);
+    s1.trigger(EVENTS.ROOM_START);
+
+    s1.trigger('disconnect');
+    vi.advanceTimersByTime(60_000);
+
+    expect(rm.rooms.has(room.code)).toBe(true);
+    expect(room.hostId).toBe('guest1');
+    expect(roomEvents.some((e) => e.ev === EVENTS.ROOM_CLOSED)).toBe(false);
+    room.match?.dispose();
   });
 });

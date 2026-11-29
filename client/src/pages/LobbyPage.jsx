@@ -131,9 +131,8 @@ export function LobbyPage() {
     const syncDrag = dragState ? { ...dragState, curX: sess?.curX, curY: sess?.curY } : null;
     const entries = seatSlots.map((seat, i) => {
       const muted = seat
-        ? seat.id === myId
-          ? voice.muted
-          : Boolean(voice.mutedPeers?.[seat.id])
+        ? seat.connected === false ||
+          (seat.id === myId ? voice.muted : Boolean(voice.mutedPeers?.[seat.id]))
         : false;
       return { seat, pt: layout.coords[i], muted };
     });

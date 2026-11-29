@@ -1,4 +1,4 @@
-import { EVENTS, FACE_EMOTES, normalizeRoomCode } from '@uno/shared';
+import { EVENTS, FACE_EMOTES, SINGLE_TAB_LOCK, normalizeRoomCode } from '@uno/shared';
 import { verifyToken } from './auth.js';
 import { config } from './config.js';
 import { createRoomCoordinator } from './roomCoordinator.js';
@@ -24,6 +24,20 @@ export function registerSocketHandlers(
   roomManager.setOnRoomExpired?.((room) => {
     coordinator.cleanupRoomResources(room);
   });
+  roomManager.setOnHostTimeout?.((room) => {
+    if (room.status === 'playing' && roomManager.promoteNextHost?.(room)) {
+      coordinator.broadcastRoomState(room);
+      return;
+    }
+    coordinator.closeRoom(room, 'Host left the room');
+  });
+
+  function closeHostedRooms(playerId, hostKey, excludeCode = null) {
+    const stale = roomManager.findOtherHostedRooms?.(playerId, hostKey, excludeCode) || [];
+    for (const oldRoom of stale) {
+      coordinator.closeRoom(oldRoom, 'Host left the room');
+    }
+  }
 
   function startRoomMatch(room) {
     room.match = createUnoMatch(room.seats, room.settings, {
@@ -45,17 +59,19 @@ export function registerSocketHandlers(
 
   io.on('connection', (socket) => {
     const clientId = String(socket.handshake.auth?.clientId || socket.id).slice(0, 48);
-    const prevSocket = activeSocketsByClient.get(clientId);
-    if (prevSocket && prevSocket.id !== socket.id) {
-      const prevRoom = roomManager.leaveRoom(prevSocket.id, { keepEmptyLobby: true });
-      if (prevRoom) {
-        prevSocket.leave(prevRoom.room.code);
-        coordinator.finalizeDeparture(prevRoom);
+    if (SINGLE_TAB_LOCK) {
+      const prevSocket = activeSocketsByClient.get(clientId);
+      if (prevSocket && prevSocket.id !== socket.id) {
+        const prevRoom = roomManager.leaveRoom(prevSocket.id, { keepEmptyLobby: true });
+        if (prevRoom) {
+          prevSocket.leave(prevRoom.room.code);
+          coordinator.finalizeDeparture(prevRoom);
+        }
+        prevSocket.emit(EVENTS.TAB_REPLACED);
+        prevSocket.disconnect(true);
       }
-      prevSocket.emit(EVENTS.TAB_REPLACED);
-      prevSocket.disconnect(true);
+      activeSocketsByClient.set(clientId, socket);
     }
-    activeSocketsByClient.set(clientId, socket);
 
     socket.use((packet, next) => {
       if (packet?.[0] === EVENTS.AUTH_CHECK) {
@@ -83,7 +99,8 @@ export function registerSocketHandlers(
     });
 
     socket.on(EVENTS.ROOM_CREATE, ({ settings, profile } = {}) => {
-      const prev = roomManager.leaveRoom(socket.id);
+      closeHostedRooms(clientId, profile?.hostKey);
+      const prev = roomManager.leaveRoom(socket.id, { forceRemove: true });
       if (prev) {
         socket.leave(prev.room.code);
         coordinator.finalizeDeparture(prev);
@@ -97,8 +114,13 @@ export function registerSocketHandlers(
     socket.on(EVENTS.ROOM_JOIN, ({ code, profile } = {}) => {
       const cleanCode = normalizeRoomCode(code);
       const current = roomManager.getRoomBySocket(socket.id);
-      if (current && current.room.code !== cleanCode) {
-        const prev = roomManager.leaveRoom(socket.id, { keepEmptyLobby: true });
+      if (
+        current &&
+        current.room.code !== cleanCode &&
+        current.room.hostId !== clientId &&
+        current.room.creatorId !== clientId
+      ) {
+        const prev = roomManager.leaveRoom(socket.id, { forceRemove: true, keepEmptyLobby: true });
         if (prev) {
           socket.leave(prev.room.code);
           coordinator.finalizeDeparture(prev);
@@ -111,9 +133,20 @@ export function registerSocketHandlers(
         return;
       }
 
+      closeHostedRooms(clientId, profile?.hostKey, res.room.code);
       socket.join(res.room.code);
       coordinator.broadcastRoomState(res.room);
       coordinator.syncActiveMatchToSocket(socket, res.room, clientId);
+    });
+
+    socket.on(EVENTS.ROOM_HOST_CHECK, (payload, ack) => {
+      if (typeof ack !== 'function') return;
+      const room = roomManager.findHostedRoom?.({
+        code: payload?.code,
+        playerId: clientId,
+        hostKey: payload?.hostKey
+      });
+      ack(room ? { exists: true, code: room.code, status: room.status } : { exists: false });
     });
 
     socket.on(EVENTS.ROOM_LEAVE, () => {
@@ -218,11 +251,19 @@ export function registerSocketHandlers(
       if (res.kind === 'uno') {
         io.to(found.room.code).emit(EVENTS.GAME_UNO_BANNER, {
           playerId: res.playerId,
-          playerName: res.playerName
+          playerName: res.playerName,
+          unoVulnerableId: res.unoVulnerableId ?? null
         });
         return;
       }
       coordinator.emitDelta(found.room, res);
+    });
+
+    socket.on(EVENTS.GAME_CATCH_UNO, () => {
+      const found = roomManager.getRoomBySocket(socket.id);
+      if (!found?.room.match) return;
+      const res = found.room.match.catchUno(found.playerId);
+      if (res) coordinator.emitDelta(found.room, res);
     });
 
     socket.on(EVENTS.VOTE_START, ({ targetId, kind } = {}) => {
@@ -297,10 +338,14 @@ export function registerSocketHandlers(
     });
 
     socket.on('disconnect', () => {
-      if (activeSocketsByClient.get(clientId) === socket) {
+      if (SINGLE_TAB_LOCK && activeSocketsByClient.get(clientId) === socket) {
         activeSocketsByClient.delete(clientId);
       }
-      roomManager.disconnectPlayer(socket.id, coordinator.finalizeDeparture);
+      const disc = roomManager.disconnectPlayer(socket.id, coordinator.finalizeDeparture);
+      if (disc?.hostDeferred) {
+        coordinator.syncVoiceLeave(disc.room.code, disc.playerId);
+        coordinator.broadcastRoomState(disc.room);
+      }
     });
   });
 }

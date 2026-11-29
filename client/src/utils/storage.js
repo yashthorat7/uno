@@ -1,9 +1,10 @@
-import { LIMITS, normalizeRoomCode } from '@uno/shared';
+import { LIMITS, SINGLE_TAB_LOCK, normalizeRoomCode } from '@uno/shared';
 
 const STORAGE_PREFIX = 'uno:v1:';
 const TAB_ID_KEY = 'uno:tabId';
 const PENDING_ROOM_KEY = 'uno:pendingRoom';
 const LAST_ROOM_KEY = 'lastRoom';
+const SESSION_LAST_ROOM_KEY = `${STORAGE_PREFIX}${LAST_ROOM_KEY}`;
 let cachedClientId = null;
 
 export function getClientId() {
@@ -27,7 +28,17 @@ export function createHostKey() {
 }
 
 export function readLastRoom() {
-  const saved = readStorage(LAST_ROOM_KEY, null);
+  let saved = null;
+  if (SINGLE_TAB_LOCK) {
+    saved = readStorage(LAST_ROOM_KEY, null);
+  } else {
+    try {
+      const raw = window.sessionStorage.getItem(SESSION_LAST_ROOM_KEY);
+      saved = raw ? JSON.parse(raw) : null;
+    } catch {
+      saved = null;
+    }
+  }
   if (!saved || typeof saved.code !== 'string' || !saved.code) return null;
   return {
     code: saved.code.toUpperCase(),
@@ -38,11 +49,20 @@ export function readLastRoom() {
 
 export function writeLastRoom(data) {
   if (!data?.code) return;
-  writeStorage(LAST_ROOM_KEY, {
+  const payload = {
     code: String(data.code).toUpperCase(),
     hostKey: data.hostKey || null,
     isHost: Boolean(data.isHost)
-  });
+  };
+  if (SINGLE_TAB_LOCK) {
+    writeStorage(LAST_ROOM_KEY, payload);
+    return;
+  }
+  try {
+    window.sessionStorage.setItem(SESSION_LAST_ROOM_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore sessionStorage restriction
+  }
 }
 
 export function clearLastRoom(expectedCode = '') {
@@ -50,7 +70,15 @@ export function clearLastRoom(expectedCode = '') {
     const cur = readLastRoom();
     if (!cur || cur.code !== String(expectedCode).toUpperCase()) return;
   }
-  removeStorage(LAST_ROOM_KEY);
+  if (SINGLE_TAB_LOCK) {
+    removeStorage(LAST_ROOM_KEY);
+    return;
+  }
+  try {
+    window.sessionStorage.removeItem(SESSION_LAST_ROOM_KEY);
+  } catch {
+    // ignore sessionStorage restriction
+  }
 }
 
 export function readRoomFromUrl(maxLen = LIMITS.ROOM_CODE_LEN) {

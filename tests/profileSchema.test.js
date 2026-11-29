@@ -3,6 +3,7 @@ import {
   AVATAR_CATEGORIES,
   BANYAN_COLORS,
   CUTE_ANIMAL_NAMES,
+  DEFAULT_AVATAR_CONFIG,
   EYE_NATURAL_PALETTE,
   LIMITS,
   TOWEL_COLORS,
@@ -14,8 +15,10 @@ import {
 } from '@uno/shared';
 
 describe('avatar and animal name randomizers', () => {
-  it('keeps all cute animal names between 4 and 8 letters', () => {
-    expect(CUTE_ANIMAL_NAMES.length).toBeGreaterThan(10);
+  it('keeps all cute animal names unique and between 4 and 8 letters', () => {
+    expect(CUTE_ANIMAL_NAMES.length).toBeGreaterThanOrEqual(50);
+    expect(CUTE_ANIMAL_NAMES.length).toBeLessThanOrEqual(60);
+    expect(new Set(CUTE_ANIMAL_NAMES).size).toBe(CUTE_ANIMAL_NAMES.length);
     for (const name of CUTE_ANIMAL_NAMES) {
       expect(name.length).toBeGreaterThanOrEqual(4);
       expect(name.length).toBeLessThanOrEqual(8);
@@ -31,7 +34,8 @@ describe('avatar and animal name randomizers', () => {
   it('generates valid randomized avatars covering all AVATAR_CATEGORIES', () => {
     for (let i = 0; i < 40; i++) {
       const cfg = createRandomAvatarConfig();
-      expect(Object.keys(cfg)).toEqual(AVATAR_CATEGORIES.map((c) => c.id));
+      expect(Object.keys(cfg)).toEqual([...AVATAR_CATEGORIES.map((c) => c.id), 'eyes']);
+      expect(cfg.eyes).toEqual(DEFAULT_AVATAR_CONFIG.eyes);
       for (const cat of AVATAR_CATEGORIES) {
         const slot = cfg[cat.id];
         const minS = cat.hasNone ? 0 : 1;
@@ -48,7 +52,6 @@ describe('avatar and animal name randomizers', () => {
     expect(AVATAR_CATEGORIES.map((c) => c.id)).toEqual([
       'skin',
       'head',
-      'eyes',
       'face',
       'body',
       'wrist',
@@ -58,8 +61,6 @@ describe('avatar and animal name randomizers', () => {
     expect(isEyesHiddenByFace(10)).toBe(false);
     expect(isEyesHiddenByFace(11)).toBe(false);
     expect(getAvailableColors('head', 0)).toEqual([]);
-    expect(getAvailableColors('eyes', 1)).toEqual(EYE_NATURAL_PALETTE);
-    expect(getAvailableColors('eyes', 7)).toEqual(EYE_NATURAL_PALETTE);
     expect(getAvailableColors('body', 10)).toEqual(BANYAN_COLORS);
     expect(getAvailableColors('legs', 7)).toEqual(TOWEL_COLORS);
     expect(EYE_NATURAL_PALETTE).not.toContain('#E53935');

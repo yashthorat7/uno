@@ -1,4 +1,5 @@
 import {
+  CUTE_ANIMAL_NAMES,
   DEFAULT_ROOM_SETTINGS,
   LIMITS,
   MISTAKE_MODES,
@@ -13,15 +14,14 @@ import {
 } from '@uno/shared';
 import { eventBus } from '@/utils/eventBus.js';
 
-const BOT_NAMES = ['Koala', 'Otter', 'Milo', 'Fox', 'Luna', 'Pip', 'Bram', 'Zoe', 'Kai'];
-
-function makeBotAvatar(idx) {
-  let seed = (idx + 1) * 0.137;
-  const rng = () => {
-    seed = (seed * 9.301 + 0.49297) % 1;
-    return seed;
-  };
-  return createRandomAvatarConfig(rng);
+function pickUniqueBotNames(count, excludeName) {
+  const blocked = (excludeName || '').trim().toLowerCase();
+  const pool = CUTE_ANIMAL_NAMES.filter((n) => n.toLowerCase() !== blocked);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return Array.from({ length: count }, (_, i) => pool[i % pool.length]);
 }
 
 function pickBotWildColor(hand) {
@@ -71,12 +71,13 @@ export function createBotMatch({
       ready: true
     })
   ];
+  const botNames = pickUniqueBotNames(count - 1, playerName);
   for (let i = 0; i < count - 1; i++) {
     seats.push(
       createSeat({
         id: `bot_${i + 1}`,
-        name: BOT_NAMES[i % BOT_NAMES.length],
-        avatarConfig: makeBotAvatar(i),
+        name: botNames[i],
+        avatarConfig: createRandomAvatarConfig(),
         isHost: false,
         isBot: true,
         ready: true
@@ -85,6 +86,7 @@ export function createBotMatch({
   }
 
   let botTimer = null;
+  let unoTimer = null;
 
   function emitHumanDelta(res) {
     const clean = { ...res };
@@ -103,13 +105,34 @@ export function createBotMatch({
     }
   }
 
-  function scheduleNextBotTurn() {
+  function scheduleUnoReaction(res) {
+    clearTimeout(unoTimer);
+    unoTimer = null;
+    const vulnId = res?.unoVulnerableId;
+    if (!vulnId || match.isOver()) return;
+    if (vulnId === playerId) {
+      if (Math.random() < 0.7) {
+        unoTimer = setTimeout(() => {
+          if (match.isOver() || match.getUnoVulnerableId() !== playerId) return;
+          const catcher = seats.find((s) => s.id !== playerId && match.getHand(s.id).length > 0);
+          if (catcher) dispatchCatchUno(catcher.id);
+        }, 1800);
+      }
+      return;
+    }
+    unoTimer = setTimeout(() => {
+      if (match.isOver() || match.getUnoVulnerableId() !== vulnId) return;
+      dispatchCallUno(vulnId);
+    }, 1700);
+  }
+
+  function scheduleNextBotTurn(extraDelayMs = 0) {
     clearTimeout(botTimer);
     botTimer = null;
     if (match.isOver()) return;
     const turnId = match.getTurnSeatId();
     if (turnId && turnId !== playerId) {
-      botTimer = setTimeout(() => runBotTurn(turnId), 780 + Math.random() * 420);
+      botTimer = setTimeout(() => runBotTurn(turnId), 5000 + Math.random() * 3500 + extraDelayMs);
     }
   }
 
@@ -129,7 +152,8 @@ export function createBotMatch({
       return;
     }
     emitHumanDelta(res);
-    scheduleNextBotTurn();
+    scheduleUnoReaction(res);
+    scheduleNextBotTurn(res.unoVulnerableId ? 1400 : 0);
   }
 
   function dispatchDraw(actorId) {
@@ -151,10 +175,19 @@ export function createBotMatch({
     const res = match.callUno(actorId);
     if (!res) return;
     if (res.kind === 'uno') {
-      eventBus.emit('game:uno', { playerId: res.playerId, playerName: res.playerName });
+      eventBus.emit('game:uno', {
+        playerId: res.playerId,
+        playerName: res.playerName,
+        unoVulnerableId: res.unoVulnerableId ?? null
+      });
       return;
     }
     emitHumanDelta(res);
+  }
+
+  function dispatchCatchUno(catcherId) {
+    const res = match.catchUno(catcherId);
+    if (res) emitHumanDelta(res);
   }
 
   function runBotTurn(botId) {
@@ -194,20 +227,22 @@ export function createBotMatch({
 
     const drawnRes = dispatchDraw(botId);
     if (!match.isOver() && match.getTurnSeatId() === botId && drawnRes) {
+      clearTimeout(botTimer);
       const updated = match.getHand(botId);
       const newest = updated[updated.length - 1];
-      if (newest && (fullFreedom || isLegalPlay(newest, top, activeColor))) {
-        botTimer = setTimeout(() => {
-          if (match.isOver() || match.getTurnSeatId() !== botId) return;
+      botTimer = setTimeout(() => {
+        botTimer = null;
+        if (match.isOver() || match.getTurnSeatId() !== botId) return;
+        if (newest && (fullFreedom || isLegalPlay(newest, top, activeColor))) {
           if (updated.length === 2) dispatchCallUno(botId);
           dispatchPlay(botId, {
             cardIds: [newest.id],
             wildColor: newest.color === 'wild' ? pickBotWildColor(updated) : null
           });
-        }, 420);
-      } else {
-        dispatchPass(botId);
-      }
+        } else {
+          dispatchPass(botId);
+        }
+      }, 1800 + Math.random() * 1400);
     }
   }
 
@@ -219,6 +254,7 @@ export function createBotMatch({
     draw: () => dispatchDraw(playerId),
     pass: () => dispatchPass(playerId),
     callUno: () => dispatchCallUno(playerId),
+    catchUno: () => dispatchCatchUno(playerId),
     penalizeTarget: (targetId) => {
       const victim = targetId || match.getLastActorId();
       if (!victim || victim === playerId) return;
@@ -227,7 +263,9 @@ export function createBotMatch({
     },
     dispose: () => {
       clearTimeout(botTimer);
+      clearTimeout(unoTimer);
       botTimer = null;
+      unoTimer = null;
       match.dispose();
     }
   };

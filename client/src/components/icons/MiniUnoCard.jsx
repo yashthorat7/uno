@@ -95,8 +95,20 @@ export function MiniUnoCard({ item }) {
     );
   }
 
+  const wrapWrong = (svg) =>
+    action === 'wrong' ? (
+      <div className="flex items-center gap-2 shrink-0">
+        <span className="text-[14px] font-medium text-[#FF6B6B] tabular-nums">
+          {item?.penalty || '+2'}
+        </span>
+        {svg}
+      </div>
+    ) : (
+      svg
+    );
+
   if (val === 'wild' || val === 'wild4') {
-    return (
+    return wrapWrong(
       <svg className="w-[34px] h-[48px] shrink-0" viewBox="0 0 36 52">
         <defs>
           <clipPath id={`wc_${uid}`}>
@@ -118,7 +130,7 @@ export function MiniUnoCard({ item }) {
           ry="17.5"
           transform="rotate(24 18 26)"
           fill="none"
-          stroke={item?.color ? colorHex : '#FFFFFF'}
+          stroke={item?.color && item.color !== 'wild' ? colorHex : '#FFFFFF'}
           strokeWidth="2"
         />
         {val === 'wild4' && (
@@ -142,7 +154,7 @@ export function MiniUnoCard({ item }) {
     );
   }
 
-  return (
+  return wrapWrong(
     <svg className="w-[34px] h-[48px] shrink-0" viewBox="0 0 36 52">
       <rect x="1.5" y="1.5" width="33" height="49" rx="6" fill="#FFFFFF" />
       <rect x="3.5" y="3.5" width="29" height="45" rx="4" fill={colorHex} />

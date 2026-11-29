@@ -20,7 +20,7 @@ import { requestGyroPermission } from '@/utils/gyro.js';
 import { tapHaptic } from '@/utils/haptics.js';
 import { clearAllStorage } from '@/utils/storage.js';
 
-const TURN_C = 2 * Math.PI * 21;
+const TURN_C = 2 * Math.PI * 22.5;
 
 export function QuickSettings({
   variant = 'light',
@@ -74,33 +74,48 @@ export function QuickSettings({
       ref={wrapRef}
       className={
         isGlass
-          ? 'fixed top-[max(0.7rem,env(safe-area-inset-top))] right-[max(0.7rem,env(safe-area-inset-right))] sm:top-3.5 sm:right-3.5 z-30 w-[38px] h-[38px]'
+          ? 'fixed top-[max(12px,env(safe-area-inset-top))] right-[max(12px,env(safe-area-inset-right))] sm:top-3.5 sm:right-3.5 z-30 w-[38px] h-[38px]'
           : 'relative w-[46px] h-[46px] shrink-0'
       }
     >
       {isGlass && turnTimer && (
         <svg
-          viewBox="0 0 46 46"
+          viewBox="0 0 50 50"
           aria-hidden="true"
-          className={`pointer-events-none absolute -top-[3.5px] -right-[3.5px] w-[45px] h-[45px] -rotate-90 transition-opacity duration-200 z-10 ${
+          style={
+            turnTimer.isMyTurn
+              ? {
+                  filter: turnTimer.urgent
+                    ? 'drop-shadow(0 0 5px rgba(255, 59, 48, 0.55))'
+                    : 'drop-shadow(0 0 4px rgba(247, 181, 0, 0.45))'
+                }
+              : undefined
+          }
+          className={`pointer-events-none absolute -top-[6px] -right-[6px] w-[50px] h-[50px] -rotate-90 transition-opacity duration-200 z-20 ${
             showTurnRing ? 'opacity-100' : 'opacity-0'
           }`}
         >
           <circle
-            cx="23"
-            cy="23"
-            r="21"
+            cx="25"
+            cy="25"
+            r="22.5"
             fill="none"
-            stroke="rgba(255,255,255,0.12)"
-            strokeWidth="2.2"
+            stroke="rgba(16, 18, 28, 0.28)"
+            strokeWidth="2.6"
           />
           <circle
-            cx="23"
-            cy="23"
-            r="21"
+            cx="25"
+            cy="25"
+            r="22.5"
             fill="none"
-            stroke={turnTimer.urgent ? '#FF3B30' : '#F7B500'}
-            strokeWidth="2.2"
+            stroke={
+              turnTimer.urgent
+                ? '#FF3B30'
+                : turnTimer.isMyTurn === false
+                  ? 'rgba(255,255,255,0.78)'
+                  : '#F7B500'
+            }
+            strokeWidth="2.6"
             strokeLinecap="round"
             strokeDasharray={TURN_C.toFixed(2)}
             strokeDashoffset={turnOffset.toFixed(2)}
@@ -116,11 +131,11 @@ export function QuickSettings({
         <div
           className={`absolute flex flex-col justify-between ${
             isGlass
-              ? 'top-[2.5px] right-[2.5px] w-[128px] h-[154px]'
+              ? 'top-0 right-0 w-[134px] h-[160px] pb-[3px]'
               : 'top-[3px] right-[3px] w-[184px] h-[136px]'
           }`}
         >
-          <div className="flex items-center justify-between">
+          <div className={`flex items-center justify-between ${isGlass ? 'h-9 pl-[3px]' : ''}`}>
             <button
               type="button"
               aria-label="SFX"
@@ -182,7 +197,7 @@ export function QuickSettings({
               }}
               className={`shrink-0 flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-transform ${
                 isGlass
-                  ? 'w-[30px] h-[30px] rounded-full text-white/90'
+                  ? 'w-9 h-9 rounded-full text-white/90'
                   : 'w-9 h-9 rounded-[11px] bg-white text-[#1E202B]'
               }`}
             >
@@ -197,7 +212,7 @@ export function QuickSettings({
           <div
             className={`qs-reveal flex items-center justify-between ${
               isGlass
-                ? 'h-[34px] rounded-[9px] bg-white/[0.06] pl-2.5 pr-1'
+                ? 'mx-[3px] h-[34px] rounded-[9px] bg-white/[0.06] pl-2.5 pr-1'
                 : 'h-10 rounded-[11px] bg-[#F2F4F9] pl-3 pr-1'
             }`}
           >
@@ -235,7 +250,7 @@ export function QuickSettings({
           <div
             className={`qs-reveal relative grid grid-cols-3 p-1 ${
               isGlass
-                ? 'h-[34px] rounded-[9px] bg-white/[0.06]'
+                ? 'mx-[3px] h-[34px] rounded-[9px] bg-white/[0.06]'
                 : 'h-10 rounded-[11px] bg-[#F2F4F9]'
             }`}
           >
@@ -271,7 +286,7 @@ export function QuickSettings({
           </div>
 
           {inGame && (
-            <div className="qs-reveal grid grid-cols-2 gap-1">
+            <div className="qs-reveal mx-[3px] grid grid-cols-2 gap-1">
               <button
                 type="button"
                 aria-label="Recenter"

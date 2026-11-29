@@ -6,9 +6,9 @@ const ROWS = 7;
 const CELL_W = 256;
 const CELL_H = 384;
 
-const CARD_W = 0.265;
-const CARD_H = 0.39;
-const CARD_D = 0.0024;
+export const CARD_W = 0.265;
+export const CARD_H = 0.39;
+export const CARD_D = 0.0024;
 const CARD_R = 0.022;
 const CARD_FONT = '"Archivo", "Fredoka", sans-serif';
 
@@ -283,8 +283,8 @@ export function createCardAtlas(anisotropy = 8) {
 
   const singleMat = new THREE.MeshLambertMaterial({
     map: atlasTex,
-    emissive: 0x151110,
-    emissiveIntensity: 0.23
+    emissive: 0x161210,
+    emissiveIntensity: 0.24
   });
 
   const baseGeo = buildRoundedCardBase();

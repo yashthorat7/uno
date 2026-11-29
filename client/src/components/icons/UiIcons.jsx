@@ -3,7 +3,7 @@ function PublicSvgIcon({ src, className = 'w-5 h-5' }) {
   return (
     <span
       aria-hidden="true"
-      className={`inline-block shrink-0 bg-current ${className}`}
+      className={`block shrink-0 bg-current ${className}`}
       style={{
         WebkitMaskImage: maskUrl,
         maskImage: maskUrl,
@@ -108,7 +108,7 @@ export function GameEmojiIcon({ id, className = 'w-4 h-4' }) {
   return <PublicSvgIcon src={`emojis/${id}.svg`} className={className} />;
 }
 
-export function HandDrawIcon({ className = 'w-10 h-10 sm:w-11 sm:h-11' }) {
+export function HandDrawIcon({ className = 'w-14 h-14 sm:w-[62px] sm:h-[62px]' }) {
   return (
     <img
       src="/svg/art/hand-draw.svg"

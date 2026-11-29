@@ -1,9 +1,46 @@
 import * as THREE from 'three';
 import partData from './data/avatarPartData.json' with { type: 'json' };
 
-function makeLathe(pairs, segs = 16, phiStart = 0, phiLength = Math.PI * 2) {
+const { latheProfiles: LP, tubeSpecs: TS, headScale: HEAD_SCALE } = partData;
+const HEAD_PROFILE = LP.head;
+const HEAD_SX = HEAD_SCALE[0];
+const HEAD_SZ = HEAD_SCALE[2];
+
+export const UPPER_ARM_LEN = 0.175;
+export const FORE_ARM_LEN = 0.215;
+
+export function getHeadSurfaceFrame(yRel, theta) {
+  let r = HEAD_PROFILE[0][0];
+  let drdy = 0;
+  for (let i = 0; i < HEAD_PROFILE.length - 1; i++) {
+    const [r0, y0] = HEAD_PROFILE[i];
+    const [r1, y1] = HEAD_PROFILE[i + 1];
+    if ((yRel >= y0 && yRel <= y1) || i === HEAD_PROFILE.length - 2) {
+      const dy = Math.max(1e-5, y1 - y0);
+      const t = THREE.MathUtils.clamp((yRel - y0) / dy, 0, 1);
+      r = THREE.MathUtils.lerp(r0, r1, t);
+      drdy = (r1 - r0) / dy;
+      break;
+    }
+  }
+
+  const sinT = Math.sin(theta);
+  const cosT = Math.cos(theta);
+  const pos = new THREE.Vector3(sinT * r * HEAD_SX, yRel, cosT * r * HEAD_SZ);
+  const normal = new THREE.Vector3(sinT / HEAD_SX, -drdy, cosT / HEAD_SZ).normalize();
+
+  const upRef = new THREE.Vector3(0, 1, 0);
+  const right = new THREE.Vector3().crossVectors(upRef, normal).normalize();
+  const up = new THREE.Vector3().crossVectors(normal, right).normalize();
+  const basis = new THREE.Matrix4().makeBasis(right, up, normal);
+  const quat = new THREE.Quaternion().setFromRotationMatrix(basis);
+
+  return { pos, normal, right, up, quat };
+}
+
+function makeLathe(pairs, segs = 22, phiStart = Math.PI, phiLength = Math.PI * 2) {
   const geo = new THREE.LatheGeometry(
-    pairs.map(([r, y]) => new THREE.Vector2(r, y)),
+    pairs.map(([r, y]) => new THREE.Vector2(Math.max(0.0008, r), y)),
     segs,
     phiStart,
     phiLength
@@ -27,10 +64,10 @@ function makeTube({ pts, rStart, rEnd, steps = 6, radial = 10, capStart = true, 
   const t0 = curve.getTangent(0).normalize();
   const tn = curve.getTangent(1).normalize();
   if (capStart) {
-    rings.push({ p: basePts[0].clone().addScaledVector(t0, -rStart * 0.85), r: 0.002, t: t0 });
+    rings.push({ p: basePts[0].clone().addScaledVector(t0, -rStart * 0.88), r: 0.001, t: t0 });
     rings.push({
       p: basePts[0].clone().addScaledVector(t0, -rStart * 0.52),
-      r: rStart * 0.74,
+      r: rStart * 0.72,
       t: t0
     });
   }
@@ -40,10 +77,10 @@ function makeTube({ pts, rStart, rEnd, steps = 6, radial = 10, capStart = true, 
   if (capEnd) {
     rings.push({
       p: basePts[steps].clone().addScaledVector(tn, rEnd * 0.52),
-      r: rEnd * 0.74,
+      r: rEnd * 0.72,
       t: tn
     });
-    rings.push({ p: basePts[steps].clone().addScaledVector(tn, rEnd * 0.85), r: 0.002, t: tn });
+    rings.push({ p: basePts[steps].clone().addScaledVector(tn, rEnd * 0.88), r: 0.001, t: tn });
   }
 
   const frames = [];
@@ -89,6 +126,119 @@ function makeTube({ pts, rStart, rEnd, steps = 6, radial = 10, capStart = true, 
   return geo;
 }
 
+function makeExtrudedPillEye(rx = 0.02, ry = 0.035) {
+  const h = Math.max(0.0005, ry - rx);
+  const shape = new THREE.Shape();
+  shape.moveTo(-rx, -h);
+  shape.absarc(0, -h, rx, Math.PI, Math.PI * 2, false);
+  shape.lineTo(rx, h);
+  shape.absarc(0, h, rx, 0, Math.PI, false);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.016,
+    bevelEnabled: true,
+    bevelThickness: 0.004,
+    bevelSize: 0.003,
+    bevelSegments: 2,
+    curveSegments: 10
+  });
+  geo.translate(0, 0, -0.011);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function makeFlushSmileGeo() {
+  const pairs = [
+    [-0.22, -0.055],
+    [-0.11, -0.072],
+    [0.0, -0.078],
+    [0.11, -0.072],
+    [0.22, -0.055]
+  ];
+  const pts = pairs.map(([th, yRel]) => {
+    const f = getHeadSurfaceFrame(yRel, th);
+    const p = f.pos.clone().addScaledVector(f.normal, 0.005);
+    return [p.x, p.y, p.z];
+  });
+  return makeTube({ pts, rStart: 0.0064, rEnd: 0.0064, steps: 12, radial: 8 });
+}
+
+function makeCurvedKangarooPocket() {
+  const segsU = 10;
+  const segsV = 5;
+  const pos = [];
+  const idx = [];
+  const stride = segsU + 1;
+  const halfAngle = 0.45;
+
+  const buildLayer = (rOffset) => {
+    const base = pos.length / 3;
+    for (let v = 0; v <= segsV; v++) {
+      const tv = v / segsV;
+      const y = THREE.MathUtils.lerp(0.055, 0.168, tv);
+      const span = halfAngle * (1.0 - 0.18 * tv);
+      const rTorso = THREE.MathUtils.lerp(0.218, 0.21, tv) + rOffset;
+      for (let u = 0; u <= segsU; u++) {
+        const s = (u / segsU - 0.5) * 2;
+        const phi = s * span;
+        const bulge = (1 - s * s) * Math.sin(tv * Math.PI) * 0.012;
+        const r = rTorso + bulge;
+        pos.push(Math.sin(phi) * r * 1.04, y, Math.cos(phi) * r * 0.87);
+      }
+    }
+    return base;
+  };
+
+  const frontB = buildLayer(0.012);
+  const backB = buildLayer(-0.004);
+
+  for (let v = 0; v < segsV; v++) {
+    for (let u = 0; u < segsU; u++) {
+      const a = frontB + v * stride + u;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      idx.push(a, b, d, a, d, c);
+      const ba = backB + v * stride + u;
+      const bb = ba + 1;
+      const bc = ba + stride;
+      const bd = bc + 1;
+      idx.push(ba, bd, bb, ba, bc, bd);
+    }
+  }
+  for (let u = 0; u < segsU; u++) {
+    const ta = frontB + segsV * stride + u;
+    const tb = ta + 1;
+    const ba = backB + segsV * stride + u;
+    const bb = ba + 1;
+    idx.push(ta, tb, bb, ta, bb, ba);
+    const da = frontB + u;
+    const db = da + 1;
+    const bda = backB + u;
+    const bdb = bda + 1;
+    idx.push(da, bdb, db, da, bda, bdb);
+  }
+  for (let v = 0; v < segsV; v++) {
+    const la = frontB + v * stride;
+    const lc = la + stride;
+    const bla = backB + v * stride;
+    const blc = bla + stride;
+    idx.push(la, lc, blc, la, blc, bla);
+    const ra = frontB + v * stride + segsU;
+    const rc = ra + stride;
+    const bra = backB + v * stride + segsU;
+    const brc = bra + stride;
+    idx.push(ra, brc, rc, ra, bra, brc);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function makeProfileCutoutGeo(profile, segs, scaleX, scaleZ, isCutout) {
   const rows = profile.length;
   const pos = [];
@@ -123,14 +273,20 @@ function makeProfileCutoutGeo(profile, segs, scaleX, scaleZ, isCutout) {
   return geo;
 }
 
-const { latheProfiles: LP, tubeSpecs: TS } = partData;
-
 let cachedGeos = null;
 
 export function getAvatarGeos() {
   if (cachedGeos) return cachedGeos;
 
   const tubes = Object.fromEntries(Object.entries(TS).map(([key, spec]) => [key, makeTube(spec)]));
+
+  const headGeo = makeLathe(LP.head, 24, Math.PI, Math.PI * 2);
+  headGeo.scale(HEAD_SX, 1.0, HEAD_SZ);
+  headGeo.computeVertexNormals();
+
+  const torsoGeo = makeLathe(LP.torso, 22, Math.PI, Math.PI * 2);
+  torsoGeo.scale(1.04, 1.0, 0.87);
+  torsoGeo.computeVertexNormals();
 
   cachedGeos = {
     sphere: new THREE.SphereGeometry(1, 14, 10),
@@ -139,61 +295,65 @@ export function getAvatarGeos() {
     cyl: new THREE.CylinderGeometry(1, 1, 1, 12),
     cone: new THREE.ConeGeometry(1, 1, 12),
 
-    head: makeLathe(LP.head, 16),
+    head: headGeo,
     nose: new THREE.SphereGeometry(1, 12, 10),
-    hairCap: makeLathe(LP.hairCap, 16),
+    eyePill: makeExtrudedPillEye(0.02, 0.035),
+    smile: makeFlushSmileGeo(),
+    hairCap: makeLathe(LP.hairCap, 18),
     longHairShell: makeLathe(LP.longHairShell, 14, Math.PI * 0.44, Math.PI * 1.12),
 
-    capDome: new THREE.SphereGeometry(0.226, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.42),
-    capBrim: new THREE.CylinderGeometry(0.192, 0.204, 0.018, 14, 1, false, -0.74, 1.48),
-    beanieBand: new THREE.TorusGeometry(0.212, 0.028, 8, 16),
-    bucketCrown: new THREE.CylinderGeometry(0.195, 0.224, 0.115, 16),
-    bucketBrim: new THREE.CylinderGeometry(0.218, 0.295, 0.02, 16),
+    capDome: new THREE.SphereGeometry(0.232, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.42),
+    capBrim: new THREE.CylinderGeometry(0.196, 0.208, 0.018, 14, 1, false, -0.74, 1.48),
+    beanieBand: new THREE.TorusGeometry(0.218, 0.028, 8, 16),
+    bucketCrown: new THREE.CylinderGeometry(0.2, 0.23, 0.115, 16),
+    bucketBrim: new THREE.CylinderGeometry(0.222, 0.3, 0.02, 16),
     monkeyCap: makeProfileCutoutGeo(
       LP.monkeyCap,
       28,
-      1,
-      0.98,
-      (cx, cy, cz) => cz > 0.04 && (cx / 0.114) ** 2 + ((cy - 0.002) / 0.094) ** 2 < 1
+      1.01,
+      0.95,
+      (cx, cy, cz) => cz > 0.04 && (cx / 0.118) ** 2 + ((cy - 0.002) / 0.096) ** 2 < 1
     ),
-    monkeyRing: new THREE.TorusGeometry(0.118, 0.02, 8, 22),
-    monkeyNeck: new THREE.TorusGeometry(0.138, 0.024, 8, 16),
-    headband: new THREE.TorusGeometry(0.246, 0.018, 8, 20, Math.PI),
+    monkeyRing: new THREE.TorusGeometry(0.122, 0.02, 8, 22),
+    monkeyNeck: new THREE.TorusGeometry(0.142, 0.024, 8, 16),
+    headband: new THREE.TorusGeometry(0.252, 0.018, 8, 20, Math.PI),
     earcup: new THREE.CylinderGeometry(0.068, 0.068, 0.042, 14),
     earpad: new THREE.TorusGeometry(0.066, 0.018, 8, 14),
 
-    torso: makeLathe(LP.torso, 16),
-    banyanCloth: makeProfileCutoutGeo(LP.banyan, 24, 1.04, 0.86, (cx, cy, cz) => {
-      const scoop = cz > 0.03 && cy > 0.33 && Math.abs(cx) < 0.09;
+    torso: torsoGeo,
+    hoodieHem: new THREE.TorusGeometry(0.208, 0.017, 8, 22),
+    pocket: makeCurvedKangarooPocket(),
+    hoodCollar: new THREE.TorusGeometry(0.114, 0.036, 10, 20),
+    banyanCloth: makeProfileCutoutGeo(LP.banyan, 24, 1.04, 0.87, (cx, cy, cz) => {
+      const scoop = cz > 0.03 && cy > 0.32 && Math.abs(cx) < 0.09;
       const tear1 = cz > 0.04 && ((cx + 0.075) / 0.052) ** 2 + ((cy - 0.13) / 0.055) ** 2 < 1;
-      const tear2 = cz > 0.04 && ((cx - 0.095) / 0.045) ** 2 + ((cy - 0.26) / 0.042) ** 2 < 1;
+      const tear2 = cz > 0.04 && ((cx - 0.095) / 0.045) ** 2 + ((cy - 0.25) / 0.042) ** 2 < 1;
       return scoop || tear1 || tear2;
     }),
-    torsoBand: makeLathe(LP.torsoBand, 16),
-    vestShell: makeLathe(LP.vestShell, 16, Math.PI * 0.14, Math.PI * 1.72),
+    torsoBand: makeLathe(LP.torsoBand, 18),
+    vestShell: makeLathe(LP.vestShell, 18, Math.PI * 0.14, Math.PI * 1.72),
     skirtFlare: makeLathe(LP.skirtFlare, 16),
     towelWrap: makeLathe(LP.towelWrap, 16),
-    towelRoll: new THREE.TorusGeometry(0.246, 0.022, 8, 18),
-    neck: new THREE.CylinderGeometry(0.056, 0.068, 0.135, 12),
+    towelRoll: new THREE.TorusGeometry(0.244, 0.022, 8, 18),
+    neck: new THREE.CylinderGeometry(0.056, 0.068, 0.12, 14),
     collar: new THREE.TorusGeometry(0.088, 0.019, 8, 14),
-    hoodCollar: new THREE.TorusGeometry(0.106, 0.034, 8, 14),
     scarfRing: new THREE.TorusGeometry(0.104, 0.036, 8, 16),
-    cuff: new THREE.TorusGeometry(0.049, 0.011, 7, 12),
-    foot: makeLathe(LP.foot, 12),
+    cuff: new THREE.TorusGeometry(0.055, 0.012, 7, 14),
+    wristCuff: new THREE.TorusGeometry(0.046, 0.011, 7, 14),
+    foot: makeLathe(LP.foot, 14, Math.PI),
     oxygenCup: makeLathe(LP.oxygenCup, 14),
     ...tubes,
 
-    smile: new THREE.TorusGeometry(0.028, 0.0065, 6, 12, Math.PI * 0.84),
     eyeArc: new THREE.TorusGeometry(0.024, 0.006, 6, 12, Math.PI * 0.85),
     openGrin: new THREE.CircleGeometry(0.03, 12, Math.PI, Math.PI),
     glassRim: new THREE.TorusGeometry(0.042, 0.0065, 7, 14),
     glassLens: new THREE.CircleGeometry(0.039, 14),
     squareRim: new THREE.TorusGeometry(0.042, 0.0065, 7, 4),
-    visorBand: new THREE.CylinderGeometry(0.218, 0.218, 0.066, 14, 1, false, -0.68, 1.36),
-    lowerMask: new THREE.CylinderGeometry(0.214, 0.202, 0.112, 14, 1, false, -0.62, 1.24),
-    beardWrap: new THREE.CylinderGeometry(0.214, 0.188, 0.115, 14, 1, false, -0.72, 1.44),
+    visorBand: new THREE.CylinderGeometry(0.222, 0.222, 0.066, 14, 1, false, -0.68, 1.36),
+    lowerMask: new THREE.CylinderGeometry(0.218, 0.206, 0.112, 14, 1, false, -0.62, 1.24),
+    beardWrap: new THREE.CylinderGeometry(0.218, 0.192, 0.115, 14, 1, false, -0.72, 1.44),
     fullMask: new THREE.SphereGeometry(
-      0.218,
+      0.222,
       14,
       10,
       Math.PI * 0.16,
@@ -202,7 +362,7 @@ export function getAvatarGeos() {
       Math.PI * 0.66
     ),
     strap: new THREE.TorusGeometry(0.048, 0.012, 7, 12),
-    shadowPlane: new THREE.PlaneGeometry(1.06, 0.94)
+    shadowPlane: new THREE.PlaneGeometry(1.02, 0.88)
   };
 
   return cachedGeos;
@@ -217,9 +377,9 @@ export function createSoftShadowTex() {
   c.width = c.height = 128;
   const ctx = c.getContext('2d');
   const g = ctx.createRadialGradient(64, 64, 14, 64, 64, 60);
-  g.addColorStop(0, 'rgba(20, 24, 42, 0.26)');
-  g.addColorStop(0.56, 'rgba(20, 24, 42, 0.09)');
-  g.addColorStop(1, 'rgba(20, 24, 42, 0)');
+  g.addColorStop(0, 'rgba(30, 32, 43, 0.22)');
+  g.addColorStop(0.55, 'rgba(30, 32, 43, 0.08)');
+  g.addColorStop(1, 'rgba(30, 32, 43, 0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 128, 128);
   const tex = new THREE.CanvasTexture(c);

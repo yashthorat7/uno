@@ -1,248 +1,124 @@
 import * as THREE from 'three';
-import { SHARED_GEOS } from '../../core/scratch.js';
-import { addGroupedPart, addLampBloom } from '../roomHelpers.js';
-import { createArtPrintTexture } from '../roomTextures.js';
+import { ID_QUAT, SHARED_GEOS, tmpM4, tmpScale, tmpV1 } from '../../core/scratch.js';
+import { addGroupedPart, addLampBloom, makeRoomFrame } from '../roomHelpers.js';
 
-export function buildAlcoveAndSofa(lambertBatch, D) {
-  const pm = new THREE.Matrix4().makeTranslation(0, 0, -D / 2 + 0.025);
-  addGroupedPart(lambertBatch, pm, SHARED_GEOS.UNIT_PLANE, 0x7c6050, 0, 0.74, 0, 2.24, 1.48, 1);
-  const alcArchGeo = new THREE.CircleGeometry(1.12, 10, 0, Math.PI);
-  const archTrimGeo = new THREE.TorusGeometry(1.12, 0.036, 5, 10, Math.PI);
-  addGroupedPart(lambertBatch, pm, alcArchGeo, 0x7c6050, 0, 1.48, 0, 1, 1, 1);
-  addGroupedPart(lambertBatch, pm, archTrimGeo, 0x3c2518, 0, 1.48, 0.025, 1, 1, 1);
-  [-1.12, 1.12].forEach((px) => {
+export function buildFeatureWallSofa(lambertBatch, basicBatch, scene, bloomTex, artTextures, D) {
+  let fm = makeRoomFrame(0, 0, -D / 2 + 0.055, 0);
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0x4a3123, 0, 1.92, 0, 2.68, 1.96, 0.036);
+  for (let i = -8; i <= 8; i++) {
     addGroupedPart(
       lambertBatch,
-      pm,
+      fm,
       SHARED_GEOS.UNIT_BOX,
-      0x3c2518,
-      px,
-      0.74,
-      0.025,
+      i % 2 ? 0x623e27 : 0x6f472e,
+      i * 0.155,
+      1.92,
+      0.04,
       0.072,
-      1.48,
-      0.058
+      1.9,
+      0.04
     );
-  });
-  alcArchGeo.dispose();
-  archTrimGeo.dispose();
-
-  addGroupedPart(
-    lambertBatch,
-    pm,
-    SHARED_GEOS.UNIT_BOX,
-    0x4b301f,
-    0,
-    1.48,
-    0.09,
-    1.42,
-    0.042,
-    0.18
-  );
-  addGroupedPart(
-    lambertBatch,
-    pm,
-    SHARED_GEOS.UNIT_CYL,
-    0xb85e40,
-    -0.44,
-    1.56,
-    0.09,
-    0.052,
-    0.11,
-    0.052
-  );
-  addGroupedPart(
-    lambertBatch,
-    pm,
-    SHARED_GEOS.UNIT_DODECA0,
-    0x528d5d,
-    -0.44,
-    1.64,
-    0.09,
-    0.068,
-    0.056,
-    0.068
-  );
-  addGroupedPart(
-    lambertBatch,
-    pm,
-    SHARED_GEOS.UNIT_BOX,
-    0xc96444,
-    0.34,
-    1.525,
-    0.09,
-    0.22,
-    0.048,
-    0.14,
-    0,
-    0.14,
-    0
-  );
-  addGroupedPart(
-    lambertBatch,
-    pm,
-    SHARED_GEOS.UNIT_BOX,
-    0x4a685d,
-    0.36,
-    1.565,
-    0.09,
-    0.18,
-    0.036,
-    0.12,
-    0,
-    -0.1,
-    0
-  );
-
-  pm.makeTranslation(0, 0, -2.54);
-  addGroupedPart(lambertBatch, pm, SHARED_GEOS.UNIT_BOX, 0x6b5a52, 0, 0.24, 0, 2.16, 0.24, 0.84);
-  addGroupedPart(lambertBatch, pm, SHARED_GEOS.UNIT_BOX, 0x3c2518, 0, 0.115, 0, 2.14, 0.045, 0.8);
-  [
-    [-0.96, -0.33, 0.08, -0.08],
-    [-0.96, 0.33, -0.08, -0.08],
-    [0.96, -0.33, 0.08, 0.08],
-    [0.96, 0.33, -0.08, 0.08]
-  ].forEach(([lx, lz, rx, rz]) => {
-    addGroupedPart(
-      lambertBatch,
-      pm,
-      SHARED_GEOS.UNIT_CYL,
-      0x3c2518,
-      lx,
-      0.06,
-      lz,
-      0.028,
-      0.13,
-      0.028,
-      rx,
-      0,
-      rz
-    );
-  });
-
-  const cushionTopGeo = new THREE.CylinderGeometry(0.46, 0.56, 0.16, 6);
-  [-0.48, 0.48].forEach((cx) => {
-    addGroupedPart(
-      lambertBatch,
-      pm,
-      SHARED_GEOS.UNIT_BOX,
-      0x7c695f,
-      cx,
-      0.41,
-      0.03,
-      0.92,
-      0.15,
-      0.76
-    );
-    addGroupedPart(
-      lambertBatch,
-      pm,
-      cushionTopGeo,
-      0x857166,
-      cx,
-      0.485,
-      0.03,
-      0.82,
-      0.22,
-      0.68,
-      0,
-      Math.PI / 6,
-      0
-    );
-    addGroupedPart(
-      lambertBatch,
-      pm,
-      SHARED_GEOS.UNIT_BOX,
-      0x7c695f,
-      cx,
-      0.66,
-      -0.26,
-      0.9,
-      0.46,
-      0.22,
-      -0.14,
-      0,
-      0
-    );
-  });
-  cushionTopGeo.dispose();
-
-  addGroupedPart(lambertBatch, pm, SHARED_GEOS.UNIT_BOX, 0x6b5a52, 0, 0.6, -0.37, 2.18, 0.56, 0.16);
-  [-1.06, 1.06].forEach((ax) => {
-    addGroupedPart(lambertBatch, pm, SHARED_GEOS.UNIT_BOX, 0x6b5a52, ax, 0.44, 0, 0.22, 0.34, 0.84);
-    addGroupedPart(
-      lambertBatch,
-      pm,
-      SHARED_GEOS.UNIT_CYL,
-      0x6b5a52,
-      ax,
-      0.61,
-      0,
-      0.115,
-      0.84,
-      0.115,
-      Math.PI / 2,
-      0,
-      0
-    );
-  });
+  }
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0x3b2417, 0, 1.96, 0.17, 1.76, 0.054, 0.21);
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_CYL, 0xc36544, -0.58, 2.048, 0.17, 0.058, 0.12, 0.058);
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_DODECA0, 0x4d8c59, -0.58, 2.14, 0.17, 0.085, 0.075, 0.085);
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0x2e6478, 0.42, 2.018, 0.17, 0.24, 0.058, 0.16, 0, 0.15, 0);
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0xd8a346, 0.44, 2.07, 0.17, 0.19, 0.044, 0.13, 0, -0.1, 0);
 
   [
-    { x: -0.74, y: 0.61, z: -0.05, col: 0xc96444, rz: 0.22, ry: 0.28 },
-    { x: 0.02, y: 0.6, z: -0.08, col: 0xd9a848, rz: -0.08, ry: 0.04 },
-    { x: 0.72, y: 0.61, z: -0.06, col: 0x56776a, rz: -0.24, ry: -0.25 }
-  ].forEach((p) => {
-    addGroupedPart(
-      lambertBatch,
-      pm,
-      SHARED_GEOS.UNIT_DODECA0,
-      p.col,
-      p.x,
-      p.y,
-      p.z,
-      0.21,
-      0.19,
-      0.095,
-      -0.18,
-      p.ry,
-      p.rz
-    );
-  });
-
-  [
-    [0xb85c3e, 1.04, 0.725, 0.05, 0.34, 0.05, 0.56, -0.1],
-    [0xa85035, 1.19, 0.48, 0.05, 0.05, 0.46, 0.54, 0.05],
-    [0xb85c3e, 0.91, 0.58, 0.05, 0.05, 0.26, 0.52, -0.08],
-    [0xe3d3bc, 1.2, 0.23, 0.05, 0.045, 0.04, 0.54, 0.05]
-  ].forEach(([col, x, y, z, sx, sy, sz, rz]) => {
-    addGroupedPart(lambertBatch, pm, SHARED_GEOS.UNIT_BOX, col, x, y, z, sx, sy, sz, 0, 0, rz);
-  });
-}
-
-export function buildArcLampAndWallArt(lambertBatch, basicBatch, scene, bloomTex, D) {
-  const pm = new THREE.Matrix4().makeTranslation(1.76, 0, -2.55);
-  addGroupedPart(lambertBatch, pm, SHARED_GEOS.UNIT_CYL, 0x3c2518, 0, 0.03, 0, 0.2, 0.06, 0.2);
-  addGroupedPart(lambertBatch, pm, SHARED_GEOS.UNIT_CYL, 0xd9aa52, 0, 0.88, 0, 0.022, 1.72, 0.022);
-  const aCurveGeo = new THREE.TorusGeometry(0.36, 0.018, 5, 8, Math.PI * 0.85);
-  addGroupedPart(lambertBatch, pm, aCurveGeo, 0xd9aa52, -0.36, 1.72, 0.14, 1, 1, 1, 0, -0.35, 0);
-  aCurveGeo.dispose();
-  const aShadeGeo = new THREE.CylinderGeometry(0.11, 0.22, 0.23, 8);
-  addGroupedPart(basicBatch, pm, aShadeGeo, 0xffd185, -0.62, 1.74, 0.24, 1, 1, 1);
-  aShadeGeo.dispose();
-  addLampBloom(scene, bloomTex, 1.76 - 0.62, 1.72, -2.55 + 0.24, 1.18, 0xffd188, 0.55);
-
-  [
-    [-1.82, 1.66, 0],
-    [1.82, 1.66, 1]
+    [-2.28, 1.84, 0],
+    [2.28, 1.84, 1]
   ].forEach(([px, py, v]) => {
-    lambertBatch.add(SHARED_GEOS.UNIT_BOX, 0x3c2518, px, py, -D / 2 + 0.03, 0.54, 0.7, 0.036);
-    lambertBatch.add(SHARED_GEOS.UNIT_BOX, 0xeae0cf, px, py, -D / 2 + 0.044, 0.48, 0.64, 0.012);
+    lambertBatch.add(SHARED_GEOS.UNIT_BOX, 0x3b2417, px, py, -D / 2 + 0.045, 0.62, 0.8, 0.046);
+    lambertBatch.add(SHARED_GEOS.UNIT_BOX, 0xefe5d5, px, py, -D / 2 + 0.075, 0.54, 0.72, 0.012);
     const art = new THREE.Mesh(
       SHARED_GEOS.UNIT_PLANE,
-      new THREE.MeshLambertMaterial({ map: createArtPrintTexture(v) })
+      new THREE.MeshLambertMaterial({ map: artTextures[v] })
     );
-    art.scale.set(0.41, 0.56, 1);
-    art.position.set(px, py, -D / 2 + 0.052);
+    art.scale.set(0.46, 0.64, 1);
+    art.position.set(px, py, -D / 2 + 0.086);
     scene.add(art);
   });
+
+  fm = makeRoomFrame(0, 0, -3.14, 0);
+  [-1.04, 1.04].forEach((lx) => {
+    [-0.34, 0.34].forEach((lz) => {
+      addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_CYL, 0x352014, lx, 0.05, lz, 0.032, 0.1, 0.032);
+    });
+  });
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0x382216, 0, 0.125, 0, 2.2, 0.05, 0.84);
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0x5c4f49, 0, 0.246, 0.01, 2.2, 0.186, 0.86);
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0x5c4f49, 0, 0.621, -0.38, 2.2, 0.558, 0.14);
+  [-0.73, 0, 0.73].forEach((cx) => {
+    addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0x76645a, cx, 0.422, 0.055, 0.7, 0.158, 0.76);
+    addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0x76645a, cx, 0.715, -0.225, 0.69, 0.44, 0.18, -0.14, 0, 0);
+  });
+  [-1.235, 1.235].forEach((ax) => {
+    addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0x5c4f49, ax, 0.33, 0, 0.24, 0.46, 0.9);
+    addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_CYL, 0x675850, ax, 0.562, 0, 0.122, 0.86, 0.122, Math.PI / 2, 0, 0);
+  });
+  [
+    [-0.86, 0.62, -0.01, 0xd16845, 0.3, 0.22],
+    [0.06, 0.6, -0.05, 0xe3af4b, 0.06, -0.08],
+    [0.84, 0.62, -0.02, 0x527d6e, -0.28, -0.24]
+  ].forEach(([x, y, z, col, ry, rz]) => {
+    addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_DODECA0, col, x, y, z, 0.2, 0.18, 0.09, -0.18, ry, rz);
+  });
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0xc3603f, 1.235, 0.7, 0.05, 0.27, 0.026, 0.52);
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0xb05436, 1.376, 0.455, 0.05, 0.03, 0.47, 0.5);
+  addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_BOX, 0xb8583a, 1.094, 0.61, 0.05, 0.026, 0.16, 0.48);
+
+  const shadeGeo = new THREE.CylinderGeometry(0.11, 0.18, 0.22, 10);
+  [-1.82, 1.82].forEach((tx) => {
+    fm = makeRoomFrame(tx, 0, -3.22, 0);
+    addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_CYL, 0x3b2417, 0, 0.025, 0, 0.2, 0.05, 0.2);
+    addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_CYL, 0x4b2f1e, 0, 0.285, 0, 0.055, 0.47, 0.055);
+    addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_CYL, 0x6c452c, 0, 0.545, 0, 0.28, 0.048, 0.28);
+    addGroupedPart(lambertBatch, fm, SHARED_GEOS.UNIT_CYL, 0xc97b55, 0, 0.67, 0, 0.078, 0.2, 0.078);
+    addGroupedPart(basicBatch, fm, shadeGeo, 0xffd796, 0, 0.87, 0);
+    addLampBloom(scene, bloomTex, tx, 0.88, -3.22, 0.95, 0xffcf82, 0.5);
+  });
+  shadeGeo.dispose();
+
+  const fairyPts = [];
+  const fairyData = [];
+  for (let i = 0; i <= 32; i++) {
+    const t = i / 32;
+    const x = -3.4 + t * 6.8;
+    const y = 2.68 - Math.sin(((t * 2) % 1) * Math.PI) * 0.28;
+    fairyPts.push(new THREE.Vector3(x, y, -D / 2 + 0.14));
+    if (i > 0 && i < 32 && i % 2 === 0) {
+      fairyData.push({ x, y: y - 0.028, z: -D / 2 + 0.16, p: i * 0.72 });
+    }
+  }
+  scene.add(
+    new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(fairyPts),
+      new THREE.LineBasicMaterial({ color: 0x3b2c23 })
+    )
+  );
+  const fairyInst = new THREE.InstancedMesh(
+    SHARED_GEOS.UNIT_DODECA0,
+    new THREE.MeshBasicMaterial({ color: 0xffdf8e }),
+    fairyData.length
+  );
+  fairyData.forEach((b, idx) => {
+    tmpV1.set(b.x, b.y, b.z);
+    tmpScale.setScalar(0.028);
+    tmpM4.compose(tmpV1, ID_QUAT, tmpScale);
+    fairyInst.setMatrixAt(idx, tmpM4);
+  });
+  fairyInst.instanceMatrix.needsUpdate = true;
+  scene.add(fairyInst);
+
+  return function updateFairyLights(sec) {
+    for (let i = 0; i < fairyData.length; i++) {
+      const b = fairyData[i];
+      tmpV1.set(b.x, b.y, b.z);
+      tmpScale.setScalar(0.028 * (0.84 + Math.sin(sec * 2.4 + b.p) * 0.22));
+      tmpM4.compose(tmpV1, ID_QUAT, tmpScale);
+      fairyInst.setMatrixAt(i, tmpM4);
+    }
+    fairyInst.instanceMatrix.needsUpdate = true;
+  };
 }

@@ -141,7 +141,7 @@ export function LobbySeatOverlay({
                     : isSelected
                       ? 'bg-white border-[#1E202B]'
                       : 'bg-white border-[#1E202B]/12'
-                } ${muted ? 'text-[#1E202B]/45' : 'text-[#1E202B]'}`}
+                } ${muted || seat.connected === false ? 'text-[#1E202B]/45' : 'text-[#1E202B]'}`}
               >
                 <span>{seat.name}</span>
                 {muted && (

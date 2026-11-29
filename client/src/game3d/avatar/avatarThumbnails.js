@@ -3,7 +3,7 @@ import { getAvailableColors, sanitizeAvatarConfig } from '@uno/shared';
 import { buildSharedGeoSet, disposeSceneObject } from '../core/scratch.js';
 import { createWebGLViewport } from '../core/viewport.js';
 import { getAvatarSharedSet } from './avatarGeos.js';
-import { buildIsolatedEyesPreview, buildStylizedAvatar } from './avatarModel.js';
+import { buildStylizedAvatar } from './avatarModel.js';
 import presets from './data/avatarPresets.json' with { type: 'json' };
 
 const THUMB_SIZE = 160;
@@ -85,10 +85,9 @@ export function createThumbnailRenderer() {
     const key = `${catId}|${styleIdx}`;
     if (STATIC_THUMB_CACHE.has(key)) return STATIC_THUMB_CACHE.get(key);
 
-    const previewObj =
-      catId === 'eyes'
-        ? buildIsolatedEyesPreview(styleIdx, getShowcaseColor(catId, styleIdx))
-        : buildStylizedAvatar(buildThumbConfig(catId, styleIdx), { batched: false }).root;
+    const previewObj = buildStylizedAvatar(buildThumbConfig(catId, styleIdx), {
+      batched: false
+    }).root;
 
     scene.add(previewObj);
 

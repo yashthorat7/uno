@@ -40,27 +40,30 @@ export function stepCardTweens(activeTweens, dt, scene, resolveTargetWorld) {
     }
 
     if (tw.bounceIllegal) {
-      if (p < 0.38) {
-        const u = easeOutCubic(p / 0.38);
+      if (p < 0.36) {
+        const u = easeOutCubic(p / 0.36);
         evalCubicBezier(tw.sPos, tw.ePos, tw.arcHeight, u, tw.mesh.position);
         tw.mesh.quaternion.copy(tw.sQuat).slerp(tw.eQuat, u);
-      } else if (p < 0.6) {
+        tw.mesh.scale.lerpVectors(tw.sScale, tw.eScale, u);
+      } else if (p < 0.64) {
         if (!tw.midFired) {
           tw.midFired = true;
           tw.onMidPoint?.();
         }
-        const s = (p - 0.38) / 0.22;
+        const s = (p - 0.36) / 0.28;
         const shake = Math.sin(s * Math.PI * 5) * 0.022 * (1 - s * 0.3);
         tw.mesh.position.copy(tw.ePos);
         tw.mesh.position.x += shake;
-        tw.mesh.position.y += 0.018 * Math.sin(s * Math.PI);
+        tw.mesh.position.y += 0.016 + 0.018 * Math.sin(s * Math.PI);
+        tw.mesh.scale.copy(tw.eScale);
         tmpE1.set(0, 0, shake * 4.2, 'YXZ');
         tmpQ1.setFromEuler(tmpE1);
         tw.mesh.quaternion.copy(tw.eQuat).multiply(tmpQ1);
       } else {
-        const u = easeInOutCubic((p - 0.6) / 0.4);
+        const u = easeInOutCubic((p - 0.64) / 0.36);
         evalCubicBezier(tw.ePos, tw.sPos, tw.arcHeight * 0.62, u, tw.mesh.position);
         tw.mesh.quaternion.copy(tw.eQuat).slerp(tw.sQuat, u);
+        tw.mesh.scale.lerpVectors(tw.eScale, tw.sScale, u);
       }
     } else {
       const u = easeInOutCubic(p);

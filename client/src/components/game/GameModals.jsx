@@ -13,14 +13,17 @@ const VALUE_LABEL = {
 };
 
 function formatMove(item) {
-  const color = item.color ? `${COLOR_LABEL[item.color] || item.color} ` : '';
+  const color =
+    item.color && item.color !== 'wild' ? `${COLOR_LABEL[item.color] || item.color} ` : '';
   const val = VALUE_LABEL[item.value] || item.value || '';
   if (item.action === 'open') return `Opened ${color}${val}`;
   if (item.action === 'drew') {
     const n = Number.parseInt(String(item.value).replace('+', ''), 10) || 1;
     return `Drew ${n} ${n === 1 ? 'card' : 'cards'}`;
   }
+  if (item.action === 'wrong') return `Wrong ${color}${val}`;
   if (item.action === 'penalty') return `Penalty ${item.value || '+2'}`;
+  if (item.action === 'caught') return `Caught ${item.value || '+2'}`;
   if (item.action === 'timeout') return `Timeout ${item.value || '+1'}`;
   if (item.action === 'passed') return 'Passed turn';
   if (item.action === 'wild')
@@ -32,7 +35,7 @@ function formatMove(item) {
 export function MoveHistoryModal({ open, onClose }) {
   const history = useGameStore((s) => s.history);
   const opponents = useGameStore((s) => s.opponents);
-  const visible = history.slice(0, Math.max(5, opponents.length + 1));
+  const visible = history.slice(0, Math.max(1, opponents.length + 1));
 
   return (
     <GlassModal open={open} onClose={onClose} ariaLabel="Move History">

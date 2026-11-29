@@ -90,7 +90,6 @@ const META_BY_CAT = Object.freeze({
 export const AVATAR_CATEGORIES = Object.freeze([
   { id: 'skin', label: 'Skin', colors: SKIN_PALETTE, count: 1, hasNone: false },
   { id: 'head', label: 'Head', colors: HEAD_PALETTE, count: HEAD_META.length, hasNone: true },
-  { id: 'eyes', label: 'Eyes', colors: EYE_PALETTE, count: EYES_META.length - 1, hasNone: false },
   { id: 'face', label: 'Face', colors: FACE_PALETTE, count: FACE_META.length - 1, hasNone: false },
   {
     id: 'body',
@@ -166,6 +165,7 @@ export function sanitizeAvatarConfig(config = {}) {
         : validPool[0] || def.c;
     out[cat.id] = { s, c };
   }
+  out.eyes = { ...DEFAULT_AVATAR_CONFIG.eyes };
   return out;
 }
 

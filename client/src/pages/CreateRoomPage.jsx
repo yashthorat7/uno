@@ -16,21 +16,23 @@ export function CreateRoomPage({ mode = 'multiplayer', onBack }) {
   const createRoom = useRoomStore((s) => s.createRoom);
   const startBotsMatch = useRoomStore((s) => s.startBotsMatch);
   const roomError = useRoomStore((s) => s.roomError);
+  const setRoomError = useRoomStore((s) => s.setRoomError);
 
   const [draft, setDraft] = useState(() => ({ ...roomPrefs }));
   const [busy, setBusy] = useState(false);
   const dots = useCyclingDots(busy);
 
   useEffect(() => {
+    setRoomError(null);
+  }, [setRoomError]);
+
+  useEffect(() => {
     if (roomError) setBusy(false);
   }, [roomError]);
 
   function handlePatch(patch) {
-    setDraft((prev) => {
-      const next = { ...prev, ...patch };
-      updateRoomPrefs(patch);
-      return next;
-    });
+    setDraft((prev) => ({ ...prev, ...patch }));
+    updateRoomPrefs(patch);
   }
 
   function handleSubmit() {
@@ -62,7 +64,12 @@ export function CreateRoomPage({ mode = 'multiplayer', onBack }) {
         </section>
 
         <div className="relative z-20 max-w-sm mx-auto w-full shrink-0 pt-2">
-          <PushButton color={isBots ? 'red' : 'blue'} onClick={handleSubmit}>
+          <PushButton
+            color={isBots ? 'red' : 'blue'}
+            disabled={busy}
+            keepOpacity
+            onClick={handleSubmit}
+          >
             <span className="relative">
               {baseLabel}
               {busy && dots > 0 && (

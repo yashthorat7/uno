@@ -124,7 +124,12 @@ export function createLobbyStage(container) {
           slot.holder.remove(slot.rig.root);
           disposeSceneObject(slot.rig.root, sharedSet);
         }
-        slot.rig = buildStylizedAvatar(cfg, { batched: true, mutedDim: dim, ghost: !seat });
+        slot.rig = buildStylizedAvatar(cfg, {
+          batched: true,
+          mutedDim: dim,
+          ghost: !seat,
+          pose: 'relaxed'
+        });
         slot.rig.root.position.set(0, 0, -0.08);
         slot.holder.add(slot.rig.root);
         slot.sh.material = seat ? shadowMat : shadowGhostMat;
@@ -176,6 +181,7 @@ export function createLobbyStage(container) {
         const breath = 1 + Math.sin(sec * 2.1 + slot.seed) * 0.018;
         slot.rig.upper.scale.set(breath, 1, breath);
         slot.rig.headGrp.rotation.y = Math.sin(sec * 0.85 + slot.seed) * 0.14;
+        slot.rig.updateArms?.(dt, sec);
       } else {
         slot.rig.upper.scale.set(1, 1, 1);
         slot.rig.headGrp.rotation.y = 0;

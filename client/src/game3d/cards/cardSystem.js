@@ -2,8 +2,6 @@ import * as THREE from 'three';
 import { LIMITS, canTwinMerge } from '@uno/shared';
 import {
   HIT_PLANE_MAT,
-  SCALE_AI,
-  SCALE_HAND,
   SCALE_TABLE,
   SHARED_GEOS,
   tmpE1,
@@ -14,11 +12,14 @@ import {
   tmpV2,
   tmpV3
 } from '../core/scratch.js';
-import { PILE_Z } from '../room/seatingLayout.js';
+import { DEFAULT_PITCH } from '../interaction/gazeController.js';
+import { PILE_Z, getResponsiveConfig } from '../room/seatingLayout.js';
+import { CARD_D, CARD_H, CARD_W } from './cardAtlas.js';
 import { stepCardTweens } from './cardTweens.js';
 
-const STACK_STEP = 0.0028;
+const STACK_STEP = 0.004;
 const MAX_OPP_CARDS = 200;
+const HAND_RX = 0.16;
 
 export function buildPlayerSlots(hand, mergeMode) {
   if (!mergeMode) {
@@ -47,29 +48,24 @@ export function buildPlayerSlots(hand, mergeMode) {
 
 export function createCardSystem(scene, cardAtlas, camPos) {
   const handPivot = new THREE.Group();
+  handPivot.rotation.order = 'YXZ';
   const handAnchor = new THREE.Group();
   const handVisualGroup = new THREE.Group();
   const handHitGroup = new THREE.Group();
 
-  const HAND_LOCAL_REST = new THREE.Vector3(0, -0.395, -0.62);
-  const HAND_LOCAL_LOW = new THREE.Vector3(0, -0.62, -0.55);
-  let handSpanCap = 0.5;
-
   handPivot.position.copy(camPos);
-  handAnchor.position.copy(HAND_LOCAL_REST);
-  handAnchor.rotation.x = -0.28;
   handAnchor.add(handVisualGroup, handHitGroup);
   handPivot.add(handAnchor);
 
   const drawPileGroup = new THREE.Group();
-  drawPileGroup.position.set(-0.2, 0.004, PILE_Z);
+  drawPileGroup.position.set(-0.4, 0.011, PILE_Z);
 
   const backGeo = cardAtlas.getBackGeometry();
   const backMats = cardAtlas.getBackMaterials();
   const drawInst = new THREE.InstancedMesh(backGeo, backMats, LIMITS.MAX_VISUAL_DISCARD - 1);
   for (let i = 0; i < LIMITS.MAX_VISUAL_DISCARD - 1; i++) {
-    tmpV1.set((Math.random() - 0.5) * 0.004, i * STACK_STEP + 0.002, (Math.random() - 0.5) * 0.004);
-    tmpE1.set(-Math.PI / 2, 0, (Math.random() - 0.5) * 0.055);
+    tmpV1.set((Math.random() - 0.5) * 0.005, i * STACK_STEP + 0.002, (Math.random() - 0.5) * 0.005);
+    tmpE1.set(-Math.PI / 2, 0, (Math.random() - 0.5) * 0.07);
     tmpQ1.setFromEuler(tmpE1);
     tmpM4.compose(tmpV1, tmpQ1, SCALE_TABLE);
     drawInst.setMatrixAt(i, tmpM4);
@@ -84,17 +80,17 @@ export function createCardSystem(scene, cardAtlas, camPos) {
   drawPileGroup.add(drawTopCard);
 
   const drawHitbox = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, HIT_PLANE_MAT);
-  drawHitbox.scale.set(0.38, 0.15, 0.5);
-  drawHitbox.position.set(0, 0.055, 0);
+  drawHitbox.scale.set(0.38, 0.16, 0.5);
+  drawHitbox.position.set(0, 0.06, 0);
   drawHitbox.userData = { isDrawPile: true };
   drawPileGroup.add(drawHitbox);
 
   const discardGroup = new THREE.Group();
-  discardGroup.position.set(0.2, 0.004, PILE_Z);
+  discardGroup.position.set(0, 0.011, PILE_Z);
 
   const discardHitbox = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, HIT_PLANE_MAT);
-  discardHitbox.scale.set(0.38, 0.15, 0.5);
-  discardHitbox.position.set(0, 0.055, 0);
+  discardHitbox.scale.set(0.42, 0.18, 0.54);
+  discardHitbox.position.set(0, 0.06, 0);
   discardHitbox.userData = { isDiscardPile: true };
   discardGroup.add(discardHitbox);
 
@@ -107,12 +103,22 @@ export function createCardSystem(scene, cardAtlas, camPos) {
 
   scene.add(handPivot, drawPileGroup, discardGroup, oppCardsInst);
 
+  const scaleTableVec = new THREE.Vector3(1, 1, 1);
+  const scaleHandVec = new THREE.Vector3(0.45, 0.45, 0.65);
+  const scaleOppVec = new THREE.Vector3(0.55, 0.55, 0.85);
+  let currentCfg = getResponsiveConfig(16 / 9);
+  let handYaw = 0;
+  let handPitch = DEFAULT_PITCH;
+  let handRoll = 0;
+
   const playerCardMeshes = new Map();
   const slotHitMeshes = new Map();
+  const lastCardWorldCache = new Map();
   const hiddenFlyingIds = new Set();
   const activeTweens = [];
   const pendingTimers = new Set();
   let currentSlots = [];
+  let drawRecoil = 0;
   let disposed = false;
 
   function scheduleDelayed(fn, delayMs) {
@@ -128,11 +134,33 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     pendingTimers.add(id);
   }
 
-  function setFraming(restVec, lowVec, spanCap, handScale = 1) {
-    HAND_LOCAL_REST.copy(restVec);
-    HAND_LOCAL_LOW.copy(lowVec);
-    handSpanCap = spanCap;
-    handAnchor.scale.setScalar(handScale);
+  function setDrawPilePose(pose) {
+    if (!pose) return;
+    drawPileGroup.position.set(pose.x, 0.011, pose.z);
+    drawPileGroup.rotation.y = pose.rotY || 0;
+    drawPileGroup.updateMatrixWorld(true);
+  }
+
+  function setFraming(cfg, drawPose = null) {
+    currentCfg = cfg;
+    const ds = cfg.deckScale;
+    drawPileGroup.scale.setScalar(ds);
+    if (drawPose) setDrawPilePose(drawPose);
+    discardGroup.position.set(0, 0.011, PILE_Z);
+    discardGroup.scale.setScalar(ds);
+    discardGroup.updateMatrixWorld(true);
+    scaleTableVec.set(ds, ds, 1);
+
+    const sHand = 0.38 * cfg.handScale;
+    scaleHandVec.set(sHand, sHand, 0.65);
+    scaleOppVec.set(cfg.oppCardScale, cfg.oppCardScale, 0.85);
+
+    for (const mesh of playerCardMeshes.values()) {
+      mesh.scale.copy(scaleHandVec);
+    }
+    for (const hp of slotHitMeshes.values()) {
+      hp.scale.set(sHand, sHand, 1);
+    }
   }
 
   function clearDiscardPile() {
@@ -169,7 +197,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     drawPileGroup.updateMatrixWorld(true);
     outPos.set(0, drawTopBaseY + 0.008, 0);
     drawPileGroup.localToWorld(outPos);
-    tmpE1.set(Math.PI / 2, 0, 0, 'YXZ');
+    tmpE1.set(Math.PI / 2, drawPileGroup.rotation.y, 0, 'YXZ');
     outQuat.setFromEuler(tmpE1);
   }
 
@@ -182,6 +210,13 @@ export function createCardSystem(scene, cardAtlas, camPos) {
 
     for (const [id, mesh] of playerCardMeshes.entries()) {
       if (!activeIds.has(id)) {
+        const pos = new THREE.Vector3();
+        const quat = new THREE.Quaternion();
+        getPlayerCardWorld(id, pos, quat);
+        lastCardWorldCache.set(id, { pos, quat });
+        if (lastCardWorldCache.size > 32) {
+          lastCardWorldCache.delete(lastCardWorldCache.keys().next().value);
+        }
         handVisualGroup.remove(mesh);
         playerCardMeshes.delete(id);
       }
@@ -197,20 +232,37 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     const S = slots.length;
     if (!S) return;
 
-    const span = Math.min(handSpanCap, Math.max(0.06, (S - 1) * 0.064));
-    const archDrop = Math.min(0.065, Math.max(0.012, (S - 1) * 0.0085));
-    const fanAngle = Math.min(0.42, (S - 1) * 0.056);
+    const s = 0.38 * currentCfg.handScale;
+    const dist = currentCfg.handDist;
+    const step = currentCfg.cardStep;
+    const wC = CARD_W * s;
+    const hC = CARD_H * s;
+    const th = CARD_D * 0.65;
+    const slopeLimit = 0.24;
+    const archScaleX = 0.35;
+    const archDepthGain = slopeLimit * archScaleX;
+    const dTh = step / Math.max(0.35, dist);
+    const need =
+      wC * 0.5 * Math.sin(dTh) + hC * 0.5 * Math.sin(HAND_RX) * Math.sin(dTh) + th + 0.0018;
+    const beta = THREE.MathUtils.clamp(
+      Math.asin(THREE.MathUtils.clamp(need / Math.max(0.015, step), 0.1, 0.55)) - dTh * 0.5,
+      0.08,
+      0.34
+    );
 
     slots.forEach((slot, sIdx) => {
-      const norm = S === 1 ? 0 : sIdx / (S - 1) - 0.5;
-      const tx = norm * span;
-      const ty = -Math.pow(norm, 2) * archDrop;
-      const tz = Math.pow(norm, 2) * (0.11 * span) + sIdx * 0.0055;
-      const rY = -norm * 0.22;
-      const rZ = -norm * fanAngle;
+      // constant linear x step keeps card-to-card spacing equal even past 30+ cards off-screen
+      const u = (sIdx - (S - 1) / 2) * step;
+      const archAng = Math.atan(u / Math.max(0.35, dist));
+      const slopeAng = Math.atan(slopeLimit * Math.tanh(u / archScaleX));
+      const tx = u;
+      const tz = -dist + archDepthGain * Math.log(Math.cosh(u / archScaleX));
+      const ty = currentCfg.handY - archAng * archAng * 0.042;
+      const rY = -slopeAng + beta;
+      const rZ = -archAng * 0.22;
 
       const isTwin = slot.cards.length === 2;
-      tmpE1.set(0, rY, rZ, 'YXZ');
+      tmpE1.set(HAND_RX, rY, rZ, 'YXZ');
       tmpQ1.setFromEuler(tmpE1);
 
       slot.cards.forEach((card, cPos) => {
@@ -218,7 +270,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
         let oy = ty;
         let oz = tz;
         if (cPos === 1) {
-          tmpV1.set(-0.023, 0.018, -0.0022).applyQuaternion(tmpQ1);
+          tmpV1.set(-0.023 * (s / 0.4), 0.018 * (s / 0.4), -0.0022).applyQuaternion(tmpQ1);
           ox += tmpV1.x;
           oy += tmpV1.y;
           oz += tmpV1.z;
@@ -226,7 +278,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
 
         let mesh = playerCardMeshes.get(card.id);
         if (!mesh) {
-          mesh = cardAtlas.makeCardMesh(card, SCALE_HAND, true);
+          mesh = cardAtlas.makeCardMesh(card, scaleHandVec, true);
           mesh.rotation.order = 'YXZ';
           mesh.userData = {
             cardId: card.id,
@@ -244,9 +296,11 @@ export function createCardSystem(scene, cardAtlas, camPos) {
             hoverAmt: 0
           };
           mesh.position.set(ox, oy, oz);
-          mesh.rotation.set(0, rY, rZ);
+          mesh.rotation.set(HAND_RX, rY, rZ);
           handVisualGroup.add(mesh);
           playerCardMeshes.set(card.id, mesh);
+        } else {
+          mesh.scale.copy(scaleHandVec);
         }
 
         mesh.visible = !hiddenFlyingIds.has(card.id);
@@ -265,7 +319,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
           mesh.userData.currRotY = rY;
           mesh.userData.currRotZ = rZ;
           mesh.position.set(ox, oy, oz);
-          mesh.rotation.set(0, rY, rZ);
+          mesh.rotation.set(HAND_RX, rY, rZ);
         }
       });
 
@@ -274,6 +328,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
       if (!hp) {
         hp = new THREE.Mesh(wantGeom, HIT_PLANE_MAT);
         hp.rotation.order = 'YXZ';
+        hp.scale.set(s, s, 1);
         hp.userData = {
           isSlotHit: true,
           slotKey: slot.slotKey,
@@ -290,22 +345,23 @@ export function createCardSystem(scene, cardAtlas, camPos) {
           targetRotZ: rZ
         };
         hp.position.set(tx, ty, tz);
-        hp.rotation.set(0, rY, rZ);
+        hp.rotation.set(HAND_RX, rY, rZ);
         handHitGroup.add(hp);
         slotHitMeshes.set(slot.slotKey, hp);
-      } else if (hp.geometry !== wantGeom) {
-        hp.geometry = wantGeom;
+      } else {
+        if (hp.geometry !== wantGeom) hp.geometry = wantGeom;
+        hp.scale.set(s, s, 1);
       }
 
-      let hx = tx;
-      let hy = ty;
-      let hz = tz + 0.0012;
-      if (isTwin) {
-        tmpV1.set(-0.011, 0.009, 0).applyQuaternion(tmpQ1);
-        hx += tmpV1.x;
-        hy += tmpV1.y;
-        hz += tmpV1.z;
-      }
+      tmpV1.set(
+        isTwin ? -0.0115 * (s / 0.4) : 0,
+        isTwin ? 0.009 * (s / 0.4) : 0,
+        0.002
+      ).applyQuaternion(tmpQ1);
+      const hx = tx + tmpV1.x;
+      const hy = ty + tmpV1.y;
+      const hz = tz + tmpV1.z;
+
       hp.userData.cardIds = slot.cards.map((c) => c.id);
       hp.userData.targetX = hx;
       hp.userData.targetY = hy;
@@ -320,33 +376,41 @@ export function createCardSystem(scene, cardAtlas, camPos) {
         hp.userData.currRotY = rY;
         hp.userData.currRotZ = rZ;
         hp.position.set(hx, hy, hz);
-        hp.rotation.set(0, rY, rZ);
+        hp.rotation.set(HAND_RX, rY, rZ);
       }
     });
   }
 
-  function updateOpponentFans(avatars, opponents) {
+  function updateOpponentFans(avatars, opponents, immediate = false) {
+    const cs = currentCfg.oppCardScale;
+    const cH = CARD_H * cs;
+    scaleOppVec.set(cs, cs, 0.85);
+
     let instanceIdx = 0;
     for (const av of avatars) {
       const opp = opponents.find((o) => o.id === av.id);
-      const n = Math.min(18, opp ? opp.count : 0);
+      const rawCount = opp ? opp.count : 0;
+      av.setCardHold?.(rawCount, cs, immediate);
+      av.cardFanGrp.position.set(0, -0.145 + cH * 0.25, 0.28 + cH * 0.05);
+      av.root.updateMatrixWorld(true);
+
+      const n = Math.min(20, rawCount);
       if (n <= 0) continue;
 
-      av.cardFanGrp.updateMatrixWorld(true);
-      const stepX = n <= 1 ? 0 : Math.min(0.044, 0.3 / (n - 1));
+      const stepX = n <= 1 ? 0 : Math.min(0.04 * (cs / 0.6), (0.36 * (cs / 0.6)) / (n - 1));
       const startX = -((n - 1) * stepX) / 2;
 
       for (let i = 0; i < n && instanceIdx < MAX_OPP_CARDS; i++) {
         const t = n === 1 ? 0 : i / (n - 1) - 0.5;
-        tmpV1.set(startX + i * stepX, -(t * t) * 0.036, i * 0.0032);
+        tmpV1.set(startX + i * stepX, -(t * t) * 0.034 * (cs / 0.6), i * 0.0042);
         av.cardFanGrp.localToWorld(tmpV1);
 
-        tmpE1.set(-0.18, 0, -t * 0.36, 'YXZ');
+        tmpE1.set(-0.16, 0, -t * 0.36, 'YXZ');
         tmpQ1.setFromEuler(tmpE1);
         av.cardFanGrp.getWorldQuaternion(tmpQ2);
         tmpQ2.multiply(tmpQ1);
 
-        tmpM4.compose(tmpV1, tmpQ2, SCALE_AI);
+        tmpM4.compose(tmpV1, tmpQ2, scaleOppVec);
         oppCardsInst.setMatrixAt(instanceIdx++, tmpM4);
       }
     }
@@ -356,8 +420,8 @@ export function createCardSystem(scene, cardAtlas, camPos) {
 
   function spawnTween({
     card,
-    fromScale = SCALE_TABLE,
-    toScale = SCALE_TABLE,
+    fromScale = scaleTableVec,
+    toScale = scaleTableVec,
     showFront = true,
     fromPos,
     fromQuat,
@@ -405,68 +469,80 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     if (mesh) {
       outPos.set(mesh.userData.targetBaseX, mesh.userData.targetBaseY, mesh.userData.targetBaseZ);
       handVisualGroup.localToWorld(outPos);
-      tmpE1.set(0, mesh.userData.targetRotY, mesh.userData.targetRotZ, 'YXZ');
+      tmpE1.set(HAND_RX, mesh.userData.targetRotY, mesh.userData.targetRotZ, 'YXZ');
       tmpQ1.setFromEuler(tmpE1);
       handVisualGroup.getWorldQuaternion(outQuat);
       outQuat.multiply(tmpQ1);
+      return;
+    }
+    const cached = lastCardWorldCache.get(cardId);
+    if (cached) {
+      outPos.copy(cached.pos);
+      outQuat.copy(cached.quat);
       return;
     }
     handVisualGroup.getWorldPosition(outPos);
     handVisualGroup.getWorldQuaternion(outQuat);
   }
 
-  function animatePlayerPlay(card, bounceIllegal = false, onMidPoint = null) {
-    getPlayerCardWorld(card.id, tmpV3, tmpQ1);
-    const ox = (Math.random() - 0.5) * 0.036;
-    const oz = (Math.random() - 0.5) * 0.036;
-    const rotZ = (Math.random() - 0.5) * 0.45;
-    getDiscardNextTransform(ox, oz, rotZ, tmpV2, tmpQ2);
+  function animatePlayerPlay(card, bounceIllegal = false, onMidPoint = null, delayIdx = 0) {
+    const launch = () => {
+      getPlayerCardWorld(card.id, tmpV3, tmpQ1);
+      lastCardWorldCache.delete(card.id);
+      const ox = (Math.random() - 0.5) * 0.036;
+      const oz = (Math.random() - 0.5) * 0.036;
+      const rotZ = (Math.random() - 0.5) * 0.45;
+      getDiscardNextTransform(ox, oz, rotZ, tmpV2, tmpQ2);
 
-    if (bounceIllegal) {
-      hiddenFlyingIds.add(card.id);
-      const mesh = playerCardMeshes.get(card.id);
-      if (mesh) mesh.visible = false;
+      if (bounceIllegal) {
+        hiddenFlyingIds.add(card.id);
+        const mesh = playerCardMeshes.get(card.id);
+        if (mesh) mesh.visible = false;
+        spawnTween({
+          card,
+          fromScale: scaleHandVec,
+          toScale: scaleTableVec,
+          showFront: true,
+          fromPos: tmpV3,
+          fromQuat: tmpQ1,
+          toPos: tmpV2,
+          toQuat: tmpQ2,
+          arcHeight: 0.28,
+          dur: 0.72,
+          bounceIllegal: true,
+          onMidPoint,
+          onDone: () => {
+            hiddenFlyingIds.delete(card.id);
+            const m = playerCardMeshes.get(card.id);
+            if (m) m.visible = true;
+          }
+        });
+        return;
+      }
+
       spawnTween({
         card,
-        fromScale: SCALE_HAND,
-        toScale: SCALE_TABLE,
+        fromScale: scaleHandVec,
+        toScale: scaleTableVec,
         showFront: true,
         fromPos: tmpV3,
         fromQuat: tmpQ1,
         toPos: tmpV2,
         toQuat: tmpQ2,
-        arcHeight: 0.28,
-        dur: 0.62,
-        bounceIllegal: true,
-        onMidPoint,
-        onDone: () => {
-          hiddenFlyingIds.delete(card.id);
-          const m = playerCardMeshes.get(card.id);
-          if (m) m.visible = true;
-        }
+        arcHeight: 0.28 + delayIdx * 0.04,
+        dur: 0.36,
+        flipMidAir: true,
+        onDone: () => pushDiscardCard(card, ox, oz, rotZ)
       });
-      return;
-    }
+    };
 
-    spawnTween({
-      card,
-      fromScale: SCALE_HAND,
-      toScale: SCALE_TABLE,
-      showFront: true,
-      fromPos: tmpV3,
-      fromQuat: tmpQ1,
-      toPos: tmpV2,
-      toQuat: tmpQ2,
-      arcHeight: 0.3,
-      dur: 0.36,
-      flipMidAir: true,
-      onDone: () => pushDiscardCard(card, ox, oz, rotZ)
-    });
+    scheduleDelayed(launch, delayIdx * 75);
   }
 
-  function animateOpponentPlay(avatar, card) {
+  function animateOpponentPlay(avatar, card, bounceIllegal = false, onMidPoint = null) {
     if (!avatar) {
-      pushDiscardCard(card);
+      if (!bounceIllegal) pushDiscardCard(card);
+      else onMidPoint?.();
       return;
     }
     avatar.cardFanGrp.updateMatrixWorld(true);
@@ -478,10 +554,28 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     const rotZ = (Math.random() - 0.5) * 0.45;
     getDiscardNextTransform(ox, oz, rotZ, tmpV2, tmpQ2);
 
+    if (bounceIllegal) {
+      spawnTween({
+        card,
+        fromScale: scaleOppVec,
+        toScale: scaleTableVec,
+        showFront: true,
+        fromPos: tmpV3,
+        fromQuat: tmpQ1,
+        toPos: tmpV2,
+        toQuat: tmpQ2,
+        arcHeight: 0.34,
+        dur: 0.92,
+        bounceIllegal: true,
+        onMidPoint
+      });
+      return;
+    }
+
     spawnTween({
       card,
-      fromScale: SCALE_AI,
-      toScale: SCALE_TABLE,
+      fromScale: scaleOppVec,
+      toScale: scaleTableVec,
       showFront: true,
       fromPos: tmpV3,
       fromQuat: tmpQ1,
@@ -495,25 +589,27 @@ export function createCardSystem(scene, cardAtlas, camPos) {
   }
 
   function animateDrawToPlayer(card, delayIdx = 0) {
+    hiddenFlyingIds.add(card.id);
+    const existingMesh = playerCardMeshes.get(card.id);
+    if (existingMesh) existingMesh.visible = false;
+
     scheduleDelayed(() => {
+      drawRecoil = 1;
       getDrawPileTopTransform(tmpV3, tmpQ1);
-      hiddenFlyingIds.add(card.id);
-      const mesh = playerCardMeshes.get(card.id);
-      if (mesh) mesh.visible = false;
       getPlayerCardWorld(card.id, tmpV2, tmpQ2);
 
       spawnTween({
         card,
-        fromScale: SCALE_TABLE,
-        toScale: SCALE_HAND,
+        fromScale: scaleTableVec,
+        toScale: scaleHandVec,
         showFront: true,
         fromPos: tmpV3,
         fromQuat: tmpQ1,
         toPos: tmpV2,
         toQuat: tmpQ2,
         targetCardId: card.id,
-        arcHeight: 0.25,
-        dur: 0.34,
+        arcHeight: 0.27,
+        dur: 0.36,
         onDone: () => {
           hiddenFlyingIds.delete(card.id);
           const m = playerCardMeshes.get(card.id);
@@ -527,51 +623,64 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     if (!avatar) return;
     for (let i = 0; i < count; i++) {
       scheduleDelayed(() => {
+        drawRecoil = 1;
+        avatar.lean = Math.max(avatar.lean || 0, 0.55);
         getDrawPileTopTransform(tmpV3, tmpQ1);
         avatar.cardFanGrp.updateMatrixWorld(true);
         avatar.cardFanGrp.getWorldPosition(tmpV2);
         avatar.cardFanGrp.getWorldQuaternion(tmpQ2);
         spawnTween({
           card: { id: -1, color: 'wild', value: 'wild' },
-          fromScale: SCALE_TABLE,
-          toScale: SCALE_AI,
+          fromScale: scaleTableVec,
+          toScale: scaleOppVec,
           showFront: false,
           fromPos: tmpV3,
           fromQuat: tmpQ1,
           toPos: tmpV2,
           toQuat: tmpQ2,
-          arcHeight: 0.26,
-          dur: 0.34
+          arcHeight: 0.28,
+          dur: 0.36
         });
       }, i * 110);
     }
   }
 
-  function update(dt, { camYaw, camPitch, hoveredSlotKey, selectedTouchSlotKey, hoveringDraw }) {
-    const smoothCam = 1 - Math.exp(-10 * dt);
+  function update(
+    dt,
+    sec,
+    {
+      camPos: liveCamPos,
+      baseYaw = 0,
+      camYaw,
+      prevCamYaw,
+      camPitch,
+      hoveredSlotKey,
+      selectedTouchSlotKey,
+      hoveringDraw
+    }
+  ) {
+    const smoothH = 1 - Math.exp(-9.5 * dt);
     const smoothHand = 1 - Math.exp(-12 * dt);
-    const smoothHov = 1 - Math.exp(-15 * dt);
+    const smoothHov = 1 - Math.exp(-16 * dt);
 
-    const activeInspectKey = selectedTouchSlotKey || hoveredSlotKey;
-    const inspectingHand = Boolean(activeInspectKey);
-    const handYawTarget = camYaw * 0.85;
-    handPivot.rotation.y = THREE.MathUtils.lerp(
-      handPivot.rotation.y,
-      handYawTarget,
-      inspectingHand ? 0.035 : smoothCam * 0.85
-    );
+    handPivot.position.copy(liveCamPos);
+    const inspectingHand = Boolean(selectedTouchSlotKey || hoveredSlotKey);
+    const hSmooth = inspectingHand ? Math.min(smoothH, 0.06) : smoothH;
 
-    const wantDrop = inspectingHand
-      ? handAnchor.userData.lastDrop || 0
-      : THREE.MathUtils.clamp((-camPitch - 0.22) / 0.34, 0, 1);
-    const currDrop = THREE.MathUtils.lerp(
-      handAnchor.userData.lastDrop || 0,
-      wantDrop,
-      smoothCam * 0.9
+    handYaw = THREE.MathUtils.lerp(handYaw, camYaw * currentCfg.yawFollow, hSmooth);
+    handPitch = THREE.MathUtils.lerp(
+      handPitch,
+      camPitch + (camPitch - DEFAULT_PITCH) * currentCfg.pitchParallax,
+      smoothH
     );
-    handAnchor.userData.lastDrop = currDrop;
-    handAnchor.position.lerpVectors(HAND_LOCAL_REST, HAND_LOCAL_LOW, currDrop);
-    handAnchor.rotation.x = THREE.MathUtils.lerp(-0.28, -0.42, currDrop);
+    const rollTarget = THREE.MathUtils.clamp(
+      -((camYaw - prevCamYaw) / Math.max(0.004, dt)) * 0.02,
+      -0.055,
+      0.055
+    );
+    handRoll = THREE.MathUtils.lerp(handRoll, rollTarget, smoothH);
+    handPivot.rotation.set(handPitch, baseYaw + handYaw, handRoll);
+    handAnchor.position.y = Math.sin(sec * 1.9) * 0.0035;
 
     for (const hp of slotHitMeshes.values()) {
       const u = hp.userData;
@@ -581,7 +690,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
       u.currRotY = THREE.MathUtils.lerp(u.currRotY, u.targetRotY, smoothHand);
       u.currRotZ = THREE.MathUtils.lerp(u.currRotZ, u.targetRotZ, smoothHand);
       hp.position.set(u.currX, u.currY, u.currZ);
-      hp.rotation.set(0, u.currRotY, u.currRotZ);
+      hp.rotation.set(HAND_RX, u.currRotY, u.currRotZ);
     }
 
     for (const mesh of playerCardMeshes.values()) {
@@ -596,19 +705,22 @@ export function createCardSystem(scene, cardAtlas, camPos) {
         selectedTouchSlotKey && u.slotKey === selectedTouchSlotKey && mesh.visible
       );
       const isMouseHov = Boolean(hoveredSlotKey && u.slotKey === hoveredSlotKey && mesh.visible);
-      const targetLift = isTouchSel ? 0.032 : isMouseHov ? 0.022 : 0;
+      const targetLift = isTouchSel ? 0.046 : isMouseHov ? 0.028 : 0;
       u.hoverAmt = THREE.MathUtils.lerp(u.hoverAmt, targetLift, smoothHov);
       const lift = u.hoverAmt;
 
-      mesh.rotation.set(0, u.currRotY, u.currRotZ);
+      tmpE1.set(HAND_RX, u.currRotY, u.currRotZ, 'YXZ');
+      mesh.rotation.copy(tmpE1);
+      tmpV1.set(0, 1, 0).applyEuler(tmpE1);
       mesh.position.set(
-        u.currBaseX - Math.sin(u.currRotZ) * Math.cos(u.currRotY) * lift,
-        u.currBaseY + Math.cos(u.currRotZ) * lift,
-        u.currBaseZ + Math.sin(u.currRotZ) * Math.sin(u.currRotY) * lift
+        u.currBaseX + tmpV1.x * lift,
+        u.currBaseY + tmpV1.y * lift,
+        u.currBaseZ + tmpV1.z * lift
       );
     }
 
-    const wantDrawY = drawTopBaseY + (hoveringDraw ? 0.014 : 0);
+    if (drawRecoil > 0.001) drawRecoil = Math.max(0, drawRecoil - dt * 6.5);
+    const wantDrawY = drawTopBaseY + (hoveringDraw ? 0.014 : 0) - drawRecoil * 0.009;
     drawTopCard.position.y = THREE.MathUtils.lerp(drawTopCard.position.y, wantDrawY, smoothHov);
 
     stepCardTweens(activeTweens, dt, scene, getPlayerCardWorld);
@@ -626,10 +738,12 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     handPivot,
     handHitGroup,
     drawPileGroup,
+    discardGroup,
     drawHitbox,
     discardHitbox,
     hiddenFlyingIds,
     getSlots: () => currentSlots,
+    setDrawPilePose,
     setFraming,
     clearDiscardPile,
     pushDiscardCard,

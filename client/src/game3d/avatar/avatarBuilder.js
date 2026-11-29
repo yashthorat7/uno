@@ -36,23 +36,15 @@ export function createPaperCap(rank) {
   const capM = new THREE.MeshLambertMaterial({
     color: pal.color,
     emissive: pal.emissive,
-    emissiveIntensity: 0.45
+    emissiveIntensity: 0.45,
+    side: THREE.DoubleSide
   });
-  const grp = new THREE.Group();
-  const cone = new THREE.Mesh(SHARED_GEOS.UNIT_CONE4, capM);
-  cone.scale.set(0.15, 0.23, 0.15);
-  cone.rotation.y = Math.PI / 4;
-  cone.position.y = 0.125;
-  const brim = new THREE.Mesh(SHARED_GEOS.UNIT_BOX, capM);
-  brim.scale.set(0.23, 0.042, 0.23);
-  brim.position.y = 0.021;
-  grp.add(brim, cone);
-  return grp;
+  return new THREE.Mesh(SHARED_GEOS.PAPER_CROWN, capM);
 }
 
 export function createFriendAvatar(seat, { withGameAttachments = true } = {}) {
   const cfg = sanitizeAvatarConfig(seat.avatarConfig);
-  const rig = buildStylizedAvatar(cfg, { batched: true });
+  const rig = buildStylizedAvatar(cfg, { batched: true, pose: 'hold' });
   const root = rig.root;
   root.position.set(seat.x || 0, 0, seat.z || 0);
   root.rotation.y = seat.rotY || 0;
@@ -69,17 +61,30 @@ export function createFriendAvatar(seat, { withGameAttachments = true } = {}) {
     new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthTest: false })
   );
   faceEmojiPlane.scale.set(0.32, 0.32, 1);
-  faceEmojiPlane.position.set(0, 0.01, 0.235);
+  faceEmojiPlane.position.set(0, 0.012, 0.285);
   faceEmojiPlane.visible = false;
   faceEmojiPlane.renderOrder = 65;
-  rig.headGrp.add(faceEmojiPlane);
+
+  const sweatDropPlane = new THREE.Mesh(
+    SHARED_GEOS.UNIT_PLANE,
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthTest: false })
+  );
+  sweatDropPlane.scale.set(0.32, 0.32, 1);
+  sweatDropPlane.position.set(0.34, 0.24, 0.01);
+  sweatDropPlane.visible = false;
+  sweatDropPlane.renderOrder = 66;
+  faceEmojiPlane.add(sweatDropPlane);
+  rig.headCenterGrp.add(faceEmojiPlane);
+
+  const capTopY = rig.capY - 0.155;
+  const headBadgeY = Math.max(0.35, capTopY + 0.095);
 
   const capMount = new THREE.Group();
-  capMount.position.set(0, rig.capY, -0.01);
-  capMount.rotation.set(-0.08, 0.18, -0.14);
+  capMount.position.set(0, Math.max(0.145, capTopY - 0.075), -0.008);
+  capMount.rotation.set(-0.04, 0.18, -0.06);
   capMount.scale.setScalar(0.001);
   capMount.visible = false;
-  rig.headGrp.add(capMount);
+  rig.headCenterGrp.add(capMount);
 
   let wildOrb = null;
   let unoBadge = null;
@@ -87,25 +92,25 @@ export function createFriendAvatar(seat, { withGameAttachments = true } = {}) {
     wildOrb = new THREE.Sprite(
       new THREE.SpriteMaterial({ transparent: true, opacity: 0, depthTest: false })
     );
-    wildOrb.scale.set(0.3, 0.3, 1);
-    wildOrb.position.set(0.27, 0.22, 0.16);
+    wildOrb.scale.set(0.22, 0.22, 1);
+    wildOrb.position.set(0, headBadgeY, 0.03);
     wildOrb.visible = false;
     wildOrb.renderOrder = 60;
-    rig.headGrp.add(wildOrb);
+    rig.headCenterGrp.add(wildOrb);
 
     unoBadge = new THREE.Sprite(
       new THREE.SpriteMaterial({ transparent: true, opacity: 0, depthTest: false })
     );
-    unoBadge.scale.set(0.34, 0.34, 1);
-    unoBadge.position.set(-0.27, 0.24, 0.18);
+    unoBadge.scale.set(0.28, 0.28, 1);
+    unoBadge.position.set(0, headBadgeY, 0.03);
     unoBadge.visible = false;
     unoBadge.renderOrder = 62;
-    rig.headGrp.add(unoBadge);
+    rig.headCenterGrp.add(unoBadge);
   }
 
   const cardFanGrp = new THREE.Group();
-  cardFanGrp.position.set(0, 0.31, 0.365);
-  rig.upper.add(cardFanGrp);
+  cardFanGrp.position.set(0, -0.145, 0.266);
+  rig.armPivot.add(cardFanGrp);
 
   let hitMesh = null;
   if (withGameAttachments && seat.id) {
@@ -125,28 +130,40 @@ export function createFriendAvatar(seat, { withGameAttachments = true } = {}) {
     upper: rig.upper,
     headGrp: rig.headGrp,
     armsGrp: rig.armsGrp,
+    armPivot: rig.armPivot,
     eyeGrps: rig.eyeGrps,
     turnArrow,
     cardFanGrp,
+    setCardHold: rig.setCardHold,
+    updateArms: rig.updateArms,
     capMount,
     wildOrb,
     unoBadge,
+    headBadgeY,
     faceEmojiPlane,
+    sweatDropPlane,
     hitMesh,
     capPop: 0,
     hasCap: false,
+    wildTimerSec: 0,
     wildTargetAlpha: 0,
     wildAlpha: 0,
+    unoDelaySec: 0,
     unoTimerSec: 0,
     unoAlpha: 0,
-    phase: (seat.seatIndex || 0) * 2.1,
+    phase: (seat.seatIndex || 0) * 1.9,
     lean: 0,
     nextBlink: 1.5 + Math.random() * 3.0,
     blinkProg: 0,
     remoteLookYaw: 0,
     remoteLookPitch: 0,
     hasRemoteLook: false,
-    emojiTimer: 0
+    emojiTimer: 0,
+    emoteId: null,
+    emoteHeadYaw: 0,
+    emoteHeadPitch: 0,
+    emoteHeadRoll: 0,
+    emoteLockGaze: false
   };
 }
 
@@ -198,7 +215,7 @@ export function createAvatarPreview(container, initialConfig) {
         scene.remove(rig.root);
         disposeSceneObject(rig.root, sharedSet);
       }
-      rig = buildStylizedAvatar(currentCfg, { batched: false });
+      rig = buildStylizedAvatar(currentCfg, { batched: false, pose: 'hold' });
       scene.add(rig.root);
     }
     if (pop) popAmt = 1;
@@ -213,8 +230,8 @@ export function createAvatarPreview(container, initialConfig) {
     const halfTanV = Math.tan(THREE.MathUtils.degToRad(15.5));
     const dist = Math.max(0.65 / halfTanV, 0.54 / (halfTanV * aspect)) * 1.12 + 0.34;
     camera.aspect = aspect;
-    camera.position.set(0, 0.54 + dist * 0.14, 0.05 + dist);
-    camera.lookAt(0, 0.52, 0.05);
+    camera.position.set(0, 0.44 + dist * 0.16, 0.05 + dist);
+    camera.lookAt(0, 0.44, 0.04);
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
     renderer.domElement.style.width = '100%';
@@ -226,8 +243,8 @@ export function createAvatarPreview(container, initialConfig) {
   fitCamera();
 
   const MAX_ROT = THREE.MathUtils.degToRad(60);
-  let rotY = 0;
-  let targetY = 0;
+  let rotY = 0.22;
+  let targetY = 0.22;
   let velY = 0;
   let dragging = false;
   let ptrId = null;
@@ -284,6 +301,7 @@ export function createAvatarPreview(container, initialConfig) {
       rig.headGrp.rotation.x = Math.sin(sec * 1.45) * 0.024;
       rig.headGrp.rotation.y = Math.sin(sec * 0.72) * 0.052;
       rig.headGrp.rotation.z = Math.cos(sec * 0.9) * 0.02;
+      rig.updateArms?.(dt, sec);
 
       if (rig.hasEyesOpen) stepBlink(blinkState, dt, rig.eyeGrps, 8.0);
     }

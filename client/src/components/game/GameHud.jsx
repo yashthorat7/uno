@@ -31,11 +31,11 @@ export function GameHud({ onCatch }) {
   const turnSecondsLeft = useGameStore((s) => s.turnSecondsLeft);
   const turnLimit = useGameStore((s) => s.turnLimit);
   const hasDrawn = useGameStore((s) => s.hasDrawn);
+  const pendingDraw = useGameStore((s) => s.pendingDraw);
   const mergeTwins = useGameStore((s) => s.mergeTwins);
   const podium = useGameStore((s) => s.podium);
   const over = useGameStore((s) => s.over);
   const activeVote = useGameStore((s) => s.activeVote);
-  const drawCard = useGameStore((s) => s.drawCard);
   const passTurn = useGameStore((s) => s.passTurn);
   const toggleMergeTwins = useGameStore((s) => s.toggleMergeTwins);
   const callUno = useGameStore((s) => s.callUno);
@@ -53,7 +53,6 @@ export function GameHud({ onCatch }) {
 
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [actOpen, setActOpen] = useState(false);
-  const [drawPopKey, setDrawPopKey] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const voiceWrapRef = useRef(null);
@@ -63,6 +62,7 @@ export function GameHud({ onCatch }) {
   const isBotMatch = Boolean(currentRoom?.isBotMatch);
   const fullFreedom = currentRoom?.settings?.mistakeMode === MISTAKE_MODES.FULL_FREEDOM;
   const isMyTurn = turnSeatId === myId && !over && podium.length === 0;
+  const hasTurnTimer = turnLimit > 0 && Boolean(turnExpiresAt) && !over && podium.length === 0;
   const spectating = over || podium.length > 0 || hand.length === 0;
 
   useEffect(() => {
@@ -75,9 +75,8 @@ export function GameHud({ onCatch }) {
   }, []);
 
   useEffect(() => {
-    const needTurnAnim = isMyTurn && turnLimit > 0 && turnExpiresAt;
     const needVoteAnim = voiceOpen && activeVote?.expiresAt;
-    if (!needTurnAnim && !needVoteAnim) return undefined;
+    if (!hasTurnTimer && !needVoteAnim) return undefined;
 
     let rafId = 0;
     const tick = () => {
@@ -86,37 +85,35 @@ export function GameHud({ onCatch }) {
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isMyTurn, turnLimit, turnExpiresAt, voiceOpen, activeVote]);
+  }, [hasTurnTimer, voiceOpen, activeVote]);
 
-  const turnRatio =
-    isMyTurn && turnLimit > 0 && turnExpiresAt
-      ? Math.max(0, Math.min(1, (turnExpiresAt - nowMs) / (turnLimit * 1000)))
-      : 1;
+  const turnRatio = hasTurnTimer
+    ? Math.max(0, Math.min(1, (turnExpiresAt - nowMs) / (turnLimit * 1000)))
+    : 1;
 
-  const listH = opponents.length ? Math.min(184, opponents.length * 32 + 2) : 0;
+  const listH = opponents.length ? Math.min(184, opponents.length * 32 + 4) : 0;
   const voiceHeight = voiceOpen ? 38 + listH : 38;
-
-  function handleDraw() {
-    setDrawPopKey((k) => k + 1);
-    drawCard();
-  }
 
   return (
     <div className="pointer-events-none fixed inset-0 z-30 text-[14px]">
       {/* top-left compact voice & players capsule */}
       <div
         ref={voiceWrapRef}
-        className={`pointer-events-auto fixed top-[max(0.7rem,env(safe-area-inset-top))] left-[max(0.7rem,env(safe-area-inset-left))] sm:top-3.5 sm:left-3.5 z-30 h-[38px] ${
+        className={`pointer-events-auto fixed top-[max(12px,env(safe-area-inset-top))] left-[max(12px,env(safe-area-inset-left))] sm:top-3.5 sm:left-3.5 z-30 h-[38px] ${
           voiceCall ? 'w-[102px]' : 'w-[38px]'
         }`}
       >
         <div
           style={{ height: `${voiceHeight}px` }}
-          className={`hud-glass voice-shell flex flex-col p-[2.5px] ${
+          className={`hud-glass voice-shell flex flex-col ${
             voiceOpen ? 'open' : voiceCall ? 'w-[102px]' : 'w-[38px]'
           }`}
         >
-          <div className="flex items-center justify-between gap-0.5 h-[30px] shrink-0">
+          <div
+            className={`flex items-center justify-between h-9 shrink-0 ${
+              voiceCall ? 'gap-0.5 px-[3px]' : ''
+            }`}
+          >
             {voiceCall && (
               <>
                 <button
@@ -157,7 +154,9 @@ export function GameHud({ onCatch }) {
                 tapHaptic(6);
                 setVoiceOpen((v) => !v);
               }}
-              className="w-[30px] h-[30px] shrink-0 rounded-full flex items-center justify-center text-white/85 cursor-pointer outline-none active:scale-90 transition-transform"
+              className={`${
+                voiceCall ? 'w-[30px] h-[30px]' : 'w-9 h-9'
+              } shrink-0 rounded-full flex items-center justify-center text-white/85 cursor-pointer outline-none active:scale-90 transition-transform`}
             >
               {voiceCall || voiceOpen ? (
                 <ChevronDownIcon
@@ -172,7 +171,7 @@ export function GameHud({ onCatch }) {
           </div>
 
           {voiceOpen && (
-            <div className="flex flex-col gap-1 pt-1.5 overflow-y-auto no-scrollbar">
+            <div className="flex flex-col gap-1 px-[3px] pt-1 pb-[3px] overflow-y-auto no-scrollbar">
               {opponents.map((p) => {
                 const peerMuted = Boolean(voice.mutedPeers?.[p.id]);
                 const voteOnPeer = activeVote?.targetId === p.id && activeVote.expiresAt > nowMs;
@@ -184,17 +183,19 @@ export function GameHud({ onCatch }) {
                 return (
                   <div
                     key={p.id}
-                    className="flex items-center justify-between gap-1 h-7 px-1.5 rounded-[9px] bg-white/[0.06]"
+                    className="flex items-center justify-between gap-1.5 h-7 px-1.5 rounded-[9px] bg-white/[0.06]"
                   >
-                    <span
-                      className={`min-w-0 flex-1 truncate text-[14px] leading-none font-normal ${
-                        peerMuted ? 'text-white/40' : 'text-white/90'
-                      }`}
-                    >
-                      {shortName(p.name)}
-                    </span>
+                    <div className="min-w-0 flex-1 flex items-center gap-1.5">
+                      <span
+                        className={`min-w-0 truncate text-[13px] leading-none font-normal ${
+                          peerMuted ? 'text-white/40' : 'text-white/90'
+                        }`}
+                      >
+                        {shortName(p.name)}
+                      </span>
+                    </div>
 
-                    <div className="flex items-center gap-0.5 shrink-0">
+                    <div className="flex items-center gap-1 shrink-0">
                       {voiceCall && (
                         <button
                           type="button"
@@ -282,39 +283,27 @@ export function GameHud({ onCatch }) {
           variant="glass"
           inGame
           turnTimer={{
-            active: isMyTurn && turnLimit > 0,
+            active: hasTurnTimer,
+            isMyTurn,
             ratio: turnRatio,
-            urgent: turnSecondsLeft <= 5
+            urgent: isMyTurn && turnSecondsLeft <= 5
           }}
           onLeave={leaveRoom}
         />
       </div>
 
-      {/* bottom-left naked geometric hand draw + optional pass pill */}
-      {!spectating && (
-        <div className="pointer-events-auto fixed left-[max(0.7rem,env(safe-area-inset-left))] bottom-[max(0.7rem,env(safe-area-inset-bottom))] sm:left-3.5 sm:bottom-3.5 z-30 flex items-center gap-2">
+      {/* bottom-left pass hand button (only when drawn normally and able to pass) */}
+      {!spectating && isMyTurn && pendingDraw === 0 && (hasDrawn || fullFreedom) && (
+        <div className="pointer-events-auto fixed left-[max(0.7rem,env(safe-area-inset-left))] bottom-[max(0.7rem,env(safe-area-inset-bottom))] sm:left-3.5 sm:bottom-3.5 z-30">
           <button
-            key={drawPopKey}
             type="button"
-            aria-label="Draw Card"
-            onClick={handleDraw}
+            aria-label="Pass"
+            onClick={passTurn}
             style={{ filter: 'drop-shadow(0 4px 10px rgba(0, 0, 0, 0.42))' }}
-            className={`bg-transparent border-0 p-0.5 flex items-center justify-center cursor-pointer outline-none active:scale-[0.88] active:-rotate-6 transition-transform duration-150 ${
-              drawPopKey > 0 ? 'draw-pop' : ''
-            }`}
+            className="animate-comic-pop bg-transparent border-0 p-0.5 flex items-center justify-center cursor-pointer outline-none active:scale-[0.88] active:-rotate-6 transition-transform duration-150"
           >
             <HandDrawIcon />
           </button>
-
-          {(hasDrawn || fullFreedom) && isMyTurn && (
-            <button
-              type="button"
-              onClick={passTurn}
-              className="hud-glass h-[34px] px-3.5 rounded-full text-[13px] font-medium tracking-wide cursor-pointer outline-none active:scale-95 transition-transform"
-            >
-              Pass
-            </button>
-          )}
         </div>
       )}
 
@@ -322,50 +311,11 @@ export function GameHud({ onCatch }) {
       {!spectating && (
         <div
           ref={actWrapRef}
-          className="pointer-events-auto fixed right-[max(0.7rem,env(safe-area-inset-right))] bottom-[max(0.7rem,env(safe-area-inset-bottom))] sm:right-3.5 sm:bottom-3.5 z-30 w-[38px] h-[38px]"
+          className="pointer-events-auto fixed right-[max(12px,env(safe-area-inset-right))] bottom-[max(12px,env(safe-area-inset-bottom))] sm:right-3.5 sm:bottom-3.5 z-30 w-[38px] h-[38px]"
         >
           <div className={`hud-glass act-shell ${actOpen ? 'open' : ''}`}>
-            <div className="absolute bottom-[2.5px] right-[2.5px] w-[96px] h-[264px] flex flex-col justify-between">
-              <div className="act-reveal flex flex-col gap-1 px-0.5 pt-0.5">
-                <button
-                  type="button"
-                  aria-label="UNO"
-                  onClick={() => {
-                    callUno();
-                    setActOpen(false);
-                  }}
-                  className="sticker-btn w-full h-[39px] flex items-center justify-center cursor-pointer"
-                >
-                  <UnoSticker />
-                </button>
-
-                <button
-                  type="button"
-                  aria-label="Caught"
-                  onClick={() => {
-                    tapHaptic(8);
-                    setActOpen(false);
-                    onCatch?.();
-                  }}
-                  className="sticker-btn w-full h-[39px] flex items-center justify-center cursor-pointer"
-                >
-                  <CaughtSticker />
-                </button>
-
-                <button
-                  type="button"
-                  aria-label="Twin"
-                  aria-pressed={mergeTwins}
-                  onClick={toggleMergeTwins}
-                  className={`sticker-btn w-full h-[39px] flex items-center justify-center cursor-pointer ${
-                    mergeTwins ? 'twin-active' : ''
-                  }`}
-                >
-                  <TwinSticker />
-                </button>
-              </div>
-
-              <div className="act-reveal grid grid-cols-2 gap-1 px-0.5">
+            <div className="absolute bottom-0 right-0 w-[102px] h-[270px] flex flex-col justify-between">
+              <div className="act-reveal grid grid-cols-2 gap-1 px-1 pt-1">
                 {FACE_EMOTES.map((face) => (
                   <button
                     key={face.id}
@@ -383,7 +333,49 @@ export function GameHud({ onCatch }) {
                 ))}
               </div>
 
-              <div className="flex items-center justify-end h-[30px]">
+              <div className="act-reveal flex flex-col gap-1 px-1">
+                <button
+                  type="button"
+                  aria-label="Twin"
+                  aria-pressed={mergeTwins}
+                  onClick={() => {
+                    toggleMergeTwins();
+                    setActOpen(false);
+                  }}
+                  className={`sticker-btn w-full h-[39px] flex items-center justify-center cursor-pointer ${
+                    mergeTwins ? 'twin-active' : ''
+                  }`}
+                >
+                  <TwinSticker />
+                </button>
+
+                <button
+                  type="button"
+                  aria-label="Caught"
+                  onClick={() => {
+                    tapHaptic(8);
+                    setActOpen(false);
+                    onCatch?.();
+                  }}
+                  className="sticker-btn w-full h-[39px] flex items-center justify-center cursor-pointer"
+                >
+                  <CaughtSticker />
+                </button>
+
+                <button
+                  type="button"
+                  aria-label="UNO"
+                  onClick={() => {
+                    callUno();
+                    setActOpen(false);
+                  }}
+                  className="sticker-btn w-full h-[39px] flex items-center justify-center cursor-pointer"
+                >
+                  <UnoSticker />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-end h-9 shrink-0">
                 <button
                   type="button"
                   aria-label="Emotes"
@@ -392,7 +384,9 @@ export function GameHud({ onCatch }) {
                     tapHaptic(6);
                     setActOpen((v) => !v);
                   }}
-                  className="w-[30px] h-[30px] shrink-0 rounded-full flex items-center justify-center text-white/90 cursor-pointer outline-none active:scale-90 transition-transform"
+                  className={`w-9 h-9 shrink-0 rounded-full flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-transform ${
+                    mergeTwins && !actOpen ? 'text-[#FFE047]' : 'text-white/90'
+                  }`}
                 >
                   <EmoteTriggerIcon />
                 </button>

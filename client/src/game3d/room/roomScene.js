@@ -1,76 +1,87 @@
 import * as THREE from 'three';
 import { createColorBatcher } from '../core/batchUtils.js';
-import { ID_QUAT, SHARED_GEOS, tmpE1, tmpM4, tmpQ1, tmpScale, tmpV1 } from '../core/scratch.js';
+import { SHARED_GEOS, tmpE1, tmpM4, tmpQ1, tmpScale, tmpV1 } from '../core/scratch.js';
 import { addLampBloom } from './roomHelpers.js';
 import {
+  createArtPrintTexture,
   createCreativeRugTexture,
   createOakFloorTexture,
   createWarmGlowTexture
 } from './roomTextures.js';
-import { buildAlcoveAndSofa, buildArcLampAndWallArt } from './zones/alcoveSofa.js';
-import { buildSideboardMirrorAndCornerPlant } from './zones/sideboardDecor.js';
+import { PILE_Z } from './seatingLayout.js';
+import { buildFeatureWallSofa } from './zones/alcoveSofa.js';
+import { buildFireplaceWall } from './zones/fireplaceWall.js';
+import { buildCredenzaDoorAndPlants } from './zones/sideboardDecor.js';
 import { buildWindowAndBookshelf } from './zones/windowBookshelf.js';
 
-function buildWallShellAndCeiling(lambertBatch, basicBatch, scene, bloomTex, W, D, H) {
-  const wallPlaneBack = new THREE.PlaneGeometry(W, H);
-  const wallPlaneSide = new THREE.PlaneGeometry(D, H);
-  [
-    { x: 0, z: -D / 2, ry: 0, g: wallPlaneBack, w: W, c: 0x624a3f },
-    { x: 0, z: D / 2, ry: Math.PI, g: wallPlaneBack, w: W, c: 0x6b5347 },
-    { x: -W / 2, z: 0, ry: Math.PI / 2, g: wallPlaneSide, w: D, c: 0x6b5347 },
-    { x: W / 2, z: 0, ry: -Math.PI / 2, g: wallPlaneSide, w: D, c: 0x6b5347 }
-  ].forEach((s) => {
-    lambertBatch.add(s.g, s.c, s.x, H / 2, s.z, 1, 1, 1, 0, s.ry, 0);
-    lambertBatch.add(SHARED_GEOS.UNIT_BOX, 0x3c2518, s.x, 0.065, s.z, s.w, 0.13, 0.055, 0, s.ry, 0);
-    lambertBatch.add(
-      SHARED_GEOS.UNIT_BOX,
-      0x4b3123,
-      s.x,
-      H - 0.04,
-      s.z,
-      s.w,
-      0.08,
-      0.05,
-      0,
-      s.ry,
-      0
-    );
-  });
-  wallPlaneBack.dispose();
-  wallPlaneSide.dispose();
+function buildShellAndChandelier(lambertBatch, basicBatch, scene, bloomTex, W, D, H) {
+  const wallGeo = new THREE.PlaneGeometry(W, H);
+  const span = W - 0.3;
 
   [
-    [-W / 2 + 0.03, -D / 2 + 0.03],
-    [W / 2 - 0.03, -D / 2 + 0.03],
-    [-W / 2 + 0.03, D / 2 - 0.03],
-    [W / 2 - 0.03, D / 2 - 0.03]
-  ].forEach(([cx, cz]) => {
-    lambertBatch.add(SHARED_GEOS.UNIT_BOX, 0x3a2417, cx, H / 2, cz, 0.08, H, 0.08);
+    [0, -D / 2, 0, 0x6d5245, 0, 1],
+    [0, D / 2, Math.PI, 0x73584b, 0, -1],
+    [-W / 2, 0, Math.PI / 2, 0x715648, 1, 0],
+    [W / 2, 0, -Math.PI / 2, 0x6f5447, -1, 0]
+  ].forEach(([x, z, ry, c, nx, nz]) => {
+    lambertBatch.add(wallGeo, c, x, H / 2, z, 1, 1, 1, 0, ry, 0);
+    lambertBatch.add(SHARED_GEOS.UNIT_BOX, 0x341f14, x + nx * 0.03, 0.065, z + nz * 0.03, span, 0.13, 0.056, 0, ry, 0);
+    lambertBatch.add(SHARED_GEOS.UNIT_BOX, 0x4d3324, x + nx * 0.018, 0.485, z + nz * 0.018, span, 0.704, 0.032, 0, ry, 0);
+    lambertBatch.add(SHARED_GEOS.UNIT_BOX, 0x3b2417, x + nx * 0.035, 0.87, z + nz * 0.035, span, 0.058, 0.068, 0, ry, 0);
+    lambertBatch.add(SHARED_GEOS.UNIT_BOX, 0x432b1d, x + nx * 0.032, H - 0.052, z + nz * 0.032, span, 0.094, 0.062, 0, ry, 0);
+  });
+  wallGeo.dispose();
+
+  [
+    [-1, -1],
+    [1, -1],
+    [-1, 1],
+    [1, 1]
+  ].forEach(([sx, sz]) => {
+    lambertBatch.add(
+      SHARED_GEOS.UNIT_BOX,
+      0x3b2417,
+      sx * (W / 2 - 0.072),
+      (H - 0.004) / 2,
+      sz * (D / 2 - 0.072),
+      0.142,
+      H - 0.004,
+      0.142
+    );
   });
 
   const ceilGeo = new THREE.PlaneGeometry(W, D);
-  lambertBatch.add(ceilGeo, 0x352923, 0, H, 0, 1, 1, 1, Math.PI / 2, 0, 0);
+  lambertBatch.add(ceilGeo, 0x47352c, 0, H, 0, 1, 1, 1, Math.PI / 2, 0, 0);
   ceilGeo.dispose();
 
-  lambertBatch.add(SHARED_GEOS.UNIT_CYL, 0xd9aa52, 0, H - 0.02, 0.05, 0.085, 0.04, 0.085);
-  lambertBatch.add(SHARED_GEOS.UNIT_CYL, 0x3c2518, 0, H - 0.17, 0.05, 0.012, 0.3, 0.012);
-  const outerShade = new THREE.CylinderGeometry(0.18, 0.34, 0.2, 8, 1, true);
-  const innerDiffuser = new THREE.CylinderGeometry(0.13, 0.22, 0.15, 8);
-  lambertBatch.add(outerShade, 0xd9a85f, 0, H - 0.36, 0.05);
-  basicBatch.add(innerDiffuser, 0xffe0a6, 0, H - 0.365, 0.05);
-  outerShade.dispose();
-  innerDiffuser.dispose();
-  addLampBloom(scene, bloomTex, 0, H - 0.37, 0.05, 1.48, 0xffd596, 0.45);
+  [-2.1, PILE_Z, 2.2].forEach((bz) => {
+    lambertBatch.add(SHARED_GEOS.UNIT_BOX, 0x3d2618, 0, H - 0.115, bz, span, 0.22, 0.2);
+  });
+
+  lambertBatch.add(SHARED_GEOS.UNIT_CYL, 0xdca94f, 0, H - 0.24, PILE_Z, 0.1, 0.038, 0.1);
+  lambertBatch.add(SHARED_GEOS.UNIT_CYL, 0x352014, 0, H - 0.46, PILE_Z, 0.015, 0.4, 0.015);
+
+  const pendOuter = new THREE.CylinderGeometry(0.2, 0.4, 0.24, 10, 1, true);
+  const pendRim = new THREE.TorusGeometry(0.4, 0.016, 6, 16);
+  const pendBulb = new THREE.CylinderGeometry(0.14, 0.24, 0.16, 10);
+  lambertBatch.add(pendOuter, 0xd8a056, 0, H - 0.68, PILE_Z);
+  lambertBatch.add(pendRim, 0x4a2e1d, 0, H - 0.8, PILE_Z, 1, 1, 1, Math.PI / 2, 0, 0);
+  basicBatch.add(pendBulb, 0xffe4ad, 0, H - 0.69, PILE_Z);
+  pendOuter.dispose();
+  pendRim.dispose();
+  pendBulb.dispose();
+  addLampBloom(scene, bloomTex, 0, H - 0.7, PILE_Z, 1.75, 0xffd596, 0.46);
 }
 
 export function buildCozyLivingRoom(scene) {
-  const W = 6.8;
-  const D = 6.4;
-  const H = 3.0;
+  const W = 7.8;
+  const D = 7.8;
+  const H = 3.25;
 
   const lambertBatch = createColorBatcher();
   const basicBatch = createColorBatcher();
   const bloomTex = createWarmGlowTexture();
+  const artTextures = [0, 1, 2].map(createArtPrintTexture);
 
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(W, D),
@@ -81,77 +92,46 @@ export function buildCozyLivingRoom(scene) {
   scene.add(floor);
 
   const rug = new THREE.Mesh(
-    new THREE.CircleGeometry(2.15, 36),
+    new THREE.CircleGeometry(2.55, 40),
     new THREE.MeshLambertMaterial({ map: createCreativeRugTexture() })
   );
   rug.rotation.x = -Math.PI / 2;
-  rug.position.set(0, 0.002, 0.1);
+  rug.position.set(0, 0.0025, PILE_Z);
   rug.receiveShadow = true;
   scene.add(rug);
 
-  const tasselCount = 36;
-  const tasselInst = new THREE.InstancedMesh(
+  const tassels = new THREE.InstancedMesh(
     SHARED_GEOS.UNIT_BOX,
-    new THREE.MeshLambertMaterial({ color: 0xe6d7c0 }),
-    tasselCount
+    new THREE.MeshLambertMaterial({ color: 0xe9dac3 }),
+    40
   );
-  for (let i = 0; i < tasselCount; i++) {
-    const a = (i / tasselCount) * Math.PI * 2;
-    const jitter = ((i % 3) - 1) * 0.04;
-    tmpV1.set(Math.cos(a) * 2.18, 0.0025, 0.1 + Math.sin(a) * 2.18);
-    tmpE1.set(0, -a + jitter, 0);
+  for (let i = 0; i < 40; i++) {
+    const a = (i / 40) * Math.PI * 2;
+    tmpV1.set(Math.cos(a) * 2.58, 0.003, PILE_Z + Math.sin(a) * 2.58);
+    tmpE1.set(0, -a, 0);
     tmpQ1.setFromEuler(tmpE1);
-    tmpScale.set(0.11, 0.004, 0.026);
+    tmpScale.set(0.11, 0.004, 0.025);
     tmpM4.compose(tmpV1, tmpQ1, tmpScale);
-    tasselInst.setMatrixAt(i, tmpM4);
+    tassels.setMatrixAt(i, tmpM4);
   }
-  tasselInst.instanceMatrix.needsUpdate = true;
-  scene.add(tasselInst);
+  tassels.instanceMatrix.needsUpdate = true;
+  scene.add(tassels);
 
-  buildWallShellAndCeiling(lambertBatch, basicBatch, scene, bloomTex, W, D, H);
-  buildAlcoveAndSofa(lambertBatch, D);
-  buildArcLampAndWallArt(lambertBatch, basicBatch, scene, bloomTex, D);
-  buildWindowAndBookshelf(lambertBatch, basicBatch, scene, W);
-  buildSideboardMirrorAndCornerPlant(lambertBatch, basicBatch, scene, bloomTex, W);
-
-  const fairyPts = [];
-  const fairyData = [];
-  for (let i = 0; i <= 32; i++) {
-    const t = i / 32;
-    const x = -2.95 + t * 5.9;
-    const sag = Math.sin(((t * 2) % 1) * Math.PI) * 0.26;
-    const y = 2.46 - sag;
-    fairyPts.push(new THREE.Vector3(x, y, -D / 2 + 0.06));
-    if (i > 0 && i < 32 && i % 2 === 0) {
-      fairyData.push({ x, y: y - 0.025, z: -D / 2 + 0.075, phase: i * 0.72 });
-    }
-  }
-  scene.add(
-    new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints(fairyPts),
-      new THREE.LineBasicMaterial({ color: 0x3b2c23 })
-    )
+  buildShellAndChandelier(lambertBatch, basicBatch, scene, bloomTex, W, D, H);
+  const updateFairyLights = buildFeatureWallSofa(
+    lambertBatch,
+    basicBatch,
+    scene,
+    bloomTex,
+    artTextures,
+    D
   );
-  const fairyInst = new THREE.InstancedMesh(
-    SHARED_GEOS.UNIT_DODECA0,
-    new THREE.MeshBasicMaterial({ color: 0xffda88 }),
-    fairyData.length
-  );
-  fairyData.forEach((b, idx) => {
-    tmpV1.set(b.x, b.y, b.z);
-    tmpScale.setScalar(0.026);
-    tmpM4.compose(tmpV1, ID_QUAT, tmpScale);
-    fairyInst.setMatrixAt(idx, tmpM4);
-  });
-  fairyInst.instanceMatrix.needsUpdate = true;
-  scene.add(fairyInst);
+  buildWindowAndBookshelf(lambertBatch, basicBatch, scene, bloomTex, W);
+  const updateFireplace = buildFireplaceWall(lambertBatch, basicBatch, scene, bloomTex, W);
+  buildCredenzaDoorAndPlants(lambertBatch, basicBatch, scene, bloomTex, artTextures, D);
 
   const roomSolidMesh = lambertBatch.buildMesh(
-    new THREE.MeshLambertMaterial({
-      vertexColors: true,
-      side: THREE.DoubleSide,
-      flatShading: true
-    })
+    new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, flatShading: true })
   );
   if (roomSolidMesh) scene.add(roomSolidMesh);
 
@@ -160,15 +140,8 @@ export function buildCozyLivingRoom(scene) {
   );
   if (roomGlowMesh) scene.add(roomGlowMesh);
 
-  return function updateRoomLights(sec) {
-    for (let i = 0; i < fairyData.length; i++) {
-      const b = fairyData[i];
-      const sc = 0.026 * (0.84 + Math.sin(sec * 2.5 + b.phase) * 0.22);
-      tmpV1.set(b.x, b.y, b.z);
-      tmpScale.setScalar(sc);
-      tmpM4.compose(tmpV1, ID_QUAT, tmpScale);
-      fairyInst.setMatrixAt(i, tmpM4);
-    }
-    fairyInst.instanceMatrix.needsUpdate = true;
+  return function updateRoomLights(sec, fireLight) {
+    updateFairyLights(sec);
+    updateFireplace(sec, fireLight);
   };
 }

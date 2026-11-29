@@ -38,11 +38,11 @@ describe('unoEngine & shoe rules', () => {
     match.dispose();
   });
 
-  it('penalizes +2 on illegal Free-Form play while Strict rejects', () => {
+  it('penalizes +2 on illegal Free-Form play, logs wrong card, while Strict rejects', () => {
     const freeMatch = createUnoMatch(
       SEATS,
       { ...DEFAULT_ROOM_SETTINGS, mistakeMode: MISTAKE_MODES.FREE_FORM, turnTimeout: 0 },
-      {}
+      { startSeatId: 'p1' }
     );
     const snapFree = freeMatch.getSnapshotFor('p1');
     const illegalFree = snapFree.hand.find(
@@ -52,6 +52,14 @@ describe('unoEngine & shoe rules', () => {
       const res = freeMatch.playCards('p1', { cardIds: [illegalFree.id] });
       expect(res.status).toBe('bounce');
       expect(res.drawnCount).toBe(2);
+      expect(res.card).toEqual(illegalFree);
+      expect(res.historyEntry).toMatchObject({
+        player: 'One',
+        action: 'wrong',
+        color: illegalFree.color,
+        value: illegalFree.value,
+        penalty: '+2'
+      });
       expect(freeMatch.getHand('p1')).toHaveLength(9);
       expect(freeMatch.getSnapshotFor('p1').turnSeatId).toBe('p1');
     }
@@ -60,7 +68,7 @@ describe('unoEngine & shoe rules', () => {
     const strictMatch = createUnoMatch(
       SEATS,
       { ...DEFAULT_ROOM_SETTINGS, mistakeMode: MISTAKE_MODES.STRICT, turnTimeout: 0 },
-      {}
+      { startSeatId: 'p1' }
     );
     const snapStrict = strictMatch.getSnapshotFor('p1');
     const illegalStrict = snapStrict.hand.find(
@@ -75,7 +83,11 @@ describe('unoEngine & shoe rules', () => {
   });
 
   it('draws, passes turn, and enforces premature UNO penalty', () => {
-    const match = createUnoMatch(SEATS, { ...DEFAULT_ROOM_SETTINGS, turnTimeout: 0 }, {});
+    const match = createUnoMatch(
+      SEATS,
+      { ...DEFAULT_ROOM_SETTINGS, turnTimeout: 0 },
+      { startSeatId: 'p1' }
+    );
     const drawRes = match.draw('p1');
     expect(drawRes.kind).toBe('draw');
     expect(match.getHand('p1')).toHaveLength(8);
@@ -96,7 +108,7 @@ describe('unoEngine & shoe rules', () => {
     const match = createUnoMatch(
       SEATS,
       { ...DEFAULT_ROOM_SETTINGS, turnTimeout: 15 },
-      { onTurnTimeout }
+      { onTurnTimeout, startSeatId: 'p1' }
     );
 
     vi.advanceTimersByTime(15000);
@@ -124,7 +136,7 @@ describe('unoEngine & shoe rules', () => {
     const match = createUnoMatch(
       SEATS,
       { ...DEFAULT_ROOM_SETTINGS, mistakeMode: MISTAKE_MODES.FULL_FREEDOM, turnTimeout: 0 },
-      {}
+      { startSeatId: 'p1' }
     );
     const snap = match.getSnapshotFor('p1');
     const anyCard = snap.hand.find((c) => c.color !== 'wild') || snap.hand[0];
@@ -143,11 +155,97 @@ describe('unoEngine & shoe rules', () => {
   });
 
   it('migrates player identity cleanly via renamePlayer without losing cards or turn', () => {
-    const match = createUnoMatch(SEATS, { ...DEFAULT_ROOM_SETTINGS, turnTimeout: 0 }, {});
+    const match = createUnoMatch(
+      SEATS,
+      { ...DEFAULT_ROOM_SETTINGS, turnTimeout: 0 },
+      { startSeatId: 'p1' }
+    );
     const oldHand = match.getHand('p1');
     expect(match.renamePlayer('p1', 'p1_new')).toBe(true);
     expect(match.getHand('p1_new')).toEqual(oldHand);
     expect(match.getSnapshotFor('p1_new').turnSeatId).toBe('p1_new');
+    match.dispose();
+  });
+
+  it('randomizes starting seat across all seated players', () => {
+    const picked = new Set();
+    for (const r of [0.05, 0.45, 0.85]) {
+      const m = createUnoMatch(SEATS, { ...DEFAULT_ROOM_SETTINGS, turnTimeout: 0 }, { rng: () => r });
+      picked.add(m.getTurnSeatId());
+      m.dispose();
+    }
+    expect(picked).toEqual(new Set(['p1', 'p2', 'p3']));
+  });
+
+  it('requires draw-pile resolution on +2/+4 stacks, disallows pass on stack, and handles UNO + Caught window', () => {
+    const match = createUnoMatch(
+      SEATS,
+      { ...DEFAULT_ROOM_SETTINGS, startingCards: 3, turnTimeout: 0 },
+      { startSeatId: 'p1' }
+    );
+    const snap1 = match.getSnapshotFor('p1');
+    const top = snap1.discardTop;
+
+    // set up p1 with 2 cards: a wild4 and a matching card, and p2 with a wild4
+    const p1Hand = match.getHand('p1');
+    p1Hand.length = 0;
+    p1Hand.push(
+      { id: 901, color: 'wild', value: 'wild4' },
+      { id: 902, color: top.color === 'wild' ? 'red' : top.color, value: '1' }
+    );
+    const p2Hand = match.getHand('p2');
+    p2Hand.length = 0;
+    p2Hand.push(
+      { id: 903, color: 'wild', value: 'wild4' },
+      { id: 904, color: 'blue', value: '2' }
+    );
+    const p3Hand = match.getHand('p3');
+    p3Hand.length = 0;
+    p3Hand.push(
+      { id: 905, color: 'red', value: '7' },
+      { id: 906, color: 'green', value: '8' }
+    );
+
+    // p1 plays wild4 to drop to 1 card WITHOUT calling UNO -> vulnerable, not auto-penalized
+    const play1 = match.playCards('p1', { cardIds: [901], wildColor: 'red' });
+    expect(play1.status).toBe('ok');
+    expect(play1.pendingDraw).toBe(4);
+    expect(play1.turnSeatId).toBe('p2');
+    expect(match.getHand('p1')).toHaveLength(1);
+    expect(match.getUnoVulnerableId()).toBe('p1');
+
+    // p2 cannot pass while facing +4 stack
+    expect(match.pass('p2')).toBeNull();
+
+    // p1 calls UNO before p2 plays or catches -> p1 becomes safe
+    const lateUno = match.callUno('p1');
+    expect(lateUno?.kind).toBe('uno');
+    expect(match.getUnoVulnerableId()).toBeNull();
+    expect(match.catchUno('p2')).toBeNull();
+
+    // p2 stacks wild4 -> pendingDraw becomes +8, p2 forgets UNO -> vulnerable!
+    const play2 = match.playCards('p2', { cardIds: [903], wildColor: 'blue' });
+    expect(play2.pendingDraw).toBe(8);
+    expect(play2.turnSeatId).toBe('p3');
+    expect(match.getHand('p2')).toHaveLength(1);
+    expect(match.getUnoVulnerableId()).toBe('p2');
+
+    // p3 clicks Caught before drawing/playing -> p2 gets +2 penalty
+    const caught = match.catchUno('p3');
+    expect(caught?.kind).toBe('uno_penalty');
+    expect(caught?.actorId).toBe('p2');
+    expect(caught?.drawnCount).toBe(2);
+    expect(match.getHand('p2')).toHaveLength(3);
+    expect(match.getUnoVulnerableId()).toBeNull();
+
+    // p3 draws from draw pile to take the +8 stack -> turn advances cleanly without pass state
+    const drewStack = match.draw('p3');
+    expect(drewStack?.drawnCount).toBe(8);
+    expect(drewStack?.pendingDraw).toBe(0);
+    expect(drewStack?.hasDrawn).toBe(false);
+    expect(drewStack?.turnSeatId).toBe('p1');
+    expect(match.getHand('p3')).toHaveLength(10);
+
     match.dispose();
   });
 });

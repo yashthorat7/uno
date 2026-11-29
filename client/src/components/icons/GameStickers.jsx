@@ -1,9 +1,9 @@
 import { useId } from 'react';
 
-export function UnoSticker() {
+export function UnoSticker({ className = 'w-[90px] h-[39px]' }) {
   const uid = useId().replace(/:/g, '');
   return (
-    <svg className="w-[90px] h-[39px]" viewBox="0 0 112 50">
+    <svg className={className} viewBox="0 0 112 50">
       <defs>
         <linearGradient id={`ur_${uid}`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="#FF4742" />
@@ -88,10 +88,10 @@ export function UnoSticker() {
   );
 }
 
-export function CaughtSticker() {
+export function CaughtSticker({ className = 'w-[90px] h-[39px]' }) {
   const uid = useId().replace(/:/g, '');
   return (
-    <svg className="w-[90px] h-[39px]" viewBox="0 0 112 50">
+    <svg className={className} viewBox="0 0 112 50">
       <defs>
         <linearGradient id={`cy_${uid}`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="#FFEE58" />
@@ -152,10 +152,10 @@ export function CaughtSticker() {
   );
 }
 
-export function TwinSticker() {
+export function TwinSticker({ className = 'w-[90px] h-[39px]' }) {
   const uid = useId().replace(/:/g, '');
   return (
-    <svg className="w-[90px] h-[39px]" viewBox="0 0 112 50">
+    <svg className={className} viewBox="0 0 112 50">
       <defs>
         <linearGradient id={`tb_${uid}`} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stopColor="#29B6F6" />

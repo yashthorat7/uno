@@ -4,10 +4,10 @@ import { PLAYER_EYE_Y, PLAYER_SEAT_Z } from '../room/seatingLayout.js';
 import { requestGyroPermission } from '../../utils/gyro.js';
 
 export const CAM_POS = new THREE.Vector3(0, PLAYER_EYE_Y, PLAYER_SEAT_Z);
-export const DEFAULT_PITCH = -0.16;
-export const YAW_MAX = THREE.MathUtils.degToRad(68);
-export const PITCH_MIN = THREE.MathUtils.degToRad(-50);
-export const PITCH_MAX = THREE.MathUtils.degToRad(30);
+export const DEFAULT_PITCH = -0.34;
+export const YAW_MAX = THREE.MathUtils.degToRad(90);
+export const PITCH_MIN = -1.01;
+export const PITCH_MAX = 0.73;
 const GYRO_GAIN = 1.2;
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
@@ -33,9 +33,12 @@ function getScreenOrientationAngle() {
 export function createGazeController(camera) {
   camera.rotation.order = 'YXZ';
   let basePitch = DEFAULT_PITCH;
+  let baseYaw = 0;
+  const camPose = CAM_POS.clone();
 
   const camCtrl = {
     yaw: 0,
+    prevYaw: 0,
     pitch: DEFAULT_PITCH,
     targetYaw: 0,
     targetPitch: DEFAULT_PITCH,
@@ -51,6 +54,15 @@ export function createGazeController(camera) {
   };
 
   let gyroDeltaPitch = 0;
+  let gyroListenerBound = false;
+
+  function setCameraPose(x, y, z) {
+    camPose.set(x, y, z);
+  }
+
+  function setBaseYaw(nextYaw) {
+    baseYaw = Number.isFinite(nextYaw) ? nextYaw : 0;
+  }
 
   function setDefaultPitch(nextPitch) {
     const wasAtBase = Math.abs(camCtrl.targetPitch - basePitch) < 0.04;
@@ -61,8 +73,6 @@ export function createGazeController(camera) {
     }
     camCtrl.gyroPitch = THREE.MathUtils.clamp(basePitch + gyroDeltaPitch, PITCH_MIN, PITCH_MAX);
   }
-
-  let gyroListenerBound = false;
 
   function clampCam() {
     camCtrl.targetYaw = THREE.MathUtils.clamp(camCtrl.targetYaw, -YAW_MAX, YAW_MAX);
@@ -155,35 +165,45 @@ export function createGazeController(camera) {
   }
 
   function applyDragDelta(dx, dy, isTouch) {
-    const sens = isTouch ? 0.0052 : 0.0044;
+    const sens = isTouch ? 0.0056 : 0.0042;
     const dyaw = dx * sens;
-    const dpitch = dy * (sens * 0.82);
+    const dpitch = dy * (sens * 0.85);
     camCtrl.targetYaw += dyaw;
     camCtrl.targetPitch += dpitch;
-    camCtrl.velYaw = dyaw * 34;
-    camCtrl.velPitch = dpitch * 34;
+    camCtrl.velYaw = dyaw * 32;
+    camCtrl.velPitch = dpitch * 32;
     clampCam();
   }
 
   function applyMouseLook(ndcX, ndcY, overHand) {
     if (camCtrl.gyroOn) return;
-    camCtrl.mouseYaw = THREE.MathUtils.lerp(camCtrl.mouseYaw, -ndcX * 0.34, overHand ? 0.035 : 0.2);
-    if (!overHand) {
-      camCtrl.mousePitch = THREE.MathUtils.lerp(camCtrl.mousePitch, ndcY * 0.2, 0.18);
-    }
+    const w = overHand ? 0.015 : 0.12;
+    camCtrl.mouseYaw = THREE.MathUtils.lerp(camCtrl.mouseYaw, -ndcX * 0.11, w);
+    camCtrl.mousePitch = THREE.MathUtils.lerp(camCtrl.mousePitch, ndcY * 0.07, w);
   }
 
-  function update(dt, sec, { dragging, avatars, focusSeatIdx }) {
-    const smoothCam = 1 - Math.exp(-10 * dt);
+  function applyKeyStep(keys, dt) {
+    if (!keys || keys.size === 0) return;
+    const ks = 1.45 * dt;
+    if (keys.has('arrowleft') || keys.has('a')) camCtrl.targetYaw += ks;
+    if (keys.has('arrowright') || keys.has('d')) camCtrl.targetYaw -= ks;
+    if (keys.has('arrowup') || keys.has('w')) camCtrl.targetPitch += ks * 0.75;
+    if (keys.has('arrowdown') || keys.has('s')) camCtrl.targetPitch -= ks * 0.75;
+    clampCam();
+  }
+
+  function update(dt, sec, { dragging, avatars, focusSeatIdx, focusSeat = null, keys }) {
+    const smoothCam = 1 - Math.exp(-11 * dt);
+    applyKeyStep(keys, dt);
 
     if (
       !dragging &&
       !camCtrl.gyroOn &&
-      (Math.abs(camCtrl.velYaw) > 0.001 || Math.abs(camCtrl.velPitch) > 0.001)
+      (Math.abs(camCtrl.velYaw) > 0.0008 || Math.abs(camCtrl.velPitch) > 0.0008)
     ) {
       camCtrl.targetYaw += camCtrl.velYaw * dt;
       camCtrl.targetPitch += camCtrl.velPitch * dt;
-      const decay = Math.exp(-8.5 * dt);
+      const decay = Math.exp(-8.2 * dt);
       camCtrl.velYaw *= decay;
       camCtrl.velPitch *= decay;
       clampCam();
@@ -196,30 +216,61 @@ export function createGazeController(camera) {
       ? THREE.MathUtils.clamp(camCtrl.targetPitch + gyroDeltaPitch, PITCH_MIN, PITCH_MAX)
       : THREE.MathUtils.clamp(camCtrl.targetPitch + camCtrl.mousePitch, PITCH_MIN, PITCH_MAX);
 
+    camCtrl.prevYaw = camCtrl.yaw;
     camCtrl.yaw = THREE.MathUtils.lerp(camCtrl.yaw, ty, smoothCam);
     camCtrl.pitch = THREE.MathUtils.lerp(camCtrl.pitch, tp, smoothCam);
-    camera.position.copy(CAM_POS);
-    camera.rotation.set(camCtrl.pitch, camCtrl.yaw, 0);
+    camera.position.copy(camPose);
+    camera.rotation.set(camCtrl.pitch, baseYaw + camCtrl.yaw, 0);
 
     const headSmooth = 1 - Math.exp(-5.5 * dt);
     const totalSeats = avatars.length + 1;
     for (const av of avatars) {
-      let targetHeadY = Math.sin(sec * 0.65 + av.phase) * 0.07;
-      let targetHeadX = Math.sin(sec * 1.4 + av.phase) * 0.03;
+      let targetHeadY = Math.sin(sec * 0.65 + av.phase) * 0.08;
+      let targetHeadX = Math.sin(sec * 1.2 + av.phase) * 0.032;
 
       if (av.hasRemoteLook) {
         targetHeadY = av.remoteLookYaw;
         targetHeadX = av.remoteLookPitch;
+      } else if (
+        focusSeat &&
+        focusSeat.id !== av.id &&
+        focusSeat.seatIndex !== av.seatIndex &&
+        Number.isFinite(focusSeat.x)
+      ) {
+        let relYaw =
+          Math.atan2(focusSeat.x - av.root.position.x, focusSeat.z - av.root.position.z) -
+          av.root.rotation.y;
+        while (relYaw > Math.PI) relYaw -= Math.PI * 2;
+        while (relYaw < -Math.PI) relYaw += Math.PI * 2;
+        targetHeadY = THREE.MathUtils.clamp(relYaw, -0.55, 0.55);
+        targetHeadX = -0.04 + Math.sin(sec * 1.2 + av.phase) * 0.025;
       } else if (focusSeatIdx >= 0 && focusSeatIdx !== av.seatIndex) {
         const rel = (focusSeatIdx - av.seatIndex + totalSeats) % totalSeats;
-        if (rel > 0 && rel < totalSeats / 2) targetHeadY = -0.28;
-        else if (rel > totalSeats / 2) targetHeadY = 0.28;
+        if (rel > 0 && rel < totalSeats / 2) targetHeadY = 0.32;
+        else if (rel > totalSeats / 2) targetHeadY = -0.32;
       }
 
-      av.headGrp.rotation.y = THREE.MathUtils.lerp(av.headGrp.rotation.y, targetHeadY, headSmooth);
-      av.headGrp.rotation.x = THREE.MathUtils.lerp(av.headGrp.rotation.x, targetHeadX, headSmooth);
+      const emY = av.emoteHeadYaw || 0;
+      const emX = av.emoteHeadPitch || 0;
+      const emZ = av.emoteHeadRoll || 0;
+      if (av.emoteLockGaze) {
+        targetHeadY = 0;
+        targetHeadX = 0;
+      }
 
-      stepBlink(av, dt, av.eyeGrps, 7.5);
+      av.headGrp.rotation.y = THREE.MathUtils.lerp(
+        av.headGrp.rotation.y,
+        targetHeadY + emY,
+        headSmooth
+      );
+      av.headGrp.rotation.x = THREE.MathUtils.lerp(
+        av.headGrp.rotation.x,
+        targetHeadX + emX,
+        headSmooth
+      );
+      av.headGrp.rotation.z = THREE.MathUtils.lerp(av.headGrp.rotation.z, emZ, headSmooth);
+
+      if (!av.emoteLockGaze) stepBlink(av, dt, av.eyeGrps, 7.5);
     }
   }
 
@@ -229,6 +280,9 @@ export function createGazeController(camera) {
 
   return {
     camCtrl,
+    getBaseYaw: () => baseYaw,
+    setBaseYaw,
+    setCameraPose,
     setDefaultPitch,
     setGyroEnabled,
     recenter,

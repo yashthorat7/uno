@@ -63,6 +63,18 @@ export function createRoomCoordinator({ io, roomManager, voiceRegistry, getVoteM
     voiceRegistry.clearRoom(room.code);
   }
 
+  function closeRoom(room, reason = 'Host left the room') {
+    if (!room) return;
+    const code = room.code;
+    io.to(code).emit(EVENTS.ROOM_CLOSED, { code, reason });
+    for (const seat of room.seats) {
+      if (!seat.socketId) continue;
+      io.sockets?.sockets?.get(seat.socketId)?.leave(code);
+    }
+    roomManager.disposeRoom(room);
+    cleanupRoomResources(room);
+  }
+
   function handlePlayerRemoval(room, playerId, reason = 'left') {
     syncVoiceLeave(room.code, playerId);
     const matchUpdate = room.match ? room.match.removePlayer(playerId) : null;
@@ -77,6 +89,11 @@ export function createRoomCoordinator({ io, roomManager, voiceRegistry, getVoteM
 
   function finalizeDeparture(res) {
     if (!res) return;
+    if (res.hostDeferred) {
+      syncVoiceLeave(res.room.code, res.playerId);
+      broadcastRoomState(res.room);
+      return;
+    }
     if (res.empty) {
       if (!res.retained) cleanupRoomResources(res.room);
       else syncVoiceLeave(res.room.code, res.playerId);
@@ -119,6 +136,7 @@ export function createRoomCoordinator({ io, roomManager, voiceRegistry, getVoteM
     emitDelta,
     syncVoiceLeave,
     cleanupRoomResources,
+    closeRoom,
     finalizeDeparture,
     notifyAndDetachSocket,
     handlePlayerRemoval,
