@@ -21,8 +21,8 @@ function createMockAtlas() {
   };
 }
 
-describe('cardSystem 1.html hand spacing', () => {
-  it('preserves constant cardStep angular spacing even at 30 and 40 cards', () => {
+describe('cardSystem hand spacing, discard sync, bounce & draw arrival', () => {
+  it('keeps exact cardStep for <= 20 cards and compresses span past 20 cards', () => {
     const scene = new THREE.Scene();
     const atlas = createMockAtlas();
     const sys = createCardSystem(scene, atlas, new THREE.Vector3(0, 0.89, 1.2));
@@ -31,31 +31,135 @@ describe('cardSystem 1.html hand spacing', () => {
       const cfg = getResponsiveConfig(aspect);
       sys.setFraming(cfg);
 
-      const hand = Array.from({ length: 40 }, (_, i) => ({
-        id: i + 1,
-        color: ['red', 'yellow', 'green', 'blue'][i % 4],
-        value: String(i % 10)
-      }));
-      sys.syncPlayerHand(hand, false, true);
+      for (const count of [12, 20, 30, 40]) {
+        const hand = Array.from({ length: count }, (_, i) => ({
+          id: i + 1,
+          color: ['red', 'yellow', 'green', 'blue'][i % 4],
+          value: String(i % 10)
+        }));
+        sys.syncPlayerHand(hand, false, true);
 
-      const slots = sys.getSlots();
-      expect(slots).toHaveLength(40);
+        const slots = sys.getSlots();
+        expect(slots).toHaveLength(count);
 
-      const visualGroup = sys.handPivot.children[0].children[0];
-      expect(visualGroup.children).toHaveLength(40);
+        const visualGroup = sys.handPivot.children[0].children[0];
+        expect(visualGroup.children).toHaveLength(count);
 
-      const expectedStep = cfg.cardStep;
-      for (let i = 1; i < visualGroup.children.length; i++) {
-        const a = visualGroup.children[i - 1].position;
-        const b = visualGroup.children[i].position;
-        const dist = Math.hypot(b.x - a.x, b.z - a.z);
-        expect(b.x - a.x).toBeCloseTo(expectedStep, 5);
-        expect(dist).toBeGreaterThanOrEqual(expectedStep * 0.98);
+        const expectedStep = count > 20 ? (19 * cfg.cardStep) / (count - 1) : cfg.cardStep;
+        for (let i = 1; i < visualGroup.children.length; i++) {
+          const a = visualGroup.children[i - 1].position;
+          const b = visualGroup.children[i].position;
+          expect(b.x - a.x).toBeCloseTo(expectedStep, 5);
+        }
+
+        const firstX = visualGroup.children[0].position.x;
+        const lastX = visualGroup.children[count - 1].position.x;
+        const expectedSpan = count > 20 ? 19 * cfg.cardStep : (count - 1) * cfg.cardStep;
+        expect(lastX - firstX).toBeCloseTo(expectedSpan, 5);
+
+        const midY = visualGroup.children[Math.floor(count / 2)].position.y;
+        expect(midY).toBeGreaterThan(visualGroup.children[0].position.y);
+        expect(midY).toBeGreaterThan(visualGroup.children[count - 1].position.y);
       }
-      const midY = visualGroup.children[20].position.y;
-      expect(midY).toBeGreaterThan(visualGroup.children[0].position.y);
-      expect(midY).toBeGreaterThan(visualGroup.children[39].position.y);
     }
+
+    sys.dispose();
+    atlas.dispose();
+  });
+
+  it('tilts fallback discard cards within 1-5 deg of thrower angle and respects authoritative angle/ox/oz', () => {
+    const scene = new THREE.Scene();
+    const atlas = createMockAtlas();
+    const sys = createCardSystem(scene, atlas, new THREE.Vector3(0, 0.89, 1.2));
+
+    sys.pushDiscardCard({ id: 1, color: 'red', value: '5' });
+    sys.pushDiscardCard({ id: 2, color: 'red', value: '8' });
+    sys.pushDiscardCard({ id: 3, color: 'blue', value: '8' }, 0.012, -0.01, 0.42);
+
+    const discardCards = sys.discardGroup.children[1].children;
+    expect(discardCards).toHaveLength(3);
+
+    const e1 = new THREE.Euler().setFromQuaternion(discardCards[1].quaternion, 'XYZ');
+    const e2 = new THREE.Euler().setFromQuaternion(discardCards[2].quaternion, 'XYZ');
+
+    let deg1 = THREE.MathUtils.radToDeg(e1.z);
+    if (deg1 > 180) deg1 -= 360;
+    if (deg1 < -180) deg1 += 360;
+    expect(Math.abs(deg1)).toBeGreaterThanOrEqual(0.99);
+    expect(Math.abs(deg1)).toBeLessThanOrEqual(5.01);
+
+    expect(discardCards[2].position.x).toBeCloseTo(0.012, 5);
+    expect(discardCards[2].position.z).toBeCloseTo(-0.01, 5);
+    expect(e2.z).toBeCloseTo(0.42, 5);
+
+    sys.dispose();
+    atlas.dispose();
+  });
+
+  it('leaves drawn cards visible after flight and restores bounced card even after mid-tween hand sync', () => {
+    const scene = new THREE.Scene();
+    const atlas = createMockAtlas();
+    const camPos = new THREE.Vector3(0, 0.89, 1.2);
+    const sys = createCardSystem(scene, atlas, camPos);
+    const cfg = getResponsiveConfig(1920 / 1080);
+    sys.setFraming(cfg);
+
+    const initial = [{ id: 10, color: 'green', value: '4' }];
+    sys.syncPlayerHand(initial, false, true);
+
+    const drawn = { id: 11, color: 'yellow', value: '7' };
+    sys.animateDrawToPlayer(drawn, 0);
+    sys.syncPlayerHand([...initial, drawn], false, false);
+
+    const visualGroup = sys.handPivot.children[0].children[0];
+    const drawnMesh = visualGroup.children.find((m) => m.userData.cardId === 11);
+    expect(drawnMesh.visible).toBe(false);
+    expect(sys.hiddenFlyingIds.has(11)).toBe(true);
+
+    for (let i = 0; i < 12; i++) {
+      sys.update(0.05, i * 0.05, {
+        camPos,
+        baseYaw: 0,
+        camYaw: 0,
+        prevCamYaw: 0,
+        camPitch: -0.34,
+        hoveredSlotKey: null,
+        selectedTouchSlotKey: null,
+        hoveringDraw: false
+      });
+    }
+    expect(sys.hiddenFlyingIds.has(11)).toBe(false);
+    expect(drawnMesh.visible).toBe(true);
+
+    let midFired = 0;
+    sys.animatePlayerPlay(drawn, true, () => {
+      midFired++;
+    });
+    expect(sys.hiddenFlyingIds.has(11)).toBe(true);
+    expect(drawnMesh.visible).toBe(false);
+
+    sys.syncPlayerHand(
+      [...initial, drawn, { id: 12, color: 'red', value: '1' }, { id: 13, color: 'blue', value: '2' }],
+      false,
+      false
+    );
+    expect(drawnMesh.visible).toBe(false);
+
+    for (let i = 0; i < 30; i++) {
+      sys.update(0.05, 1 + i * 0.05, {
+        camPos,
+        baseYaw: 0,
+        camYaw: 0,
+        prevCamYaw: 0,
+        camPitch: -0.34,
+        hoveredSlotKey: null,
+        selectedTouchSlotKey: null,
+        hoveringDraw: false
+      });
+    }
+    expect(midFired).toBe(1);
+    expect(sys.hiddenFlyingIds.has(11)).toBe(false);
+    expect(drawnMesh.visible).toBe(true);
 
     sys.dispose();
     atlas.dispose();
@@ -80,6 +184,32 @@ describe('cardSystem 1.html hand spacing', () => {
     expect(sys.drawPileGroup.position.x).toBeCloseTo(drawPose.x, 5);
     expect(sys.drawPileGroup.position.z).toBeCloseTo(drawPose.z, 5);
     expect(sys.drawPileGroup.rotation.y).toBeCloseTo(drawPose.rotY, 5);
+
+    sys.dispose();
+    atlas.dispose();
+  });
+
+  it('clears pending staggered draws and hiddenFlyingIds cleanly on clearAnimations', () => {
+    const scene = new THREE.Scene();
+    const atlas = createMockAtlas();
+    const camPos = new THREE.Vector3(0, 0.89, 1.2);
+    const sys = createCardSystem(scene, atlas, camPos);
+    sys.setFraming(getResponsiveConfig(16 / 9));
+
+    const hand = [
+      { id: 21, color: 'red', value: '5' },
+      { id: 22, color: 'blue', value: '8' }
+    ];
+    sys.syncPlayerHand(hand, false, true);
+    sys.animateDrawToPlayer(hand[1], 1);
+    expect(sys.hiddenFlyingIds.has(22)).toBe(true);
+
+    sys.clearAnimations();
+    expect(sys.hiddenFlyingIds.size).toBe(0);
+
+    const visualGroup = sys.handPivot.children[0].children[0];
+    const mesh = visualGroup.children.find((m) => m.userData.cardId === 22);
+    expect(mesh.visible).toBe(true);
 
     sys.dispose();
     atlas.dispose();

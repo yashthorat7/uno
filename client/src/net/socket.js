@@ -1,6 +1,6 @@
 import { io } from 'socket.io-client';
 import { EVENTS, SINGLE_TAB_LOCK } from '@uno/shared';
-import { resetPasscodeLengthCache, verifySession } from '@/net/api.js';
+import { resetPasscodeLengthCache, verifySessionStatus } from '@/net/api.js';
 import { useGameStore } from '@/store/useGameStore.js';
 import { useProfileStore } from '@/store/useProfileStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
@@ -47,7 +47,7 @@ function invalidateSession(token, candidateSocket) {
 }
 
 export async function verifyAuthFast(token) {
-  if (!token) return false;
+  if (!token) return { ok: false, unauthorized: true };
   const activeSocket = socket;
   if (activeSocket?.connected && activeSocket.auth?.token === token) {
     return new Promise((resolve) => {
@@ -55,28 +55,36 @@ export async function verifyAuthFast(token) {
       let timer = null;
       const cleanup = () => {
         if (timer) clearTimeout(timer);
-        activeSocket.off('disconnect', onFail);
-        activeSocket.off(EVENTS.AUTH_INVALID, onFail);
+        activeSocket.off('disconnect', onDisconnect);
+        activeSocket.off(EVENTS.AUTH_INVALID, onUnauthorized);
       };
-      const finish = (ok) => {
+      const finish = (res) => {
         if (settled) return;
         settled = true;
         cleanup();
-        resolve(ok);
+        resolve(res);
       };
-      const onFail = () => finish(false);
+      const onUnauthorized = () => finish({ ok: false, unauthorized: true });
+      const onDisconnect = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        verifySessionStatus(token).then(resolve);
+      };
       timer = setTimeout(() => {
         if (settled) return;
         settled = true;
         cleanup();
-        verifySession(token).then(resolve);
+        verifySessionStatus(token).then(resolve);
       }, 1500);
-      activeSocket.once('disconnect', onFail);
-      activeSocket.once(EVENTS.AUTH_INVALID, onFail);
-      activeSocket.emit(EVENTS.AUTH_CHECK, (res) => finish(Boolean(res?.ok)));
+      activeSocket.once('disconnect', onDisconnect);
+      activeSocket.once(EVENTS.AUTH_INVALID, onUnauthorized);
+      activeSocket.emit(EVENTS.AUTH_CHECK, (res) =>
+        finish({ ok: Boolean(res?.ok), unauthorized: res?.ok === false })
+      );
     });
   }
-  return verifySession(token);
+  return verifySessionStatus(token);
 }
 
 export function connectSocket(token) {
@@ -112,8 +120,10 @@ export function connectSocket(token) {
   };
 
   currentSocket.on('connect', () => {
+    eventBus.emit('socket:connected');
     if (!hasConnectedOnce) {
       hasConnectedOnce = true;
+      if (useRoomStore.getState().currentRoom) rejoinCurrentRoom();
       return;
     }
     rejoinCurrentRoom();
@@ -148,8 +158,6 @@ export function connectSocket(token) {
     }
     useRoomStore.getState().setRoomError(msg);
   });
-
-  currentSocket.io.on('reconnect', rejoinCurrentRoom);
 
   currentSocket.on(EVENTS.PLAYER_KICKED, (payload) => {
     if (!payload?.self) return;

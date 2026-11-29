@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { hitCandidates } from '../core/scratch.js';
 
+const THROW_PX = 52;
+
 export function createRaycaster({
   camera,
   renderer,
@@ -22,6 +24,8 @@ export function createRaycaster({
   let dragging = false;
   let moved = false;
   let startedOnCard = false;
+  let dragPointerIsTouch = false;
+  let draggedSlotKey = null;
   let activePointerId = null;
   let sx = 0;
   let sy = 0;
@@ -32,6 +36,33 @@ export function createRaycaster({
   let hoveredSlotKey = null;
   let selectedTouchSlotKey = null;
   let hoveringDraw = false;
+
+  function isOverDiscard(e) {
+    if (!updateNDC(e) || !cardSystem.discardHitbox) return false;
+    camera.updateMatrixWorld();
+    cardSystem.discardGroup?.updateMatrixWorld(true);
+    cardSystem.discardHitbox.updateMatrixWorld(true);
+    raycaster.setFromCamera(ptr, camera);
+    return raycaster.intersectObject(cardSystem.discardHitbox, false).length > 0;
+  }
+
+  function computeCardDragOffset(e) {
+    const r = dom.getBoundingClientRect();
+    const h = Math.max(1, r.height);
+    const cfg = cardSystem.getFraming?.();
+    const handDist = cfg?.handDist ?? 0.56;
+    const visH = 2 * handDist * Math.tan(THREE.MathUtils.degToRad((camera.fov || 60) * 0.5));
+    const dxNorm = (e.clientX - downX) / h;
+    const upPx = downY - e.clientY;
+    const upNorm = upPx / h;
+    const ready = upPx >= THROW_PX || (upPx >= 32 && isOverDiscard(e));
+    return {
+      x: THREE.MathUtils.clamp(dxNorm * visH, -0.52, 0.52),
+      y: THREE.MathUtils.clamp(upNorm * visH * 0.9, -0.04, 0.56),
+      z: -THREE.MathUtils.clamp(upNorm * 0.28, 0, 0.24),
+      ready
+    };
+  }
 
   function updateNDC(e) {
     const r = dom.getBoundingClientRect();
@@ -106,7 +137,7 @@ export function createRaycaster({
     }
   }
 
-  function handleTap(e) {
+  function handleTap(e, isTouch = false) {
     if (!updateNDC(e)) return;
     const hit = pickScene();
 
@@ -133,12 +164,13 @@ export function createRaycaster({
       return;
     }
 
-    if (hit.type === 'slot') {
+    if (hit.type === 'slot' && !isTouch) {
       onPlaySlot?.(hit.slotKey);
     }
   }
 
   function onPointerDown(e) {
+    if (activePointerId !== null) return;
     dragging = true;
     moved = false;
     activePointerId = e.pointerId;
@@ -147,18 +179,34 @@ export function createRaycaster({
     sx = downX = e.clientX;
     sy = downY = e.clientY;
     const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
-    const hit = isTouch && updateNDC(e) ? pickScene() : null;
+    dragPointerIsTouch = isTouch;
+    const hit = updateNDC(e) ? pickScene() : null;
     startedOnCard = hit?.type === 'slot';
     if (startedOnCard) {
-      selectedTouchSlotKey = hit.slotKey || null;
+      draggedSlotKey = hit.slotKey || null;
+      selectedTouchSlotKey = draggedSlotKey;
+      cardSystem.setDraggedSlot?.(draggedSlotKey, { x: 0, y: 0, z: 0, ready: false });
       onClickSound?.();
+      if (!isTouch) dom.style.cursor = 'grabbing';
+    } else {
+      draggedSlotKey = null;
+      selectedTouchSlotKey = null;
+      cardSystem.setDraggedSlot?.(null);
     }
   }
 
   function onPointerMove(e) {
     if (dragging && e.pointerId === activePointerId) {
       const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
-      const dragThreshold = startedOnCard ? 36 : isTouch ? 12 : 6;
+      if (draggedSlotKey) {
+        gazeController.camCtrl.velYaw = 0;
+        gazeController.camCtrl.velPitch = 0;
+        if (Math.hypot(e.clientX - downX, e.clientY - downY) >= 6) moved = true;
+        cardSystem.setDraggedSlot?.(draggedSlotKey, computeCardDragOffset(e));
+        return;
+      }
+
+      const dragThreshold = isTouch ? 12 : 6;
       if (!moved && Math.hypot(e.clientX - downX, e.clientY - downY) >= dragThreshold) {
         moved = true;
         selectedTouchSlotKey = null;
@@ -185,18 +233,35 @@ export function createRaycaster({
   function onPointerUp(e) {
     if (!dragging || e.pointerId !== activePointerId) return;
     const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
-    const dragThreshold = startedOnCard ? 36 : isTouch ? 12 : 6;
+    const activeDragSlot = draggedSlotKey;
+    const dragOffset = activeDragSlot ? computeCardDragOffset(e) : null;
+    const wasTouchDrag = Boolean((isTouch || dragPointerIsTouch) && activeDragSlot);
+    const dragThreshold = isTouch ? 12 : 6;
     const totalTravel = Math.hypot(e.clientX - downX, e.clientY - downY);
+
     dragging = false;
     startedOnCard = false;
+    draggedSlotKey = null;
+    dragPointerIsTouch = false;
     activePointerId = null;
+    selectedTouchSlotKey = null;
+    cardSystem.setDraggedSlot?.(null);
+
+    if (activeDragSlot) {
+      gazeController.camCtrl.velYaw = 0;
+      gazeController.camCtrl.velPitch = 0;
+      const isMouseTap = !wasTouchDrag && totalTravel < 6;
+      if (dragOffset?.ready || isMouseTap) {
+        onPlaySlot?.(activeDragSlot);
+      }
+      if (e.pointerType === 'mouse' && updateNDC(e)) checkHover();
+      return;
+    }
 
     if (!moved && totalTravel < dragThreshold) {
       gazeController.camCtrl.velYaw = 0;
       gazeController.camCtrl.velPitch = 0;
-      handleTap(e);
-    } else {
-      selectedTouchSlotKey = null;
+      handleTap(e, isTouch);
     }
     if (e.pointerType === 'mouse' && updateNDC(e)) checkHover();
   }
@@ -205,7 +270,12 @@ export function createRaycaster({
     if (e.pointerId === activePointerId) {
       dragging = false;
       moved = false;
+      startedOnCard = false;
+      draggedSlotKey = null;
+      dragPointerIsTouch = false;
+      selectedTouchSlotKey = null;
       activePointerId = null;
+      cardSystem.setDraggedSlot?.(null);
     }
   }
 
@@ -231,7 +301,14 @@ export function createRaycaster({
   window.addEventListener('keyup', onKeyUp);
 
   return {
-    getState: () => ({ dragging, hoveredSlotKey, selectedTouchSlotKey, hoveringDraw, keys }),
+    getState: () => ({
+      dragging,
+      draggedSlotKey,
+      hoveredSlotKey,
+      selectedTouchSlotKey,
+      hoveringDraw,
+      keys
+    }),
     dispose() {
       dom.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);

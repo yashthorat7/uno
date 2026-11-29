@@ -61,7 +61,6 @@ export function writeLastRoom(data) {
   try {
     window.sessionStorage.setItem(SESSION_LAST_ROOM_KEY, JSON.stringify(payload));
   } catch {
-    // ignore sessionStorage restriction
   }
 }
 
@@ -77,7 +76,6 @@ export function clearLastRoom(expectedCode = '') {
   try {
     window.sessionStorage.removeItem(SESSION_LAST_ROOM_KEY);
   } catch {
-    // ignore sessionStorage restriction
   }
 }
 
@@ -108,7 +106,6 @@ export function writePendingRoom(code) {
     if (clean) window.sessionStorage.setItem(PENDING_ROOM_KEY, clean);
     else window.sessionStorage.removeItem(PENDING_ROOM_KEY);
   } catch {
-    // ignore sessionStorage restriction
   }
 }
 
@@ -123,7 +120,17 @@ export function syncLobbyUrl(code, { push = false } = {}) {
     if (push) window.history.pushState(null, '', target);
     else window.history.replaceState(null, '', target);
   } catch {
-    // ignore history errors in restricted environments
+  }
+}
+
+export function syncGameUrl({ push = false } = {}) {
+  try {
+    const target = '/game';
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (current === target) return;
+    if (push) window.history.pushState(null, '', target);
+    else window.history.replaceState(null, '', target);
+  } catch {
   }
 }
 
@@ -140,7 +147,6 @@ export function writeStorage(key, value) {
   try {
     window.localStorage.setItem(`${STORAGE_PREFIX}${key}`, JSON.stringify(value));
   } catch {
-    // ignore private-mode quota failures
   }
 }
 
@@ -148,7 +154,6 @@ export function removeStorage(key) {
   try {
     window.localStorage.removeItem(`${STORAGE_PREFIX}${key}`);
   } catch {
-    // ignore storage access errors
   }
 }
 
@@ -156,12 +161,10 @@ export async function clearAllStorage() {
   try {
     window.localStorage.clear();
   } catch {
-    // ignore storage access errors
   }
   try {
     window.sessionStorage.clear();
   } catch {
-    // ignore storage access errors
   }
   try {
     if ('caches' in window) {
@@ -169,6 +172,5 @@ export async function clearAllStorage() {
       await Promise.all(keys.map((k) => window.caches.delete(k)));
     }
   } catch {
-    // ignore cache storage access errors
   }
 }

@@ -7,7 +7,7 @@ export function MiniUnoCard({ item }) {
   const val = String(item?.value ?? '');
   const colorHex = UNO_HEX[item?.color] || '#E53935';
 
-  if (action === 'drew' || action === 'timeout' || action === 'penalty') {
+  if (action === 'drew' || action === 'timeout' || action === 'penalty' || action === 'caught') {
     const count = Math.max(1, Number.parseInt(val.replace('+', ''), 10) || 1);
     if (count <= 1) {
       return (
@@ -95,12 +95,17 @@ export function MiniUnoCard({ item }) {
     );
   }
 
+  const penaltyLabel =
+    item?.penalty != null && item.penalty !== ''
+      ? String(item.penalty).startsWith('+')
+        ? String(item.penalty)
+        : `+${item.penalty}`
+      : '+2';
+
   const wrapWrong = (svg) =>
     action === 'wrong' ? (
       <div className="flex items-center gap-2 shrink-0">
-        <span className="text-[14px] font-medium text-[#FF6B6B] tabular-nums">
-          {item?.penalty || '+2'}
-        </span>
+        <span className="text-[14px] font-medium text-[#FF6B6B] tabular-nums">{penaltyLabel}</span>
         {svg}
       </div>
     ) : (

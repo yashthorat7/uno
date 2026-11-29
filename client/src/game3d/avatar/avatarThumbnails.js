@@ -18,7 +18,6 @@ export function getThumbCameraFraming(catId, styleIdx) {
     if (styleIdx === 13 || styleIdx === 14) return FRAMING.headPhones;
     return FRAMING.headDefault;
   }
-  if (catId === 'eyes') return styleIdx === 10 ? FRAMING.eyesVisor : FRAMING.eyesDefault;
   if (catId === 'face') {
     if (styleIdx === 11) return FRAMING.faceOxygen;
     if (styleIdx >= 10) return FRAMING.faceMask;
@@ -44,7 +43,7 @@ function buildThumbConfig(catId, styleIdx) {
     skin: { ...NEUTRAL_BASE.skin },
     head: { ...NEUTRAL_BASE.head },
     eyes: { ...NEUTRAL_BASE.eyes },
-    face: { ...NEUTRAL_BASE.face },
+    face: { s: 0, c: '#1B1D26' },
     body: { ...NEUTRAL_BASE.body },
     wrist: { ...NEUTRAL_BASE.wrist },
     legs: { ...NEUTRAL_BASE.legs }

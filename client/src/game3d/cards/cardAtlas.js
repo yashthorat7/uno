@@ -39,7 +39,7 @@ function roundRect(ctx, x, y, w, h, r) {
 
 function drawSkipIcon(ctx, r, strokeCol) {
   ctx.save();
-  ctx.lineWidth = r * 0.28;
+  ctx.lineWidth = r * 0.27;
   ctx.strokeStyle = strokeCol;
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
@@ -74,25 +74,72 @@ function drawReverseIcon(ctx, scale, col) {
   ctx.restore();
 }
 
-function drawMiniCardFan(ctx, colors) {
-  const offsets = [
-    [-20, 10, -0.22, colors[0]],
-    [-7, -6, -0.07, colors[1]],
-    [7, 6, 0.08, colors[2]],
-    [20, -10, 0.22, colors[3]]
-  ];
-  for (const [ox, oy, rot, col] of offsets) {
-    ctx.save();
-    ctx.translate(ox, oy);
-    ctx.rotate(rot);
-    ctx.fillStyle = '#FFFFFF';
-    roundRect(ctx, -18, -26, 36, 52, 6);
+function drawCornerWildOval(ctx, x, y) {
+  const qCols = [UNO_HEX.red, UNO_HEX.blue, UNO_HEX.yellow, UNO_HEX.green];
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(-0.34);
+  for (let q = 0; q < 4; q++) {
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.ellipse(0, 0, 12, 18, 0, (q * Math.PI) / 2, ((q + 1) * Math.PI) / 2);
+    ctx.closePath();
+    ctx.fillStyle = qCols[q];
     ctx.fill();
-    ctx.fillStyle = col;
-    roundRect(ctx, -14, -22, 28, 44, 4);
-    ctx.fill();
-    ctx.restore();
   }
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 12, 18, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawRoundedMiniCard(ctx, x, y, rot, w, h, color) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.fillStyle = '#120F17';
+  roundRect(ctx, -w / 2 + 4, -h / 2 + 5, w, h, 7);
+  ctx.fill();
+  ctx.fillStyle = '#FFFFFF';
+  roundRect(ctx, -w / 2, -h / 2, w, h, 7);
+  ctx.fill();
+  ctx.fillStyle = color;
+  roundRect(ctx, -w / 2 + 4, -h / 2 + 4, w - 8, h - 8, 4.5);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawDrawTwoIcon(ctx, col) {
+  drawRoundedMiniCard(ctx, -14, 15, -0.06, 44, 66, col);
+  drawRoundedMiniCard(ctx, 14, -15, 0.08, 44, 66, col);
+}
+
+function drawWildFourIcon(ctx) {
+  const layout = [
+    [-23, 14, -0.1, UNO_HEX.yellow],
+    [-8, -14, -0.04, UNO_HEX.red],
+    [9, 13, 0.05, UNO_HEX.blue],
+    [24, -14, 0.1, UNO_HEX.green]
+  ];
+  for (const [ox, oy, rot, col] of layout) {
+    drawRoundedMiniCard(ctx, ox, oy, rot, 36, 54, col);
+  }
+}
+
+function drawCardFaceGrad(ctx, bg, pad) {
+  const grad = ctx.createLinearGradient(0, pad, 0, 384 - pad);
+  grad.addColorStop(0, '#ffffff');
+  grad.addColorStop(1, '#000000');
+  ctx.fillStyle = bg;
+  roundRect(ctx, pad, pad, 256 - pad * 2, 384 - pad * 2, 22);
+  ctx.fill();
+  ctx.save();
+  ctx.globalAlpha = 0.06;
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.restore();
 }
 
 function drawCardCell(ctx, ox, oy, key) {
@@ -101,31 +148,29 @@ function drawCardCell(ctx, ox, oy, key) {
 
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, 256, 384);
-  const pad = 14;
+  const pad = 13;
 
   if (key === 'back') {
-    ctx.fillStyle = '#18151E';
-    roundRect(ctx, pad, pad, 256 - pad * 2, 384 - pad * 2, 22);
-    ctx.fill();
+    drawCardFaceGrad(ctx, '#14121B', pad);
 
     ctx.save();
     ctx.translate(128, 192);
-    ctx.rotate(-0.36);
+    ctx.rotate(-0.38);
     ctx.fillStyle = '#E53935';
     ctx.beginPath();
     ctx.ellipse(0, 0, 82, 128, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
     ctx.stroke();
-    ctx.rotate(0.18);
-    ctx.font = `900 58px ${CARD_FONT}`;
+    ctx.rotate(0.2);
+    ctx.font = `italic 900 58px ${CARD_FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.lineWidth = 11;
-    ctx.strokeStyle = '#16121A';
-    ctx.strokeText('UNO', 2, 4);
-    ctx.fillStyle = '#FFD54F';
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = '#120F17';
+    ctx.strokeText('UNO', 3, 5);
+    ctx.fillStyle = '#FFD43B';
     ctx.fillText('UNO', 0, 0);
     ctx.restore();
     ctx.restore();
@@ -133,20 +178,19 @@ function drawCardCell(ctx, ox, oy, key) {
   }
 
   const [color, val] = key.split('_');
-  const bg = UNO_HEX[color] || '#18151E';
-  ctx.fillStyle = bg;
-  roundRect(ctx, pad, pad, 256 - pad * 2, 384 - pad * 2, 22);
-  ctx.fill();
+  const isWild = color === 'wild';
+  const bg = isWild ? '#14121B' : UNO_HEX[color] || '#14121B';
+  drawCardFaceGrad(ctx, bg, pad);
 
   ctx.save();
   ctx.translate(128, 192);
-  ctx.rotate(-0.36);
-  if (color === 'wild') {
+  ctx.rotate(-0.38);
+  if (val === 'wild') {
     const qCols = [UNO_HEX.red, UNO_HEX.blue, UNO_HEX.yellow, UNO_HEX.green];
     for (let q = 0; q < 4; q++) {
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.ellipse(0, 0, 78, 120, 0, (q * Math.PI) / 2, ((q + 1) * Math.PI) / 2);
+      ctx.ellipse(0, 0, 78, 121, 0, (q * Math.PI) / 2, ((q + 1) * Math.PI) / 2);
       ctx.closePath();
       ctx.fillStyle = qCols[q];
       ctx.fill();
@@ -154,17 +198,13 @@ function drawCardCell(ctx, ox, oy, key) {
     ctx.lineWidth = 7;
     ctx.strokeStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.ellipse(0, 0, 78, 120, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, 78, 121, 0, 0, Math.PI * 2);
     ctx.stroke();
   } else {
-    ctx.fillStyle = '#FFFFFF';
+    ctx.lineWidth = 7.5;
+    ctx.strokeStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.ellipse(0, 0, 76, 118, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 82, 124, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, 78, 120, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
   ctx.restore();
@@ -172,61 +212,84 @@ function drawCardCell(ctx, ox, oy, key) {
   ctx.save();
   ctx.translate(128, 192);
   if (val === 'skip') {
-    drawSkipIcon(ctx, 42, bg);
+    ctx.save();
+    ctx.translate(5, 7);
+    drawSkipIcon(ctx, 41, '#120F17');
+    ctx.restore();
+    drawSkipIcon(ctx, 41, '#FFFFFF');
   } else if (val === 'reverse') {
-    drawReverseIcon(ctx, 1.35, bg);
+    ctx.save();
+    ctx.rotate(-0.2);
+    ctx.save();
+    ctx.translate(5, 7);
+    drawReverseIcon(ctx, 1.32, '#120F17');
+    ctx.restore();
+    drawReverseIcon(ctx, 1.32, '#FFFFFF');
+    ctx.restore();
   } else if (val === 'wild4') {
-    drawMiniCardFan(ctx, [UNO_HEX.red, UNO_HEX.blue, UNO_HEX.yellow, UNO_HEX.green]);
+    drawWildFourIcon(ctx);
   } else if (val === '+2') {
-    drawMiniCardFan(ctx, [bg, bg, bg, bg]);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-    ctx.lineWidth = 9;
-    ctx.font = `900 62px ${CARD_FONT}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.strokeText('+2', 0, 2);
-    ctx.fillText('+2', 0, 0);
+    drawDrawTwoIcon(ctx, bg);
   } else if (val !== 'wild') {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `900 120px ${CARD_FONT}`;
-    ctx.fillStyle = 'rgba(0,0,0,0.2)';
-    ctx.fillText(val, 4, 6);
-    ctx.fillStyle = bg;
+    ctx.font = `italic 900 124px ${CARD_FONT}`;
+    ctx.lineJoin = 'round';
+    ctx.fillStyle = '#120F17';
+    ctx.fillText(val, 6, 8);
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = '#120F17';
+    ctx.strokeText(val, 0, 0);
+    ctx.fillStyle = '#FFFFFF';
     ctx.fillText(val, 0, 0);
     if (val === '6' || val === '9') {
-      ctx.fillRect(-26, 58, 52, 9);
+      ctx.save();
+      ctx.transform(1, 0, -0.18, 1, 0, 0);
+      ctx.fillStyle = '#120F17';
+      roundRect(ctx, -20, 65, 52, 10, 4);
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#120F17';
+      roundRect(ctx, -25, 59, 52, 10, 4);
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+      ctx.restore();
     }
   }
   ctx.restore();
 
-  const corner =
-    val === 'skip'
-      ? '⊘'
-      : val === 'reverse'
-        ? '⇄'
-        : val === 'wild'
-          ? 'W'
+  if (val === 'wild') {
+    drawCornerWildOval(ctx, 37, 41);
+    drawCornerWildOval(ctx, 219, 343);
+  } else {
+    const corner =
+      val === 'skip'
+        ? '⊘'
+        : val === 'reverse'
+          ? '⇄'
           : val === 'wild4'
             ? '+4'
             : val;
 
-  ctx.font = `900 40px ${CARD_FONT}`;
-  ctx.fillStyle = '#FFFFFF';
-  ctx.strokeStyle = 'rgba(0,0,0,0.28)';
-  ctx.lineWidth = 5;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.strokeText(corner, 24, 22);
-  ctx.fillText(corner, 24, 22);
+    ctx.font = `italic 900 38px ${CARD_FONT}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.lineJoin = 'round';
+    ctx.fillStyle = '#120F17';
+    ctx.fillText(corner, 26, 25);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(corner, 23, 21);
 
-  ctx.save();
-  ctx.translate(232, 362);
-  ctx.rotate(Math.PI);
-  ctx.strokeText(corner, 0, 0);
-  ctx.fillText(corner, 0, 0);
-  ctx.restore();
+    ctx.save();
+    ctx.translate(233, 363);
+    ctx.rotate(Math.PI);
+    ctx.fillStyle = '#120F17';
+    ctx.fillText(corner, -3, -4);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(corner, 0, 0);
+    ctx.restore();
+  }
 
   ctx.restore();
 }
@@ -270,7 +333,7 @@ export function createCardAtlas(anisotropy = 8) {
     drawCardCell(ctx, col * CELL_W, row * CELL_H, key);
   }
 
-  // fill unused cell 55 with card-edge paper color so edge faces share the single atlas material
+  // unused cell 55 shares card-edge paper color
   const edgeCell = 55;
   ctx.fillStyle = '#f4efe8';
   ctx.fillRect((edgeCell % COLS) * CELL_W, Math.floor(edgeCell / COLS) * CELL_H, CELL_W, CELL_H);
@@ -282,9 +345,11 @@ export function createCardAtlas(anisotropy = 8) {
   atlasTex.magFilter = THREE.LinearFilter;
 
   const singleMat = new THREE.MeshLambertMaterial({
+    color: 0xffffff,
     map: atlasTex,
-    emissive: 0x161210,
-    emissiveIntensity: 0.24
+    emissiveMap: atlasTex,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.15
   });
 
   const baseGeo = buildRoundedCardBase();

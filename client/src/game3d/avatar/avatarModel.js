@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { FACE_META, isEyesHiddenByFace, sanitizeAvatarConfig } from '@uno/shared';
+import { FACE_META, sanitizeAvatarConfig } from '@uno/shared';
 import { createColorBatcher } from '../core/batchUtils.js';
 import { tmpV1, tmpV2, tmpV3, tmpV4 } from '../core/scratch.js';
 import { FORE_ARM_LEN, UPPER_ARM_LEN, getAvatarGeos, getHeadSurfaceFrame } from './avatarGeos.js';
 import presets from './data/avatarPresets.json' with { type: 'json' };
 import { buildArticulatedArmSide, populateBody, populateLegs } from './parts/bodyParts.js';
-import { populateEyesAndEyewear, populateFace, populateHead } from './parts/headParts.js';
+import { populateDynamicFace, populateFace, populateHead } from './parts/headParts.js';
 
 const UP_Y = new THREE.Vector3(0, 1, 0);
 const POLE_L = new THREE.Vector3(0.85, -0.55, -0.2).normalize();
@@ -101,7 +101,7 @@ export function buildStylizedAvatar(
 ) {
   const cfg = sanitizeAvatarConfig(rawConfig);
   const geos = getAvatarGeos();
-  const faceMeta = FACE_META[cfg.face.s] || FACE_META[1];
+  const faceMeta = ghost ? null : FACE_META[cfg.face.s];
   const needsDoubleSide = !ghost && (cfg.head.s === 12 || cfg.body.s === 10);
   const colors = resolveAvatarColors(cfg, mutedDim, ghost);
 
@@ -210,7 +210,7 @@ export function buildStylizedAvatar(
     });
   }
 
-  if (ghost || !faceMeta.hidesNose) {
+  if (ghost || !faceMeta?.hidesNose) {
     const noseF = getHeadSurfaceFrame(-0.022, 0);
     headEmit(
       'nose',
@@ -231,10 +231,9 @@ export function buildStylizedAvatar(
     if (m) headCenterGrp.add(m);
   }
 
-  const eyeGrps =
-    ghost || isEyesHiddenByFace(cfg.face.s)
-      ? []
-      : populateEyesAndEyewear(headCenterGrp, cfg.eyes.s, colors, mats, batched, geos);
+  const dynamicFace = ghost
+    ? { eyeGrps: [], faceRig: null }
+    : populateDynamicFace(headCenterGrp, cfg, colors, mats, batched, geos);
 
   upperGrp.add(headGrp);
   root.add(legsGrp, upperGrp);
@@ -367,9 +366,10 @@ export function buildStylizedAvatar(
     hands: [leftArm.handGrp, rightArm.handGrp],
     headGrp,
     headCenterGrp,
-    eyeGrps,
+    eyeGrps: dynamicFace.eyeGrps,
+    faceRig: dynamicFace.faceRig,
     capY,
-    hasEyesOpen: eyeGrps.length > 0 && cfg.eyes.s !== 9 && cfg.eyes.s !== 10,
+    hasEyesOpen: Boolean(dynamicFace.faceRig?.hasEyesOpen),
     setColors,
     setCardHold,
     updateArms,

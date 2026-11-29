@@ -1,5 +1,5 @@
-import { UNO_COLORS, UNO_HEX } from '@uno/shared';
-import { CrownIcon, MiniUnoCard } from '@/components/icons/index.js';
+import { UNO_COLORS, UNO_HEX, getHistoryLimit } from '@uno/shared';
+import { MiniUnoCard } from '@/components/icons/index.js';
 import { GlassModal } from '@/components/ui/GlassModal.jsx';
 import { useGameStore } from '@/store/useGameStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
@@ -12,18 +12,35 @@ const VALUE_LABEL = {
   wild4: 'Wild +4'
 };
 
+function formatPenalty(penalty) {
+  if (penalty == null || penalty === '') return '+2';
+  const raw = String(penalty);
+  return raw.startsWith('+') ? raw : `+${raw}`;
+}
+
 function formatMove(item) {
   const color =
     item.color && item.color !== 'wild' ? `${COLOR_LABEL[item.color] || item.color} ` : '';
-  const val = VALUE_LABEL[item.value] || item.value || '';
+  const val = VALUE_LABEL[item.value] ?? item.value ?? '';
   if (item.action === 'open') return `Opened ${color}${val}`;
   if (item.action === 'drew') {
     const n = Number.parseInt(String(item.value).replace('+', ''), 10) || 1;
     return `Drew ${n} ${n === 1 ? 'card' : 'cards'}`;
   }
-  if (item.action === 'wrong') return `Wrong ${color}${val}`;
-  if (item.action === 'penalty') return `Penalty ${item.value || '+2'}`;
-  if (item.action === 'caught') return `Caught ${item.value || '+2'}`;
+  if (item.action === 'wrong') {
+    const suffix = item.reason === 'failed_uno' ? ' · Failed UNO' : '';
+    return `Wrong ${color}${val} · ${formatPenalty(item.penalty)}${suffix}`;
+  }
+  if (item.action === 'penalty') {
+    const label =
+      item.reason === 'failed_uno' || item.reason === 'false_uno' ? 'Failed UNO' : 'Table penalty';
+    return `${label} · ${item.value || '+2'}`;
+  }
+  if (item.action === 'caught') {
+    return item.catcherName
+      ? `Caught by ${item.catcherName} · ${item.value || '+2'}`
+      : `Caught ${item.value || '+2'}`;
+  }
   if (item.action === 'timeout') return `Timeout ${item.value || '+1'}`;
   if (item.action === 'passed') return 'Passed turn';
   if (item.action === 'wild')
@@ -35,7 +52,7 @@ function formatMove(item) {
 export function MoveHistoryModal({ open, onClose }) {
   const history = useGameStore((s) => s.history);
   const opponents = useGameStore((s) => s.opponents);
-  const visible = history.slice(0, Math.max(1, opponents.length + 1));
+  const visible = history.slice(0, getHistoryLimit(opponents.length + 1));
 
   return (
     <GlassModal open={open} onClose={onClose} ariaLabel="Move History">
@@ -107,7 +124,6 @@ export function VoteKickModal() {
   return (
     <GlassModal
       open
-      showClose={false}
       ariaLabel={isPenalty ? 'Vote Penalty' : 'Vote Kick'}
       maxWidth="w-[min(88vw,286px)]"
     >
@@ -184,16 +200,13 @@ export function PodiumModal() {
   const isHost = currentRoom?.hostId === myId;
 
   return (
-    <GlassModal open showClose={false} ariaLabel="Podium" maxWidth="w-[min(88vw,300px)]">
+    <GlassModal open ariaLabel="Podium" maxWidth="w-[min(88vw,300px)]">
       <div className="p-4 flex flex-col items-center gap-3">
-        <div className="text-[#F7B500]">
-          <CrownIcon />
-        </div>
-        <ul className="w-full divide-y divide-white/[0.1] rounded-[12px] bg-white/[0.05] overflow-hidden">
+        <ul className="w-full divide-y divide-white/[0.1] rounded-[12px] bg-white/[0.06] overflow-hidden">
           {podium.map((entry) => (
             <li
               key={entry.id}
-              className="flex items-center justify-between px-3.5 py-2.5 text-[14px] font-medium text-white/92"
+              className="flex items-center justify-between px-3.5 py-2.5 text-[14px] font-medium text-white/95"
             >
               <span>
                 #{entry.rank} {entry.name}
@@ -201,7 +214,7 @@ export function PodiumModal() {
             </li>
           ))}
         </ul>
-        <div className="grid grid-cols-2 gap-2 w-full pt-1">
+        <div className="grid grid-cols-2 gap-2 w-full">
           <button
             type="button"
             onClick={leaveRoom}

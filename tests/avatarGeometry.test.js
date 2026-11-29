@@ -1,10 +1,19 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { AVATAR_CATEGORIES } from '@uno/shared';
+import {
+  AVATAR_CATEGORIES,
+  EMOTE_DURATION_MS,
+  FACE_EMOTES,
+  getCategoryStyleIds
+} from '@uno/shared';
 import { getAvatarGeos } from '../client/src/game3d/avatar/avatarGeos.js';
-import { createPaperCap } from '../client/src/game3d/avatar/avatarBuilder.js';
+import {
+  createFriendAvatar,
+  createPaperCap
+} from '../client/src/game3d/avatar/avatarBuilder.js';
 import { buildStylizedAvatar } from '../client/src/game3d/avatar/avatarModel.js';
 import { getThumbCameraFraming } from '../client/src/game3d/avatar/avatarThumbnails.js';
+import { createEmoteSystem } from '../client/src/game3d/interaction/emoteSystem.js';
 
 describe('avatar 3D geometry & thumbnail framing invariants', () => {
   it('keeps monkey cap cutout completely clear of eyes, nose, and smile', () => {
@@ -42,8 +51,8 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
 
   it('keeps all 15 head presets from overlapping the eye centers', () => {
     const headCat = AVATAR_CATEGORIES.find((c) => c.id === 'head');
-    for (let s = 0; s < headCat.count; s++) {
-      const rig = buildStylizedAvatar({ head: { s, c: '#DC3535' }, eyes: { s: 1, c: '#1A1C24' } });
+    for (const s of getCategoryStyleIds(headCat)) {
+      const rig = buildStylizedAvatar({ head: { s, c: '#DC3535' } });
       expect(rig.eyeGrps.length).toBe(2);
       expect(rig.hasEyesOpen).toBe(true);
     }
@@ -66,9 +75,7 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
 
   it('builds every style across every category in both batched and unbatched modes', () => {
     for (const cat of AVATAR_CATEGORIES) {
-      const start = cat.hasNone ? 0 : 1;
-      for (let i = 0; i < cat.count; i++) {
-        const s = start + i;
+      for (const s of getCategoryStyleIds(cat)) {
         const cfg = { [cat.id]: { s, c: cat.colors[0] } };
         const unbatched = buildStylizedAvatar(cfg, { batched: false });
         const batched = buildStylizedAvatar(cfg, { batched: true });
@@ -140,5 +147,85 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
     let avgNy = 0;
     for (let i = 0; i < norm.count; i++) avgNy += norm.getY(i);
     expect(avgNy / norm.count).toBeGreaterThan(0.3);
+  });
+
+  it('separates dynamic 3D faceRig expression groups and respects mask hiding', () => {
+    const open = buildStylizedAvatar({ face: { s: 0, c: '#1B1D26' } }, { batched: true });
+    expect(open.faceRig).toBeTruthy();
+    expect(open.faceRig.eyes).toHaveLength(2);
+    expect(open.faceRig.brows).toHaveLength(2);
+    expect(open.faceRig.mouth.smile.visible).toBe(true);
+    expect(open.faceRig.drops.sweatDrop.visible).toBe(false);
+
+    const lowerMasked = buildStylizedAvatar({ face: { s: 10, c: '#226CE0' } }, { batched: true });
+    expect(lowerMasked.faceRig.eyes).toHaveLength(2);
+    expect(lowerMasked.faceRig.mouth).toBeNull();
+
+    const fullMasked = buildStylizedAvatar({ face: { s: 12, c: '#232632' } }, { batched: true });
+    expect(fullMasked.faceRig.eyes).toHaveLength(0);
+    expect(fullMasked.faceRig.brows).toHaveLength(0);
+    expect(fullMasked.faceRig.mouth).toBeNull();
+    expect(fullMasked.hasEyesOpen).toBe(false);
+
+    const ghost = buildStylizedAvatar({}, { batched: true, ghost: true });
+    expect(ghost.faceRig).toBeNull();
+  });
+
+  it('removes turnArrow and 2D faceEmojiPlane and drives all 6 3D face emotes with clean reset', () => {
+    expect(EMOTE_DURATION_MS).toBe(7500);
+    const av = createFriendAvatar({ id: 'p1', name: 'Panda', seatIndex: 0, avatarConfig: {} });
+    expect(av.turnArrow).toBeUndefined();
+    expect(av.faceEmojiPlane).toBeUndefined();
+    expect(av.sweatDropPlane).toBeUndefined();
+    expect(av.faceRig).toBeTruthy();
+
+    const emotes = createEmoteSystem();
+    const list = [av];
+
+    for (const em of FACE_EMOTES) {
+      emotes.triggerEmote(av, { type: 'face', id: em.id });
+      emotes.update(0.25, list);
+      expect(av.emoteId).toBe(em.id);
+      expect(av.emojiTimer).toBeCloseTo(7.25, 2);
+      expect(av.faceRig.brows[0].pivot.visible).toBe(true);
+      expect(av.faceRig.mouth.smile.visible).toBe(false);
+      if (em.id === 'sweat') {
+        expect(av.faceRig.drops.sweatDrop.visible).toBe(true);
+        expect(av.faceRig.tints.foreheadTint.visible).toBe(true);
+      } else if (em.id === 'laugh') {
+        expect(av.faceRig.mouth.laugh.visible).toBe(true);
+        expect(av.faceRig.eyes[0].arc.visible).toBe(true);
+        expect(av.faceRig.drops.laughDropL.visible).toBe(true);
+      } else if (em.id === 'stare') {
+        expect(av.emoteLockGaze).toBe(true);
+        expect(av.faceRig.mouth.flat.visible).toBe(true);
+      } else if (em.id === 'teeth') {
+        expect(av.faceRig.mouth.teeth.visible).toBe(true);
+      } else if (em.id === 'angry') {
+        expect(av.faceRig.mouth.frown.visible).toBe(true);
+      } else if (em.id === 'sus') {
+        expect(av.faceRig.mouth.smirk.visible).toBe(true);
+      }
+    }
+
+    // switching mid-emote replaces active parts
+    emotes.triggerEmote(av, { type: 'face', id: 'angry' });
+    emotes.update(0.2, list);
+    expect(av.faceRig.mouth.frown.visible).toBe(true);
+    expect(av.faceRig.drops.sweatDrop.visible).toBe(false);
+
+    // expiry resets to neutral blinking face
+    emotes.update(7.5, list);
+    expect(av.emoteId).toBeNull();
+    expect(av.emojiTimer).toBe(0);
+    expect(av.emoteLockGaze).toBe(false);
+    expect(av.emoteHeadYaw).toBe(0);
+    expect(av.emoteHeadPitch).toBe(0);
+    expect(av.emoteHeadRoll).toBe(0);
+    expect(av.faceRig.mouth.smile.visible).toBe(true);
+    expect(av.faceRig.mouth.frown.visible).toBe(false);
+    expect(av.faceRig.brows[0].pivot.visible).toBe(false);
+    expect(av.faceRig.eyes[0].pill.visible).toBe(true);
+    emotes.dispose();
   });
 });

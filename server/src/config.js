@@ -26,7 +26,7 @@ function refreshEnvIfChanged() {
       process.env[key] = val;
     }
   } catch {
-    // ignore transient editor lock while .env is being saved
+    // ignore transient .env save lock
   }
 }
 

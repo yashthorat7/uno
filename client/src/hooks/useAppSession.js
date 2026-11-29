@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { EVENTS, LIMITS } from '@uno/shared';
-import { resetPasscodeLengthCache, verifySession, wakeServer } from '@/net/api.js';
+import { resetPasscodeLengthCache, verifySessionStatus, wakeServer } from '@/net/api.js';
 import { connectSocket, disconnectSocket, getSocket, verifyAuthFast } from '@/net/socket.js';
 import { leaveVoiceRoom } from '@/net/voiceClient.js';
 import { useGameStore } from '@/store/useGameStore.js';
@@ -10,6 +10,7 @@ import { eventBus } from '@/utils/eventBus.js';
 import {
   readPendingRoom,
   readRoomFromUrl,
+  syncGameUrl,
   syncLobbyUrl,
   writePendingRoom
 } from '@/utils/storage.js';
@@ -79,9 +80,9 @@ export function useAppSession() {
         return;
       }
       await wakeServer();
-      const valid = await verifySession(storedToken);
+      const authRes = await verifySessionStatus(storedToken);
       if (!alive) return;
-      if (!valid) invalidateToken();
+      if (authRes.unauthorized) invalidateToken();
       else connectSocket(storedToken);
       if (alive) setChecking(false);
     }
@@ -90,9 +91,9 @@ export function useAppSession() {
       if (document.hidden || tabDisplaced) return;
       const storedToken = useProfileStore.getState().sessionToken;
       if (!storedToken) return;
-      const valid = await verifyAuthFast(storedToken);
+      const authRes = await verifyAuthFast(storedToken);
       if (!alive || useProfileStore.getState().sessionToken !== storedToken) return;
-      if (!valid) invalidateToken();
+      if (authRes.unauthorized) invalidateToken();
       else connectSocket(storedToken);
     }
 
@@ -108,8 +109,17 @@ export function useAppSession() {
     function handlePopState() {
       const urlCode = readRoomFromUrl(LIMITS.ROOM_CODE_LEN);
       const room = useRoomStore.getState().currentRoom;
-      if (!urlCode && room && !room.isBotMatch) {
+      const inGamePath = window.location.pathname === '/game';
+      if (room?.status === 'playing') {
+        if (!inGamePath) syncGameUrl({ push: false });
+        return;
+      }
+      if (room && !urlCode && !inGamePath) {
         useRoomStore.getState().leaveRoom();
+        return;
+      }
+      if (!room && inGamePath) {
+        syncLobbyUrl('');
         return;
       }
       if (urlCode && !room) {
@@ -134,6 +144,9 @@ export function useAppSession() {
 
   useEffect(() => {
     if (checking || tabDisplaced) return;
+    if (!currentRoom && !autoJoinCode && window.location.pathname === '/game') {
+      syncLobbyUrl('');
+    }
     if (sessionToken) {
       connectSocket(sessionToken);
       if (!autoJoinCode && pendingScreen && !currentRoom) {
@@ -152,28 +165,40 @@ export function useAppSession() {
   }, [checking, sessionToken, tabDisplaced, autoJoinCode, pendingScreen, currentRoom]);
 
   useEffect(() => {
-    if (checking || tabDisplaced || !sessionToken || !autoJoinCode || currentRoom) return;
-    if (autoJoinedRef.current === autoJoinCode) return;
+    if (checking || tabDisplaced || !sessionToken || !autoJoinCode || currentRoom) return undefined;
     let alive = true;
+
+    const dispatchJoin = () => {
+      if (!alive || useRoomStore.getState().currentRoom) return;
+      autoJoinedRef.current = autoJoinCode;
+      const { name, avatarConfig } = useProfileStore.getState();
+      useRoomStore.getState().joinRoom(autoJoinCode, { name, avatarConfig });
+    };
+
+    const unsubConn = eventBus.on('socket:connected', dispatchJoin);
+
     (async () => {
-      const valid = await verifyAuthFast(sessionToken);
+      const sock = getSocket();
+      const authRes = sock?.connected
+        ? { ok: true, unauthorized: false }
+        : await verifyAuthFast(sessionToken);
       if (!alive || useProfileStore.getState().sessionToken !== sessionToken) return;
-      if (!valid) {
+      if (authRes.unauthorized) {
         invalidateToken();
         return;
       }
-      autoJoinedRef.current = autoJoinCode;
       connectSocket(sessionToken);
-      const { name, avatarConfig } = useProfileStore.getState();
-      useRoomStore.getState().joinRoom(autoJoinCode, { name, avatarConfig });
+      dispatchJoin();
     })();
+
     return () => {
       alive = false;
+      unsubConn();
     };
   }, [checking, tabDisplaced, sessionToken, autoJoinCode, currentRoom, invalidateToken]);
 
   useEffect(() => {
-    if (!autoJoinCode || !roomError) return;
+    if (!autoJoinCode || !roomError || roomError === 'Connection failed') return;
     setJoinInitialCode(autoJoinCode);
     setAutoJoinCode('');
     writePendingRoom('');
@@ -189,8 +214,8 @@ export function useAppSession() {
         setPendingScreen(nextScreen);
         return;
       }
-      const valid = await verifyAuthFast(token);
-      if (!valid) {
+      const authRes = await verifyAuthFast(token);
+      if (authRes.unauthorized) {
         const currentToken = useProfileStore.getState().sessionToken;
         if (!currentToken || currentToken === token) {
           setPendingScreen(nextScreen);

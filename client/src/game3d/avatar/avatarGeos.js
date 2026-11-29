@@ -148,20 +148,82 @@ function makeExtrudedPillEye(rx = 0.02, ry = 0.035) {
   return geo;
 }
 
+function makeHeadCurveTube(pairs, radius = 0.0064, steps = 12, normalOffset = 0.005) {
+  const pts = pairs.map(([th, yRel]) => {
+    const f = getHeadSurfaceFrame(yRel, th);
+    const p = f.pos.clone().addScaledVector(f.normal, normalOffset);
+    return [p.x, p.y, p.z];
+  });
+  return makeTube({ pts, rStart: radius, rEnd: radius, steps, radial: 8 });
+}
+
 function makeFlushSmileGeo() {
-  const pairs = [
+  return makeHeadCurveTube([
     [-0.22, -0.055],
     [-0.11, -0.072],
     [0.0, -0.078],
     [0.11, -0.072],
     [0.22, -0.055]
-  ];
-  const pts = pairs.map(([th, yRel]) => {
-    const f = getHeadSurfaceFrame(yRel, th);
-    const p = f.pos.clone().addScaledVector(f.normal, 0.005);
-    return [p.x, p.y, p.z];
+  ]);
+}
+
+function makeLaughMouthGeo() {
+  const w = 0.044;
+  const shape = new THREE.Shape();
+  shape.moveTo(-w, 0.01);
+  shape.lineTo(w, 0.01);
+  shape.absarc(0, 0.01, w, 0, Math.PI, true);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.012,
+    bevelEnabled: true,
+    bevelThickness: 0.002,
+    bevelSize: 0.002,
+    bevelSegments: 2,
+    curveSegments: 14
   });
-  return makeTube({ pts, rStart: 0.0064, rEnd: 0.0064, steps: 12, radial: 8 });
+  geo.translate(0, 0, -0.006);
+  geo.scale(1, 0.85, 1);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function makeHeadPatchGeo(yMin, yMax, thetaCenter, thetaSpan, normalOffset = 0.0025) {
+  const segsU = 8;
+  const segsV = 6;
+  const pos = [];
+  const idx = [];
+  const stride = segsU + 1;
+
+  for (let v = 0; v <= segsV; v++) {
+    const tv = v / segsV;
+    const y = THREE.MathUtils.lerp(yMin, yMax, tv);
+    const span = thetaSpan * (0.35 + 0.65 * Math.sin(tv * Math.PI));
+    for (let u = 0; u <= segsU; u++) {
+      const tu = (u / segsU - 0.5) * 2;
+      const th = thetaCenter + tu * span;
+      const f = getHeadSurfaceFrame(y, th);
+      const p = f.pos.addScaledVector(f.normal, normalOffset);
+      pos.push(p.x, p.y, p.z);
+    }
+  }
+
+  for (let v = 0; v < segsV; v++) {
+    for (let u = 0; u < segsU; u++) {
+      const a = v * stride + u;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      idx.push(a, b, d, a, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 function makeCurvedKangarooPocket() {
@@ -298,7 +360,108 @@ export function getAvatarGeos() {
     head: headGeo,
     nose: new THREE.SphereGeometry(1, 12, 10),
     eyePill: makeExtrudedPillEye(0.02, 0.035),
+    eyeSclera: makeExtrudedPillEye(0.025, 0.036),
+    eyePupil: makeExtrudedPillEye(0.013, 0.021),
+    eyeLid: makeExtrudedPillEye(0.028, 0.028),
+    browBar: makeTube({
+      pts: [
+        [-0.023, 0, 0],
+        [0, 0.003, 0.002],
+        [0.023, 0, 0]
+      ],
+      rStart: 0.0052,
+      rEnd: 0.0052,
+      steps: 4,
+      radial: 8
+    }),
     smile: makeFlushSmileGeo(),
+    mouthFrown: makeHeadCurveTube([
+      [-0.18, -0.082],
+      [-0.09, -0.066],
+      [0.0, -0.06],
+      [0.09, -0.066],
+      [0.18, -0.082]
+    ]),
+    mouthFlat: makeHeadCurveTube(
+      [
+        [-0.17, -0.072],
+        [0.0, -0.073],
+        [0.17, -0.072]
+      ],
+      0.0062,
+      8
+    ),
+    mouthSmirk: makeHeadCurveTube(
+      [
+        [-0.12, -0.074],
+        [0.02, -0.072],
+        [0.16, -0.059]
+      ],
+      0.0062,
+      8
+    ),
+    mouthWavy: makeHeadCurveTube(
+      [
+        [-0.2, -0.074],
+        [-0.1, -0.063],
+        [0.0, -0.075],
+        [0.1, -0.063],
+        [0.2, -0.074]
+      ],
+      0.006,
+      14
+    ),
+    mouthTeethRim: makeHeadCurveTube(
+      [
+        [-0.175, -0.071],
+        [-0.09, -0.074],
+        [0.0, -0.075],
+        [0.09, -0.074],
+        [0.175, -0.071]
+      ],
+      0.019,
+      12,
+      0.003
+    ),
+    mouthTeethBar: makeHeadCurveTube(
+      [
+        [-0.162, -0.071],
+        [-0.08, -0.074],
+        [0.0, -0.075],
+        [0.08, -0.074],
+        [0.162, -0.071]
+      ],
+      0.015,
+      12,
+      0.006
+    ),
+    mouthTeethBite: makeHeadCurveTube(
+      [
+        [-0.166, -0.071],
+        [-0.08, -0.074],
+        [0.0, -0.075],
+        [0.08, -0.074],
+        [0.166, -0.071]
+      ],
+      0.0022,
+      12,
+      0.0205
+    ),
+    mouthLaughCavity: makeLaughMouthGeo(),
+    sweatDrop: makeLathe(
+      [
+        [0.001, -0.028],
+        [0.015, -0.022],
+        [0.02, -0.008],
+        [0.014, 0.012],
+        [0.005, 0.028],
+        [0.001, 0.038]
+      ],
+      12
+    ),
+    cheekFlushL: makeHeadPatchGeo(-0.062, -0.024, 0.48, 0.16, 0.0025),
+    cheekFlushR: makeHeadPatchGeo(-0.062, -0.024, -0.48, 0.16, 0.0025),
+    foreheadTint: makeHeadPatchGeo(0.038, 0.105, 0, 0.56, 0.0025),
     hairCap: makeLathe(LP.hairCap, 18),
     longHairShell: makeLathe(LP.longHairShell, 14, Math.PI * 0.44, Math.PI * 1.12),
 
@@ -344,12 +507,7 @@ export function getAvatarGeos() {
     oxygenCup: makeLathe(LP.oxygenCup, 14),
     ...tubes,
 
-    eyeArc: new THREE.TorusGeometry(0.024, 0.006, 6, 12, Math.PI * 0.85),
-    openGrin: new THREE.CircleGeometry(0.03, 12, Math.PI, Math.PI),
-    glassRim: new THREE.TorusGeometry(0.042, 0.0065, 7, 14),
-    glassLens: new THREE.CircleGeometry(0.039, 14),
-    squareRim: new THREE.TorusGeometry(0.042, 0.0065, 7, 4),
-    visorBand: new THREE.CylinderGeometry(0.222, 0.222, 0.066, 14, 1, false, -0.68, 1.36),
+    eyeArc: new THREE.TorusGeometry(0.024, 0.0065, 6, 12, Math.PI * 0.85),
     lowerMask: new THREE.CylinderGeometry(0.218, 0.206, 0.112, 14, 1, false, -0.62, 1.24),
     beardWrap: new THREE.CylinderGeometry(0.218, 0.192, 0.115, 14, 1, false, -0.72, 1.44),
     fullMask: new THREE.SphereGeometry(

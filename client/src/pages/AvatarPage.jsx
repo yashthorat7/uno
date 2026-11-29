@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AVATAR_CATEGORIES, LIMITS, getAvailableColors } from '@uno/shared';
+import { AVATAR_CATEGORIES, LIMITS, getAvailableColors, getCategoryStyleIds } from '@uno/shared';
 import { NoneIcon, PencilIcon } from '@/components/icons/index.js';
 import { HeaderBar, PageShell } from '@/components/layout/PageShell.jsx';
 import { PatternBackdrop } from '@/components/layout/PatternBackdrop.jsx';
@@ -144,8 +144,7 @@ export function AvatarPage({ onBack }) {
 
   const styleIndices = useMemo(() => {
     if (hidePresetsRow) return [];
-    const start = cat.hasNone ? 0 : 1;
-    return Array.from({ length: cat.count }, (_, i) => start + i);
+    return getCategoryStyleIds(cat);
   }, [cat, hidePresetsRow]);
 
   const availableColors = useMemo(() => getAvailableColors(cat.id, curSlot.s), [cat.id, curSlot.s]);

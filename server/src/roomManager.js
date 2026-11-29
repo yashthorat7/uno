@@ -240,7 +240,7 @@ export function createRoomManager({
     const hostKey = sanitizeHostKey(playerInfo.hostKey);
 
     let existing = room.seats.find((s) => s.id === playerId);
-    if (!existing && hostKey && room.hostKey && hostKey === room.hostKey) {
+    if (!existing && room.status === 'lobby' && hostKey && room.hostKey && hostKey === room.hostKey) {
       const creatorSeat = room.seats.find((s) => s.id === room.creatorId);
       if (creatorSeat && creatorSeat.connected === false) {
         clearDisconnectTimer(room, creatorSeat.id);

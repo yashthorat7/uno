@@ -39,16 +39,21 @@ export async function getPasscodeLength({ fresh = false } = {}) {
   return cachedPasscodeLength;
 }
 
-export async function verifySession(token) {
-  if (!token) return false;
+export async function verifySessionStatus(token) {
+  if (!token) return { ok: false, unauthorized: true };
   try {
     const res = await fetch('/api/auth/verify', {
       headers: { Authorization: `Bearer ${token}` }
     });
-    return res.ok;
+    if (res.ok) return { ok: true, unauthorized: false };
+    return { ok: false, unauthorized: res.status === 401 || res.status === 403 };
   } catch {
-    return false;
+    return { ok: false, unauthorized: false };
   }
+}
+
+export async function verifySession(token) {
+  return (await verifySessionStatus(token)).ok;
 }
 
 export async function submitPasscode(passcode) {

@@ -82,9 +82,29 @@ describe('computeSeatingLayout & responsive sizing', () => {
         expect(Math.hypot(poseA.x, poseA.z - PILE_Z)).toBeCloseTo(expectedR, 5);
         for (const s of layoutA) {
           const dist = Math.hypot(poseA.x - s.x, poseA.z - s.z);
-          expect(dist).toBeGreaterThanOrEqual(0.5);
+          expect(dist).toBeGreaterThanOrEqual(0.48);
         }
       }
+    }
+  });
+
+  it('preserves fixed world angles and leaves an empty gap when a seat is kicked mid-game', () => {
+    const cfg = getResponsiveConfig(1920 / 1080);
+    const full = Array.from({ length: 6 }, (_, i) => ({ id: `p${i}`, name: `P${i}`, slot: i }));
+    const before = computeSeatingLayout(full, 'p0', cfg, 6);
+
+    const afterKick = computeSeatingLayout(
+      full.filter((p) => p.id !== 'p2'),
+      'p0',
+      cfg,
+      6
+    );
+    expect(afterKick).toHaveLength(5);
+    for (const sAfter of afterKick) {
+      const sBefore = before.find((b) => b.id === sAfter.id);
+      expect(sAfter.x).toBeCloseTo(sBefore.x, 5);
+      expect(sAfter.z).toBeCloseTo(sBefore.z, 5);
+      expect(sAfter.ringAngle).toBeCloseTo(sBefore.ringAngle, 5);
     }
   });
 });

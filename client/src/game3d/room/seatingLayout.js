@@ -5,7 +5,7 @@ export const PILE_Z = 0.08;
 export const BODY_W = 0.62;
 export const PLAYER_EYE_Y = 0.89;
 export const PLAYER_SEAT_Z = PILE_Z + 1.12;
-export const DRAW_RING_RADIUS = 0.4075;
+export const DRAW_RING_RADIUS = 0.47;
 export const DRAW_RING_ANGLE = -Math.PI * 0.58;
 
 export const MOBILE_CONFIG = Object.freeze({
@@ -73,7 +73,7 @@ export function computeCircleRadius(playerCount, cfg = null) {
   return Math.max(0.76, baseR + resolved.radiusOffset);
 }
 
-export function computeSeatingLayout(players, localId = 'you', cfg = null) {
+export function computeSeatingLayout(players, localId = 'you', cfg = null, fixedTotalSeats = 0) {
   const list = Array.isArray(players) ? players.filter(Boolean) : [];
   if (list.length === 0) {
     const radius = computeCircleRadius(2, cfg);
@@ -91,10 +91,17 @@ export function computeSeatingLayout(players, localId = 'you', cfg = null) {
     ];
   }
 
-  const count = Math.min(LIMITS.MAX_PLAYERS, list.length);
+  const useExplicitSlots =
+    fixedTotalSeats >= 2 && list.every((p) => Number.isInteger(p.slot) && p.slot >= 0);
+  const maxSlot = useExplicitSlots ? Math.max(...list.map((p) => p.slot)) : list.length - 1;
+  const count = Math.min(
+    LIMITS.MAX_PLAYERS,
+    useExplicitSlots ? Math.max(fixedTotalSeats, maxSlot + 1, list.length) : list.length
+  );
   const radius = computeCircleRadius(count, cfg);
 
-  return list.slice(0, count).map((player, idx) => {
+  return list.slice(0, count).map((player, arrIdx) => {
+    const idx = useExplicitSlots ? player.slot : arrIdx;
     const angle = -(idx / count) * Math.PI * 2;
     const x = Math.sin(angle) * radius;
     const z = PILE_Z + Math.cos(angle) * radius;
@@ -113,7 +120,7 @@ export function computeSeatingLayout(players, localId = 'you', cfg = null) {
   });
 }
 
-// fixed living-room world coordinates on top of the center ring so every player sees the same draw spot
+// fixed world coordinates for shared draw spot
 export function computeDrawPilePose(_seatLayouts = [], cfg = null) {
   const ds = cfg?.deckScale ?? DESKTOP_CONFIG.deckScale;
   const ringScale = 0.85 + 0.15 * ds;

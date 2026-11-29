@@ -24,12 +24,10 @@ function broadcastClaim() {
   try {
     window.localStorage.setItem(ACTIVE_TAB_KEY, JSON.stringify(payload));
   } catch {
-    // ignore storage failures in restricted contexts
   }
   try {
     ensureChannel()?.postMessage({ type: 'claim', id: TAB_INSTANCE_ID });
   } catch {
-    // ignore BroadcastChannel failures
   }
 }
 
@@ -52,7 +50,6 @@ export function claimActiveTab(onDisplaced) {
         displacedHandler?.();
       }
     } catch {
-      // ignore malformed storage value
     }
   };
 

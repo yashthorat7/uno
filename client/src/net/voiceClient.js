@@ -95,7 +95,7 @@ export async function leaveVoiceRoom({ immediate = false } = {}) {
     teardownVoiceSession();
     return;
   }
-  // brief grace preserves active mic/peers across React StrictMode remounts
+  // brief grace survives StrictMode remounts
   pendingLeaveTimer = setTimeout(() => {
     pendingLeaveTimer = null;
     teardownVoiceSession();

@@ -184,7 +184,7 @@ describe('roomManager', () => {
     const outsider = rm.joinRoom('s3', { id: 'u3', name: 'Stranger' }, room.code);
     expect(outsider.error).toBe('Match in progress');
 
-    // u1's 30s grace fires at +15s after s2 left; room must still delete 20s after s2 left
+    // u1 grace fires before 20s room expiry
     vi.advanceTimersByTime(9_999);
     expect(rm.rooms.has(room.code)).toBe(true);
     vi.advanceTimersByTime(1);
@@ -456,6 +456,67 @@ describe('roomManager', () => {
     expect(rm.rooms.has(room.code)).toBe(true);
     expect(room.hostId).toBe('guest1');
     expect(roomEvents.some((e) => e.ev === EVENTS.ROOM_CLOSED)).toBe(false);
+    room.match?.dispose();
+  });
+
+  it('keeps joined guest seat and hand intact when socket reconnects under SINGLE_TAB_LOCK', () => {
+    vi.useFakeTimers();
+    const rm = createRoomManager();
+    const joinedSockets = new Set();
+    const roomEvents = [];
+    const io = {
+      sockets: { sockets: new Map() },
+      to: (target) => ({
+        emit: (ev, payload) => roomEvents.push({ target, ev, payload }),
+        volatile: { emit: () => {} }
+      })
+    };
+    const voiceRegistry = createVoiceRoomRegistry();
+    const voteManager = createVoteManager({
+      onVoteState: () => {},
+      onKickPassed: () => {},
+      onPenaltyPassed: () => {}
+    });
+    let onConnection;
+    const fakeIo = { ...io, on: (ev, cb) => { if (ev === 'connection') onConnection = cb; } };
+    registerSocketHandlers(fakeIo, rm, voteManager, voiceRegistry);
+
+    const makeSocket = (id, clientId) => {
+      const handlers = new Map();
+      const s = {
+        id,
+        handshake: { auth: { clientId } },
+        on: (ev, cb) => handlers.set(ev, cb),
+        use: vi.fn(),
+        emit: vi.fn(),
+        join: () => joinedSockets.add(id),
+        leave: () => joinedSockets.delete(id),
+        disconnect: vi.fn(() => handlers.get('disconnect')?.()),
+        trigger: (ev, data) => handlers.get(ev)?.(data)
+      };
+      io.sockets.sockets.set(id, s);
+      return s;
+    };
+
+    const s1 = makeSocket('sock-h', 'host1');
+    const s2 = makeSocket('sock-g1', 'guest1');
+    onConnection(s1);
+    onConnection(s2);
+
+    s1.trigger(EVENTS.ROOM_CREATE, { settings: { roomSize: 4 }, profile: { name: 'Host' } });
+    const [room] = rm.rooms.values();
+    s2.trigger(EVENTS.ROOM_JOIN, { code: room.code, profile: { name: 'Guest' } });
+    s2.trigger(EVENTS.ROOM_SET_READY);
+    s1.trigger(EVENTS.ROOM_START);
+
+    const handBefore = [...room.match.getHand('guest1')];
+
+    const s2Reconnect = makeSocket('sock-g2', 'guest1');
+    onConnection(s2Reconnect);
+    s2Reconnect.trigger(EVENTS.ROOM_JOIN, { code: room.code, profile: { name: 'Guest' } });
+
+    expect(room.seats.find((s) => s.id === 'guest1')?.socketId).toBe('sock-g2');
+    expect(room.match.getHand('guest1')).toEqual(handBefore);
     room.match?.dispose();
   });
 });

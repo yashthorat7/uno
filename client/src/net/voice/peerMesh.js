@@ -109,7 +109,7 @@ export function createPeerMesh({ emitSignal, getIceConfig, getSessionIds }) {
     };
 
     pc.onnegotiationneeded = async () => {
-      // let deterministic offerer initiate first to prevent initial glare
+      // deterministic offerer initiates to prevent glare
       if (!entry.isOfferer && !pc.remoteDescription) {
         if (!entry.offerFallbackTimer) {
           entry.offerFallbackTimer = setTimeout(() => {
@@ -250,7 +250,7 @@ export function createPeerMesh({ emitSignal, getIceConfig, getSessionIds }) {
       try {
         await pc.addIceCandidate(candidate);
       } catch {
-        // ignore late ICE candidates on ignored offers or closed peers
+        // ignore late ICE on closed/ignored offers
       }
     }
   }

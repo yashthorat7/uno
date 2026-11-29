@@ -10,16 +10,10 @@ export const HAIR_PALETTE = freezeList(P.hair);
 export const HAT_PALETTE = freezeList(P.hat);
 export const HEAD_PALETTE = mergePalettes('hair', 'hat');
 
-export const EYE_NATURAL_PALETTE = freezeList(P.eyeNatural);
-export const EYEWEAR_PALETTE = freezeList(P.eyewear);
-export const EYE_PALETTE = mergePalettes('eyeNatural', 'eyewear');
-
-export const MOUTH_COLORS = freezeList(P.mouth);
-export const LIP_COLORS = freezeList(P.lip);
 export const FACE_HAIR_COLORS = freezeList(P.faceHair);
 export const MASK_COLORS = freezeList(P.mask);
 export const OXYGEN_COLORS = freezeList(P.oxygen);
-export const FACE_PALETTE = mergePalettes('mouth', 'lip', 'faceHair', 'mask', 'oxygen');
+export const FACE_PALETTE = mergePalettes('faceHair', 'mask', 'oxygen');
 
 export const TEE_COLORS = freezeList(P.tee);
 export const HOODIE_COLORS = freezeList(P.hoodie);
@@ -48,13 +42,6 @@ export const HEAD_META = Object.freeze([
   ...Array.from({ length: 7 }, (_, i) => ({ id: i + 9, colors: HAT_PALETTE }))
 ]);
 
-export const EYES_META = Object.freeze([
-  null,
-  ...Array.from({ length: 8 }, (_, i) => ({ id: i + 1, colors: EYE_NATURAL_PALETTE })),
-  { id: 9, colors: EYEWEAR_PALETTE },
-  { id: 10, colors: EYEWEAR_PALETTE }
-]);
-
 export const FACE_META = Object.freeze(
   catalog.faceMeta.map((m) =>
     m
@@ -81,16 +68,24 @@ export const LEGS_META = Object.freeze([
 
 const META_BY_CAT = Object.freeze({
   head: HEAD_META,
-  eyes: EYES_META,
   face: FACE_META,
   body: BODY_META,
   legs: LEGS_META
 });
 
+const FACE_STYLE_IDS = Object.freeze([0, 6, 7, 8, 9, 10, 11, 12]);
+
 export const AVATAR_CATEGORIES = Object.freeze([
   { id: 'skin', label: 'Skin', colors: SKIN_PALETTE, count: 1, hasNone: false },
   { id: 'head', label: 'Head', colors: HEAD_PALETTE, count: HEAD_META.length, hasNone: true },
-  { id: 'face', label: 'Face', colors: FACE_PALETTE, count: FACE_META.length - 1, hasNone: false },
+  {
+    id: 'face',
+    label: 'Face',
+    colors: FACE_PALETTE,
+    count: FACE_STYLE_IDS.length,
+    hasNone: true,
+    styles: FACE_STYLE_IDS
+  },
   {
     id: 'body',
     label: 'Top',
@@ -101,6 +96,13 @@ export const AVATAR_CATEGORIES = Object.freeze([
   { id: 'wrist', label: 'Wrist', colors: WRIST_PALETTE, count: 8, hasNone: true },
   { id: 'legs', label: 'Leg', colors: LEGS_PALETTE, count: LEGS_META.length - 1, hasNone: false }
 ]);
+
+export function getCategoryStyleIds(cat) {
+  if (!cat) return [];
+  if (cat.styles) return [...cat.styles];
+  const start = cat.hasNone ? 0 : 1;
+  return Array.from({ length: cat.count }, (_, i) => start + i);
+}
 
 export const DEFAULT_AVATAR_CONFIG = Object.freeze(
   Object.fromEntries(Object.entries(catalog.defaults).map(([k, v]) => [k, Object.freeze({ ...v })]))
@@ -141,7 +143,7 @@ function migrateLegacyConfig(config) {
                   : '#DC3535')
         }
       : { s: hairS, c: config.hair?.c || '#2C1D17' },
-    face: { s: 1, c: '#1E202B' }
+    face: { s: 0, c: '#1B1D26' }
   };
 }
 
@@ -151,10 +153,15 @@ export function sanitizeAvatarConfig(config = {}) {
   for (const cat of AVATAR_CATEGORIES) {
     const def = DEFAULT_AVATAR_CONFIG[cat.id];
     const slot = src?.[cat.id];
-    const minS = cat.hasNone ? 0 : 1;
-    const maxS = cat.hasNone ? cat.count - 1 : cat.count;
     const rawS = Number(slot?.s);
-    const s = Number.isInteger(rawS) ? Math.max(minS, Math.min(maxS, rawS)) : def.s;
+    let s;
+    if (cat.styles) {
+      s = Number.isInteger(rawS) && cat.styles.includes(rawS) ? rawS : def.s;
+    } else {
+      const minS = cat.hasNone ? 0 : 1;
+      const maxS = cat.hasNone ? cat.count - 1 : cat.count;
+      s = Number.isInteger(rawS) ? Math.max(minS, Math.min(maxS, rawS)) : def.s;
+    }
     const rawC = typeof slot?.c === 'string' ? slot.c.toUpperCase() : '';
     const allowed = getAvailableColors(cat.id, s);
     const validPool = allowed.length ? allowed : cat.colors;
@@ -176,9 +183,8 @@ export function pickRandomAnimalName(rng = Math.random) {
 export function createRandomAvatarConfig(rng = Math.random) {
   const out = {};
   for (const cat of AVATAR_CATEGORIES) {
-    const minS = cat.hasNone ? 0 : 1;
-    const maxS = cat.hasNone ? cat.count - 1 : cat.count;
-    const s = minS + Math.floor(rng() * (maxS - minS + 1));
+    const ids = getCategoryStyleIds(cat);
+    const s = ids[Math.floor(rng() * ids.length)];
     const palette = getAvailableColors(cat.id, s);
     const pool = palette.length ? palette : cat.colors;
     out[cat.id] = { s, c: pool[Math.floor(rng() * pool.length)] };

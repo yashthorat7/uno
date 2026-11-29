@@ -227,3 +227,35 @@ export function createWarmGlowTexture() {
     [1, 'rgba(255, 130, 56, 0)']
   ]);
 }
+
+export function createMoonHazeTexture() {
+  return makeTexture(
+    makeCanvas(256, 256, (ctx) => {
+      const grad = ctx.createLinearGradient(0, 0, 256, 0);
+      grad.addColorStop(0, 'rgba(190, 222, 255, 0.92)');
+      grad.addColorStop(0.32, 'rgba(150, 196, 255, 0.48)');
+      grad.addColorStop(0.72, 'rgba(122, 178, 255, 0.16)');
+      grad.addColorStop(1, 'rgba(110, 168, 255, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 256, 256);
+
+      // fade edges so haze beams stay soft
+      ctx.globalCompositeOperation = 'destination-in';
+      const vMask = ctx.createLinearGradient(0, 0, 0, 256);
+      vMask.addColorStop(0, 'rgba(0,0,0,0)');
+      vMask.addColorStop(0.22, 'rgba(0,0,0,1)');
+      vMask.addColorStop(0.78, 'rgba(0,0,0,1)');
+      vMask.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = vMask;
+      ctx.fillRect(0, 0, 256, 256);
+    })
+  );
+}
+
+export function createSparkTexture() {
+  return createRadialGlowTexture([
+    [0, 'rgba(255, 255, 255, 1)'],
+    [0.35, 'rgba(255, 255, 255, 0.55)'],
+    [1, 'rgba(255, 255, 255, 0)']
+  ]);
+}

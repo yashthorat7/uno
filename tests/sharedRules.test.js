@@ -7,6 +7,7 @@ import {
   clampInt,
   createSeat,
   findNextHostSeat,
+  getHistoryLimit,
   isPlayLegalForSettings,
   isStackPlayable,
   normalizeRoomCode,
@@ -16,6 +17,9 @@ import {
   serializeSeat
 } from '@uno/shared';
 import { createBotMatch, stopBotMatch } from '../client/src/game/botMatch.js';
+import { useGameStore } from '../client/src/store/useGameStore.js';
+import { useRoomStore } from '../client/src/store/useRoomStore.js';
+import { eventBus } from '../client/src/utils/eventBus.js';
 
 describe('shared playerStatus, cards, and botMatch modules', () => {
   afterEach(() => {
@@ -85,6 +89,19 @@ describe('shared playerStatus, cards, and botMatch modules', () => {
     ).toBe(true);
     expect(
       isStackPlayable({ id: 4, color: 'wild', value: 'wild4' }, top, 2, { stackDraw: true })
+    ).toBe(false);
+    const wild4Top = { id: 98, color: 'wild', value: 'wild4' };
+    expect(
+      isStackPlayable({ id: 3, color: 'blue', value: '+2' }, wild4Top, 4, { stackDraw: true })
+    ).toBe(false);
+    expect(
+      isStackPlayable({ id: 4, color: 'wild', value: 'wild4' }, wild4Top, 4, { stackDraw: true })
+    ).toBe(true);
+    expect(
+      isPlayLegalForSettings({ id: 4, color: 'wild', value: 'wild4' }, top, 'red', 0, {
+        stackDraw: true,
+        mistakeMode: MISTAKE_MODES.FREE_FORM
+      })
     ).toBe(true);
     expect(
       isPlayLegalForSettings({ id: 5, color: 'yellow', value: '9' }, top, 'red', 2, {
@@ -100,16 +117,19 @@ describe('shared playerStatus, cards, and botMatch modules', () => {
     ).toBe(true);
   });
 
-  it('creates an offline bot match with clean seats and stops timers cleanly', () => {
+  it('creates an offline bot match with 1-4s bot turn timing and clean timer disposal', () => {
     vi.useFakeTimers();
+    const timeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+    const randSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const onSnapshot = vi.fn();
+    const onDelta = vi.fn();
     createBotMatch({
       settings: { ...DEFAULT_ROOM_SETTINGS, roomSize: 3, turnTimeout: 0 },
       playerId: 'me',
       playerName: 'Me',
       playerAvatar: {},
       onSnapshot,
-      onDelta: vi.fn(),
+      onDelta,
       onRejected: vi.fn()
     });
 
@@ -118,6 +138,150 @@ describe('shared playerStatus, cards, and botMatch modules', () => {
     expect(snap.hand).toHaveLength(7);
     expect(seats).toHaveLength(3);
     expect(seats[0].id).toBe('me');
+
+    const botTurnCalls = timeoutSpy.mock.calls.filter(
+      ([, delay]) => typeof delay === 'number' && delay >= 1000 && delay <= 4000
+    );
+    expect(botTurnCalls.length).toBeGreaterThanOrEqual(1);
+
+    vi.advanceTimersByTime(999);
+    expect(onDelta).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(3001);
+    expect(onDelta).toHaveBeenCalled();
+
+    const postDrawCalls = timeoutSpy.mock.calls.filter(([, delay]) => typeof delay === 'number');
+    expect(postDrawCalls.every(([, delay]) => delay >= 1000 && delay <= 5400)).toBe(true);
+
+    randSpy.mockRestore();
+    timeoutSpy.mockRestore();
     stopBotMatch();
+  });
+
+  it('emits game:draw and updates hand array cleanly on bot match draw and bounce', () => {
+    const randSpy = vi.spyOn(Math, 'random').mockReturnValue(0);
+    const drawnEvents = [];
+    const unsub = eventBus.on('game:draw', (p) => drawnEvents.push(p));
+
+    useRoomStore.setState({ myId: 'me' });
+    const bot = createBotMatch({
+      settings: { ...DEFAULT_ROOM_SETTINGS, roomSize: 2, turnTimeout: 0 },
+      playerId: 'me',
+      playerName: 'Me',
+      playerAvatar: {},
+      onSnapshot: (snap, seats) => {
+        useRoomStore.setState({
+          currentRoom: {
+            code: 'BOTS',
+            hostId: 'me',
+            status: 'playing',
+            isBotMatch: true,
+            settings: { ...DEFAULT_ROOM_SETTINGS, roomSize: 2, turnTimeout: 0 }
+          },
+          seats
+        });
+        useGameStore.getState().applySnapshot(snap);
+      },
+      onDelta: (delta) => useGameStore.getState().applyDelta(delta),
+      onRejected: vi.fn()
+    });
+
+    expect(useGameStore.getState().turnSeatId).toBe('me');
+    const prevLen = useGameStore.getState().hand.length;
+    const prevRef = useGameStore.getState().hand;
+    bot.draw();
+    const afterDraw = useGameStore.getState().hand;
+    expect(afterDraw).not.toBe(prevRef);
+    expect(afterDraw.length).toBe(prevLen + 1);
+    expect(drawnEvents.some((e) => e.seatId === 'me' && e.cards.length === 1)).toBe(true);
+
+    // wrong throw bounces and draws 2
+    const st = useGameStore.getState();
+    const wrongCard = st.hand.find(
+      (c) => c.color !== 'wild' && c.color !== st.activeColor && c.value !== st.discardTop.value
+    );
+    if (wrongCard) {
+      drawnEvents.length = 0;
+      const beforeBounce = st.hand;
+      bot.playCards({ cardIds: [wrongCard.id] });
+      const afterBounce = useGameStore.getState().hand;
+      expect(afterBounce).not.toBe(beforeBounce);
+      expect(afterBounce.length).toBe(beforeBounce.length + 2);
+      expect(drawnEvents.some((e) => e.seatId === 'me' && e.cards.length === 2)).toBe(true);
+    }
+
+    unsub();
+    randSpy.mockRestore();
+    stopBotMatch();
+    useGameStore.getState().clearMatch();
+  });
+
+  it('catches human immediately after throwing to 1 card without UNO and caps store logs', () => {
+    vi.useFakeTimers();
+    const caughtEvents = [];
+    const unsub = eventBus.on('game:caught', (p) => caughtEvents.push(p));
+    useRoomStore.setState({ myId: 'me' });
+
+    const bot = createBotMatch({
+      settings: {
+        ...DEFAULT_ROOM_SETTINGS,
+        roomSize: 2,
+        startingCards: 3,
+        mistakeMode: MISTAKE_MODES.FULL_FREEDOM,
+        turnTimeout: 0
+      },
+      playerId: 'me',
+      playerName: 'Me',
+      playerAvatar: {},
+      onSnapshot: (snap, seats) => {
+        useRoomStore.setState({
+          currentRoom: {
+            code: 'BOTS',
+            hostId: 'me',
+            status: 'playing',
+            isBotMatch: true,
+            settings: {
+              ...DEFAULT_ROOM_SETTINGS,
+              roomSize: 2,
+              startingCards: 3,
+              mistakeMode: MISTAKE_MODES.FULL_FREEDOM,
+              turnTimeout: 0
+            }
+          },
+          seats
+        });
+        useGameStore.getState().applySnapshot(snap);
+      },
+      onDelta: (delta) => useGameStore.getState().applyDelta(delta),
+      onRejected: vi.fn()
+    });
+
+    while (useGameStore.getState().turnSeatId !== 'me') {
+      vi.advanceTimersByTime(500);
+    }
+
+    const first = useGameStore.getState().hand[0];
+    bot.playCards({ cardIds: [first.id], wildColor: 'red' });
+    vi.advanceTimersByTime(10);
+    expect(caughtEvents).toHaveLength(0);
+
+    while (useGameStore.getState().turnSeatId !== 'me') {
+      vi.advanceTimersByTime(500);
+    }
+
+    if (useGameStore.getState().hand.length === 2) {
+      const second = useGameStore.getState().hand[0];
+      bot.playCards({ cardIds: [second.id], wildColor: 'red' });
+      expect(caughtEvents).toHaveLength(0);
+      vi.advanceTimersByTime(1);
+      expect(caughtEvents).toHaveLength(1);
+      expect(useGameStore.getState().hand.length).toBe(3);
+    }
+
+    expect(useGameStore.getState().history.length).toBeLessThanOrEqual(getHistoryLimit(2));
+
+    unsub();
+    stopBotMatch();
+    useGameStore.getState().clearMatch();
   });
 });

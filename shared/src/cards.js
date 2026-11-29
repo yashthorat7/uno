@@ -70,7 +70,7 @@ export function isLegalPlay(card, topCard, activeColor) {
 
 export function isStackPlayable(card, topCard, pendingDraw, settings) {
   if (!card || !topCard || !settings?.stackDraw || pendingDraw <= 0) return false;
-  if (topCard.value === '+2') return card.value === '+2' || card.value === 'wild4';
+  if (topCard.value === '+2') return card.value === '+2';
   if (topCard.value === 'wild4') return card.value === 'wild4';
   return false;
 }

@@ -21,6 +21,14 @@ const STACK_STEP = 0.004;
 const MAX_OPP_CARDS = 200;
 const HAND_RX = 0.16;
 
+function hashCardSeed(card, salt = 0) {
+  const id = Number.isFinite(card?.id) ? card.id : 1;
+  let x = (id * 2654435761 + salt * 374761393) >>> 0;
+  x ^= x >>> 13;
+  x = Math.imul(x, 1274126177) >>> 0;
+  return (x >>> 0) / 4294967296;
+}
+
 export function buildPlayerSlots(hand, mergeMode) {
   if (!mergeMode) {
     return hand.map((card) => ({ slotKey: String(card.id), cards: [card] }));
@@ -106,6 +114,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
   const scaleTableVec = new THREE.Vector3(1, 1, 1);
   const scaleHandVec = new THREE.Vector3(0.45, 0.45, 0.65);
   const scaleOppVec = new THREE.Vector3(0.55, 0.55, 0.85);
+  const tmpDrawQ = new THREE.Quaternion();
   let currentCfg = getResponsiveConfig(16 / 9);
   let handYaw = 0;
   let handPitch = DEFAULT_PITCH;
@@ -119,6 +128,10 @@ export function createCardSystem(scene, cardAtlas, camPos) {
   const pendingTimers = new Set();
   let currentSlots = [];
   let drawRecoil = 0;
+  let drawShuffleTimer = 0;
+  let drawPileBaseRotY = 0.12;
+  let draggedSlotKey = null;
+  const dragState = { x: 0, y: 0, z: 0, ready: false };
   let disposed = false;
 
   function scheduleDelayed(fn, delayMs) {
@@ -136,8 +149,9 @@ export function createCardSystem(scene, cardAtlas, camPos) {
 
   function setDrawPilePose(pose) {
     if (!pose) return;
+    drawPileBaseRotY = pose.rotY || 0;
     drawPileGroup.position.set(pose.x, 0.011, pose.z);
-    drawPileGroup.rotation.y = pose.rotY || 0;
+    drawPileGroup.rotation.y = drawPileBaseRotY;
     drawPileGroup.updateMatrixWorld(true);
   }
 
@@ -163,13 +177,48 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     }
   }
 
+  function clearAnimations() {
+    for (const id of pendingTimers) clearTimeout(id);
+    pendingTimers.clear();
+    for (const tw of activeTweens) scene.remove(tw.mesh);
+    activeTweens.length = 0;
+    hiddenFlyingIds.clear();
+    lastCardWorldCache.clear();
+    setDraggedSlot(null);
+    for (const mesh of playerCardMeshes.values()) {
+      mesh.visible = true;
+    }
+  }
+
   function clearDiscardPile() {
     while (discardCardsGroup.children.length > 0) {
       discardCardsGroup.remove(discardCardsGroup.children[0]);
     }
   }
 
-  function pushDiscardCard(card, ox = 0, oz = 0, rotZ = 0) {
+  function resolveDiscardPose(card, ox, oz, rotZ, meta = null, idx = 0) {
+    const rawOx = ox ?? card?.ox ?? (idx === 0 ? meta?.ox : undefined);
+    const rawOz = oz ?? card?.oz ?? (idx === 0 ? meta?.oz : undefined);
+    const rawRot = rotZ ?? card?.angle ?? (idx === 0 ? meta?.angle : undefined);
+
+    const resolvedOx = Number.isFinite(rawOx) ? rawOx : (hashCardSeed(card, 1) - 0.5) * 0.036;
+    const resolvedOz = Number.isFinite(rawOz) ? rawOz : (hashCardSeed(card, 2) - 0.5) * 0.036;
+
+    let resolvedRotZ;
+    if (Number.isFinite(rawRot)) {
+      resolvedRotZ = rawRot;
+    } else {
+      const baseAng = Number.isFinite(meta?.seatAngle) ? meta.seatAngle : 0;
+      const sign = hashCardSeed(card, 3) < 0.5 ? -1 : 1;
+      const deg = 1 + hashCardSeed(card, 4) * 4;
+      const next = baseAng + sign * THREE.MathUtils.degToRad(deg);
+      resolvedRotZ = Math.atan2(Math.sin(next), Math.cos(next));
+    }
+
+    return { ox: resolvedOx, oz: resolvedOz, rotZ: resolvedRotZ };
+  }
+
+  function commitDiscardMesh(card, ox, oz, rotZ) {
     while (discardCardsGroup.children.length >= LIMITS.MAX_VISUAL_DISCARD) {
       discardCardsGroup.remove(discardCardsGroup.children[0]);
       discardCardsGroup.children.forEach((child, idx) => {
@@ -182,6 +231,11 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     tmpE1.set(-Math.PI / 2, 0, rotZ, 'YXZ');
     mesh.quaternion.setFromEuler(tmpE1);
     discardCardsGroup.add(mesh);
+  }
+
+  function pushDiscardCard(card, ox, oz, rotZ) {
+    const pose = resolveDiscardPose(card, ox, oz, rotZ, null, 0);
+    commitDiscardMesh(card, pose.ox, pose.oz, pose.rotZ);
   }
 
   function getDiscardNextTransform(ox, oz, rotZ, outPos, outQuat) {
@@ -212,11 +266,12 @@ export function createCardSystem(scene, cardAtlas, camPos) {
       if (!activeIds.has(id)) {
         const pos = new THREE.Vector3();
         const quat = new THREE.Quaternion();
-        getPlayerCardWorld(id, pos, quat);
+        getPlayerCardVisualWorld(id, pos, quat);
         lastCardWorldCache.set(id, { pos, quat });
         if (lastCardWorldCache.size > 32) {
           lastCardWorldCache.delete(lastCardWorldCache.keys().next().value);
         }
+        hiddenFlyingIds.delete(id);
         handVisualGroup.remove(mesh);
         playerCardMeshes.delete(id);
       }
@@ -234,7 +289,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
 
     const s = 0.38 * currentCfg.handScale;
     const dist = currentCfg.handDist;
-    const step = currentCfg.cardStep;
+    const step = S > 20 ? (19 * currentCfg.cardStep) / (S - 1) : currentCfg.cardStep;
     const wC = CARD_W * s;
     const hC = CARD_H * s;
     const th = CARD_D * 0.65;
@@ -251,7 +306,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     );
 
     slots.forEach((slot, sIdx) => {
-      // constant linear x step keeps card-to-card spacing equal even past 30+ cards off-screen
+      // constant x step keeps spacing equal
       const u = (sIdx - (S - 1) / 2) * step;
       const archAng = Math.atan(u / Math.max(0.35, dist));
       const slopeAng = Math.atan(slopeLimit * Math.tanh(u / archScaleX));
@@ -293,7 +348,12 @@ export function createCardSystem(scene, cardAtlas, camPos) {
             currRotZ: rZ,
             targetRotY: rY,
             targetRotZ: rZ,
-            hoverAmt: 0
+            hoverAmt: 0,
+            currDragX: 0,
+            currDragY: 0,
+            currDragZ: 0,
+            dragTiltX: 0,
+            baseRenderOrder: (cPos === 1 ? 20 : 21) + sIdx * 2
           };
           mesh.position.set(ox, oy, oz);
           mesh.rotation.set(HAND_RX, rY, rZ);
@@ -304,7 +364,8 @@ export function createCardSystem(scene, cardAtlas, camPos) {
         }
 
         mesh.visible = !hiddenFlyingIds.has(card.id);
-        mesh.renderOrder = (cPos === 1 ? 20 : 21) + sIdx * 2;
+        mesh.userData.baseRenderOrder = (cPos === 1 ? 20 : 21) + sIdx * 2;
+        mesh.renderOrder = mesh.userData.baseRenderOrder;
         mesh.userData.slotKey = slot.slotKey;
         mesh.userData.targetBaseX = ox;
         mesh.userData.targetBaseY = oy;
@@ -439,7 +500,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     const mesh = cardAtlas.makeCardMesh(card, fromScale, showFront);
     mesh.position.copy(fromPos);
     mesh.quaternion.copy(fromQuat);
-    mesh.renderOrder = 48;
+    mesh.renderOrder = 80;
     scene.add(mesh);
 
     activeTweens.push({
@@ -485,14 +546,32 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     handVisualGroup.getWorldQuaternion(outQuat);
   }
 
-  function animatePlayerPlay(card, bounceIllegal = false, onMidPoint = null, delayIdx = 0) {
+  function getPlayerCardVisualWorld(cardId, outPos, outQuat) {
+    handPivot.updateMatrixWorld(true);
+    const mesh = playerCardMeshes.get(cardId);
+    if (mesh) {
+      outPos.copy(mesh.position);
+      handVisualGroup.localToWorld(outPos);
+      handVisualGroup.getWorldQuaternion(outQuat);
+      outQuat.multiply(mesh.quaternion);
+      return;
+    }
+    const cached = lastCardWorldCache.get(cardId);
+    if (cached) {
+      outPos.copy(cached.pos);
+      outQuat.copy(cached.quat);
+      return;
+    }
+    handVisualGroup.getWorldPosition(outPos);
+    handVisualGroup.getWorldQuaternion(outQuat);
+  }
+
+  function animatePlayerPlay(card, bounceIllegal = false, onMidPoint = null, delayIdx = 0, meta = null) {
     const launch = () => {
-      getPlayerCardWorld(card.id, tmpV3, tmpQ1);
+      getPlayerCardVisualWorld(card.id, tmpV3, tmpQ1);
       lastCardWorldCache.delete(card.id);
-      const ox = (Math.random() - 0.5) * 0.036;
-      const oz = (Math.random() - 0.5) * 0.036;
-      const rotZ = (Math.random() - 0.5) * 0.45;
-      getDiscardNextTransform(ox, oz, rotZ, tmpV2, tmpQ2);
+      const pose = resolveDiscardPose(card, undefined, undefined, undefined, meta, delayIdx);
+      getDiscardNextTransform(pose.ox, pose.oz, pose.rotZ, tmpV2, tmpQ2);
 
       if (bounceIllegal) {
         hiddenFlyingIds.add(card.id);
@@ -507,8 +586,9 @@ export function createCardSystem(scene, cardAtlas, camPos) {
           fromQuat: tmpQ1,
           toPos: tmpV2,
           toQuat: tmpQ2,
+          targetCardId: card.id,
           arcHeight: 0.28,
-          dur: 0.72,
+          dur: 1.18,
           bounceIllegal: true,
           onMidPoint,
           onDone: () => {
@@ -532,16 +612,17 @@ export function createCardSystem(scene, cardAtlas, camPos) {
         arcHeight: 0.28 + delayIdx * 0.04,
         dur: 0.36,
         flipMidAir: true,
-        onDone: () => pushDiscardCard(card, ox, oz, rotZ)
+        onDone: () => commitDiscardMesh(card, pose.ox, pose.oz, pose.rotZ)
       });
     };
 
     scheduleDelayed(launch, delayIdx * 75);
   }
 
-  function animateOpponentPlay(avatar, card, bounceIllegal = false, onMidPoint = null) {
+  function animateOpponentPlay(avatar, card, bounceIllegal = false, onMidPoint = null, meta = null) {
+    const pose = resolveDiscardPose(card, undefined, undefined, undefined, meta, 0);
     if (!avatar) {
-      if (!bounceIllegal) pushDiscardCard(card);
+      if (!bounceIllegal) commitDiscardMesh(card, pose.ox, pose.oz, pose.rotZ);
       else onMidPoint?.();
       return;
     }
@@ -549,10 +630,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     avatar.cardFanGrp.getWorldPosition(tmpV3);
     avatar.cardFanGrp.getWorldQuaternion(tmpQ1);
 
-    const ox = (Math.random() - 0.5) * 0.036;
-    const oz = (Math.random() - 0.5) * 0.036;
-    const rotZ = (Math.random() - 0.5) * 0.45;
-    getDiscardNextTransform(ox, oz, rotZ, tmpV2, tmpQ2);
+    getDiscardNextTransform(pose.ox, pose.oz, pose.rotZ, tmpV2, tmpQ2);
 
     if (bounceIllegal) {
       spawnTween({
@@ -565,7 +643,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
         toPos: tmpV2,
         toQuat: tmpQ2,
         arcHeight: 0.34,
-        dur: 0.92,
+        dur: 1.22,
         bounceIllegal: true,
         onMidPoint
       });
@@ -584,7 +662,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
       arcHeight: 0.34,
       dur: 0.4,
       flipMidAir: true,
-      onDone: () => pushDiscardCard(card, ox, oz, rotZ)
+      onDone: () => commitDiscardMesh(card, pose.ox, pose.oz, pose.rotZ)
     });
   }
 
@@ -594,8 +672,9 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     if (existingMesh) existingMesh.visible = false;
 
     scheduleDelayed(() => {
+      if (delayIdx > 0 && !hiddenFlyingIds.has(card.id)) return;
       drawRecoil = 1;
-      getDrawPileTopTransform(tmpV3, tmpQ1);
+      getDrawPileTopTransform(tmpV3, tmpDrawQ);
       getPlayerCardWorld(card.id, tmpV2, tmpQ2);
 
       spawnTween({
@@ -604,12 +683,12 @@ export function createCardSystem(scene, cardAtlas, camPos) {
         toScale: scaleHandVec,
         showFront: true,
         fromPos: tmpV3,
-        fromQuat: tmpQ1,
+        fromQuat: tmpDrawQ,
         toPos: tmpV2,
         toQuat: tmpQ2,
         targetCardId: card.id,
-        arcHeight: 0.27,
-        dur: 0.36,
+        arcHeight: 0.3,
+        dur: 0.48,
         onDone: () => {
           hiddenFlyingIds.delete(card.id);
           const m = playerCardMeshes.get(card.id);
@@ -645,6 +724,49 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     }
   }
 
+  function animateReturnToDrawPile(fromPos, fromQuat, count = 1) {
+    if (!fromPos || !fromQuat) return;
+    const total = Math.min(Math.max(1, count), 12);
+    const startPos = fromPos.clone();
+    const startQuat = fromQuat.clone();
+    for (let i = 0; i < total; i++) {
+      scheduleDelayed(() => {
+        getDrawPileTopTransform(tmpV2, tmpDrawQ);
+        spawnTween({
+          card: { id: -1, color: 'wild', value: 'wild' },
+          fromScale: scaleOppVec,
+          toScale: scaleTableVec,
+          showFront: false,
+          fromPos: startPos,
+          fromQuat: startQuat,
+          toPos: tmpV2,
+          toQuat: tmpDrawQ,
+          arcHeight: 0.32 + (i % 3) * 0.04,
+          dur: 0.42,
+          onDone: () => {
+            drawRecoil = 1;
+            drawShuffleTimer = 0.55;
+          }
+        });
+      }, i * 48);
+    }
+  }
+
+  function setDraggedSlot(slotKey, dragOffset = null) {
+    draggedSlotKey = slotKey || null;
+    if (draggedSlotKey && dragOffset) {
+      dragState.x = dragOffset.x || 0;
+      dragState.y = dragOffset.y || 0;
+      dragState.z = dragOffset.z || 0;
+      dragState.ready = Boolean(dragOffset.ready);
+    } else {
+      dragState.x = 0;
+      dragState.y = 0;
+      dragState.z = 0;
+      dragState.ready = false;
+    }
+  }
+
   function update(
     dt,
     sec,
@@ -664,7 +786,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     const smoothHov = 1 - Math.exp(-16 * dt);
 
     handPivot.position.copy(liveCamPos);
-    const inspectingHand = Boolean(selectedTouchSlotKey || hoveredSlotKey);
+    const inspectingHand = Boolean(selectedTouchSlotKey || hoveredSlotKey || draggedSlotKey);
     const hSmooth = inspectingHand ? Math.min(smoothH, 0.06) : smoothH;
 
     handYaw = THREE.MathUtils.lerp(handYaw, camYaw * currentCfg.yawFollow, hSmooth);
@@ -701,37 +823,62 @@ export function createCardSystem(scene, cardAtlas, camPos) {
       u.currRotY = THREE.MathUtils.lerp(u.currRotY, u.targetRotY, smoothHand);
       u.currRotZ = THREE.MathUtils.lerp(u.currRotZ, u.targetRotZ, smoothHand);
 
+      const isDragged = Boolean(draggedSlotKey && u.slotKey === draggedSlotKey && mesh.visible);
       const isTouchSel = Boolean(
         selectedTouchSlotKey && u.slotKey === selectedTouchSlotKey && mesh.visible
       );
       const isMouseHov = Boolean(hoveredSlotKey && u.slotKey === hoveredSlotKey && mesh.visible);
-      const targetLift = isTouchSel ? 0.046 : isMouseHov ? 0.028 : 0;
+      const targetLift = isDragged ? 0.048 : isTouchSel ? 0.046 : isMouseHov ? 0.028 : 0;
       u.hoverAmt = THREE.MathUtils.lerp(u.hoverAmt, targetLift, smoothHov);
       const lift = u.hoverAmt;
 
-      tmpE1.set(HAND_RX, u.currRotY, u.currRotZ, 'YXZ');
+      u.currDragX = THREE.MathUtils.lerp(u.currDragX || 0, isDragged ? dragState.x : 0, smoothHov);
+      u.currDragY = THREE.MathUtils.lerp(u.currDragY || 0, isDragged ? dragState.y : 0, smoothHov);
+      u.currDragZ = THREE.MathUtils.lerp(u.currDragZ || 0, isDragged ? dragState.z : 0, smoothHov);
+      u.dragTiltX = THREE.MathUtils.lerp(
+        u.dragTiltX || 0,
+        isDragged && dragState.ready ? -0.18 : 0,
+        smoothHov
+      );
+      const dragScale = isDragged ? (dragState.ready ? 1.07 : 1.03) : 1;
+      mesh.scale.set(scaleHandVec.x * dragScale, scaleHandVec.y * dragScale, scaleHandVec.z);
+      mesh.renderOrder = isDragged ? 45 : (u.baseRenderOrder ?? mesh.renderOrder);
+
+      tmpE1.set(HAND_RX + u.dragTiltX, u.currRotY, u.currRotZ, 'YXZ');
       mesh.rotation.copy(tmpE1);
       tmpV1.set(0, 1, 0).applyEuler(tmpE1);
       mesh.position.set(
-        u.currBaseX + tmpV1.x * lift,
-        u.currBaseY + tmpV1.y * lift,
-        u.currBaseZ + tmpV1.z * lift
+        u.currBaseX + tmpV1.x * lift + u.currDragX,
+        u.currBaseY + tmpV1.y * lift + u.currDragY,
+        u.currBaseZ + tmpV1.z * lift + u.currDragZ
       );
     }
 
     if (drawRecoil > 0.001) drawRecoil = Math.max(0, drawRecoil - dt * 6.5);
     const wantDrawY = drawTopBaseY + (hoveringDraw ? 0.014 : 0) - drawRecoil * 0.009;
     drawTopCard.position.y = THREE.MathUtils.lerp(drawTopCard.position.y, wantDrawY, smoothHov);
+    if (drawShuffleTimer > 0.001) {
+      drawShuffleTimer = Math.max(0, drawShuffleTimer - dt);
+      const decay = drawShuffleTimer / 0.55;
+      drawPileGroup.rotation.y = drawPileBaseRotY + Math.sin(sec * 36) * 0.14 * decay;
+      drawTopCard.position.x = Math.cos(sec * 42) * 0.014 * decay;
+      drawTopCard.position.z = Math.sin(sec * 38) * 0.012 * decay;
+    } else {
+      drawPileGroup.rotation.y = THREE.MathUtils.lerp(
+        drawPileGroup.rotation.y,
+        drawPileBaseRotY,
+        smoothHov
+      );
+      drawTopCard.position.x = THREE.MathUtils.lerp(drawTopCard.position.x, 0, smoothHov);
+      drawTopCard.position.z = THREE.MathUtils.lerp(drawTopCard.position.z, 0, smoothHov);
+    }
 
     stepCardTweens(activeTweens, dt, scene, getPlayerCardWorld);
   }
 
   function dispose() {
     disposed = true;
-    for (const id of pendingTimers) clearTimeout(id);
-    pendingTimers.clear();
-    for (const tw of activeTweens) scene.remove(tw.mesh);
-    activeTweens.length = 0;
+    clearAnimations();
   }
 
   return {
@@ -743,8 +890,11 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     discardHitbox,
     hiddenFlyingIds,
     getSlots: () => currentSlots,
+    getFraming: () => currentCfg,
+    setDraggedSlot,
     setDrawPilePose,
     setFraming,
+    clearAnimations,
     clearDiscardPile,
     pushDiscardCard,
     syncPlayerHand,
@@ -753,6 +903,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     animateOpponentPlay,
     animateDrawToPlayer,
     animateDrawToOpponent,
+    animateReturnToDrawPile,
     update,
     dispose
   };

@@ -34,7 +34,7 @@ describe('tableIndicators ring redesign & head badge timings', () => {
     useGameStore.getState().clearMatch();
   });
 
-  it('colors enlarged 20% opacity main ring by active turn color while white child circles spin', () => {
+  it('colors enlarged 52% opacity main ring by active turn color while white child circles spin', () => {
     const scene = new THREE.Scene();
     const glow = new THREE.PointLight(0xffffff, 0, 2.6, 1.3);
     const indicators = createTableIndicators(scene, glow);
@@ -45,7 +45,7 @@ describe('tableIndicators ring redesign & head badge timings', () => {
     expect(triGroup.position.y).toBeGreaterThan(0);
 
     expect(ringMesh.material.color.getHex()).toBe(new THREE.Color(UNO_HEX.red).getHex());
-    expect(ringMesh.material.opacity).toBeCloseTo(0.2, 2);
+    expect(ringMesh.material.opacity).toBeCloseTo(0.52, 2);
 
     const ringBox = new THREE.Box3().setFromObject(ringMesh);
     expect(ringBox.max.z).toBeGreaterThan(0.52);
@@ -53,6 +53,7 @@ describe('tableIndicators ring redesign & head badge timings', () => {
 
     const triMesh = triGroup.children[0];
     expect(triMesh.material.color.getHex()).toBe(0xffffff);
+    expect(triMesh.material.opacity).toBeCloseTo(0.4, 2);
     const triPos = triMesh.geometry.getAttribute('position');
     let minR = Infinity;
     let maxR = 0;
@@ -73,8 +74,9 @@ describe('tableIndicators ring redesign & head badge timings', () => {
       avatars: []
     });
     expect(ringMesh.material.color.getHex()).toBe(new THREE.Color(UNO_HEX.blue).getHex());
-    expect(ringMesh.material.opacity).toBeCloseTo(0.2, 2);
+    expect(ringMesh.material.opacity).toBeCloseTo(0.52, 2);
     expect(triMesh.material.color.getHex()).toBe(0xffffff);
+    expect(triMesh.material.opacity).toBeCloseTo(0.4, 2);
     expect(indicators.dirRingGroup.rotation.y).toBeCloseTo(0, 5);
     const spinCw0 = triGroup.rotation.y;
 
@@ -90,7 +92,7 @@ describe('tableIndicators ring redesign & head badge timings', () => {
     expect(triGroup.rotation.y).toBeLessThan(spinCw0);
     expect(triGroup.scale.x).toBe(1);
 
-    indicators.update(0.2, 0.45, {
+    indicators.update(0.18, 0.43, {
       activeColor: 'green',
       direction: -1,
       targetAngle: Math.PI / 2,
@@ -100,12 +102,24 @@ describe('tableIndicators ring redesign & head badge timings', () => {
     });
     expect(ringMesh.material.color.getHex()).toBe(new THREE.Color(UNO_HEX.green).getHex());
     expect(triMesh.material.color.getHex()).toBe(0xffffff);
-    expect(indicators.dirRingGroup.rotation.y).toBeGreaterThan(0.5);
+    expect(indicators.dirRingGroup.rotation.y).toBeCloseTo(0, 5);
     expect(triGroup.scale.x).toBe(-1);
 
+    for (let i = 0; i < 4; i++) {
+      indicators.update(0.1, 0.53 + i * 0.1, {
+        activeColor: 'green',
+        direction: -1,
+        targetAngle: Math.PI / 2,
+        activeSeatId: 'p2',
+        gameOver: false,
+        avatars: []
+      });
+    }
+    expect(indicators.dirRingGroup.rotation.y).toBeGreaterThan(0.5);
+
     indicators.spinToStarter(Math.PI);
-    for (let i = 0; i < 6; i++) {
-      indicators.update(0.25, 0.7 + i * 0.25, {
+    for (let i = 0; i < 8; i++) {
+      indicators.update(0.25, 1.0 + i * 0.25, {
         activeColor: 'green',
         direction: -1,
         targetAngle: Math.PI,
@@ -129,23 +143,25 @@ describe('tableIndicators ring redesign & head badge timings', () => {
     expect(av.wildOrb.position.x).toBe(0);
     expect(av.unoBadge.position.x).toBe(0);
     expect(av.headBadgeY).toBeGreaterThanOrEqual(0.35);
+    if (av.turnArrow) expect(av.turnArrow.visible).toBe(false);
 
     indicators.showWildOrb([av], 'p2', 'yellow');
     indicators.showUnoBadge([av], 'p2');
 
-    // during the 1.4s center pop-up window, UNO badge waits before appearing on head
+    // UNO badge waits during center pop-up
     indicators.update(0.5, 0.5, {
       activeColor: 'yellow',
       direction: 1,
       targetAngle: 0,
-      activeSeatId: 'p1',
+      activeSeatId: 'p2',
       gameOver: false,
       avatars: [av]
     });
+    if (av.turnArrow) expect(av.turnArrow.visible).toBe(false);
     expect(av.wildOrb.visible).toBe(true);
     expect(av.unoBadge.visible).toBe(false);
 
-    // after the pop-up finishes, UNO joins wild badge above head and separates horizontally
+    // UNO joins wild badge above head
     indicators.update(1.0, 1.5, {
       activeColor: 'yellow',
       direction: 1,
@@ -160,7 +176,7 @@ describe('tableIndicators ring redesign & head badge timings', () => {
     expect(av.unoBadge.position.y).toBeGreaterThanOrEqual(0.33);
     expect(Math.abs(av.wildOrb.position.x - av.unoBadge.position.x)).toBeGreaterThan(0.05);
 
-    // after 9s total, wild (which started at t=0) is still within 10s
+    // wild stays visible within 10s
     for (let i = 0; i < 15; i++) {
       indicators.update(0.5, 2.0 + i * 0.5, {
         activeColor: 'yellow',
@@ -174,7 +190,7 @@ describe('tableIndicators ring redesign & head badge timings', () => {
     expect(av.wildTimerSec).toBeGreaterThan(0);
     expect(av.unoTimerSec).toBeGreaterThan(0);
 
-    // past 10s, both timers expire and fade out cleanly
+    // past 10s both timers expire
     for (let i = 0; i < 10; i++) {
       indicators.update(0.5, 10 + i * 0.5, {
         activeColor: 'yellow',
@@ -217,5 +233,102 @@ describe('tableIndicators ring redesign & head badge timings', () => {
       drawnCount: 2
     });
     unsub();
+  });
+
+  it('replaces any existing wild or sticker badge with tapped player name for 5s locally', () => {
+    installMockCanvasDocument();
+    const scene = new THREE.Scene();
+    const glow = new THREE.PointLight(0xffffff, 0, 2.6, 1.3);
+    const indicators = createTableIndicators(scene, glow);
+    const av = createFriendAvatar(
+      { id: 'p2', name: 'Otter', seatIndex: 1 },
+      { withGameAttachments: true }
+    );
+
+    indicators.showWildOrb([av], 'p2', 'blue');
+    indicators.showUnoBadge([av], 'p2', 'twin', 0);
+    indicators.update(0.2, 0.2, {
+      activeColor: 'blue',
+      direction: 1,
+      targetAngle: 0,
+      activeSeatId: 'p1',
+      gameOver: false,
+      avatars: [av]
+    });
+    expect(av.wildOrb.visible).toBe(true);
+    expect(av.unoBadge.visible).toBe(true);
+
+    indicators.showNameBadge([av], 'p2', 'Otter', 5);
+    expect(av.wildOrb.visible).toBe(false);
+    expect(av.wildTimerSec).toBe(0);
+    expect(av.unoBadge.visible).toBe(true);
+    expect(av.unoTimerSec).toBe(5);
+    expect(glow.intensity).toBe(0);
+
+    for (let i = 0; i < 6; i++) {
+      indicators.update(0.5, 1 + i * 0.5, {
+        activeColor: 'blue',
+        direction: 1,
+        targetAngle: 0,
+        activeSeatId: 'p1',
+        gameOver: false,
+        avatars: [av]
+      });
+    }
+    expect(av.unoTimerSec).toBeGreaterThan(0);
+    expect(av.unoBadge.visible).toBe(true);
+
+    for (let i = 0; i < 6; i++) {
+      indicators.update(0.5, 4 + i * 0.5, {
+        activeColor: 'blue',
+        direction: 1,
+        targetAngle: 0,
+        activeSeatId: 'p1',
+        gameOver: false,
+        avatars: [av]
+      });
+    }
+    expect(av.unoTimerSec).toBe(0);
+    expect(av.unoBadge.visible).toBe(false);
+    indicators.dispose();
+  });
+
+  it('turns center ring sharp red and shakes for 1.5s on error flash, then restores', () => {
+    const scene = new THREE.Scene();
+    const glow = new THREE.PointLight(0xffffff, 0, 2.6, 1.3);
+    const indicators = createTableIndicators(scene, glow);
+    const ringMesh = indicators.dirRingGroup.children[0];
+
+    indicators.snapPointerAngle(Math.PI / 3);
+    expect(indicators.dirRingGroup.rotation.y).toBeCloseTo(Math.PI / 3, 5);
+
+    indicators.triggerRedFlash(1.5);
+    let maxOffset = 0;
+    for (let i = 0; i < 10; i++) {
+      indicators.update(0.05, i * 0.05, {
+        activeColor: 'blue',
+        direction: 1,
+        targetAngle: Math.PI / 3,
+        gameOver: false,
+        avatars: []
+      });
+      maxOffset = Math.max(maxOffset, Math.abs(indicators.dirRingGroup.position.x));
+    }
+    expect(maxOffset).toBeGreaterThan(0.005);
+    expect(ringMesh.material.color.r).toBeGreaterThan(0.9);
+    expect(ringMesh.material.color.b).toBeLessThan(0.25);
+
+    for (let i = 0; i < 25; i++) {
+      indicators.update(0.05, 0.5 + i * 0.05, {
+        activeColor: 'blue',
+        direction: 1,
+        targetAngle: Math.PI / 3,
+        gameOver: false,
+        avatars: []
+      });
+    }
+    expect(indicators.dirRingGroup.position.x).toBeCloseTo(0, 5);
+    expect(ringMesh.material.color.getHex()).toBe(new THREE.Color(UNO_HEX.blue).getHex());
+    indicators.dispose();
   });
 });

@@ -1,5 +1,16 @@
-import { canTwinMerge, createShoe, isPlayLegalForSettings, pullCardsFromShoe } from './cards.js';
+import {
+  canTwinMerge,
+  createShoe,
+  isPlayLegalForSettings,
+  pullCardsFromShoe,
+  shuffleCards
+} from './cards.js';
 import { LIMITS, MISTAKE_MODES, UNO_COLORS } from './constants.js';
+
+export function getHistoryLimit(playerCount) {
+  const n = Math.max(2, Math.min(LIMITS.MAX_PLAYERS, Number(playerCount) || 2));
+  return Math.round(4.5 + 0.75 * n);
+}
 
 export function createUnoMatchState(
   seats,
@@ -13,7 +24,11 @@ export function createUnoMatchState(
   const [firstCard] = deck.splice(startIdx, 1);
 
   const discardPile = [firstCard];
+  let discardAngle = 0;
+  const discardVisuals = [{ card: firstCard, angle: 0, ox: 0, oz: 0 }];
   const seatOrder = seats.map((s) => s.id);
+  const initialSeatOrder = [...seatOrder];
+  const totalSeats = initialSeatOrder.length;
   const seatNames = new Map(seats.map((s) => [s.id, s.name]));
   const seatAvatars = new Map(seats.map((s) => [s.id, s.avatarConfig]));
   const hands = new Map();
@@ -123,7 +138,8 @@ export function createUnoMatchState(
       ...extra
     };
     history.unshift(entry);
-    if (history.length > 60) history.length = 60;
+    const maxHistory = getHistoryLimit(seatOrder.length);
+    if (history.length > maxHistory) history.length = maxHistory;
     return entry;
   }
 
@@ -142,6 +158,14 @@ export function createUnoMatchState(
     };
   }
 
+  function consumeFailedUnoPenalty(playerId, hand) {
+    if (!unoCalledBy.has(playerId)) return [];
+    unoCalledBy.delete(playerId);
+    const pen = pullCards(LIMITS.PENALTY_CARDS);
+    hand.push(...pen);
+    return pen;
+  }
+
   function handleTimeout(playerId) {
     if (over || turnSeatId !== playerId) return null;
     const hand = hands.get(playerId) || [];
@@ -150,10 +174,22 @@ export function createUnoMatchState(
     hand.push(...drawn);
     pendingDraw = 0;
     hasDrawn = false;
-    unoCalledBy.delete(playerId);
+    const failedPen = consumeFailedUnoPenalty(playerId, hand);
     unoVulnerableId = null;
     turnSeatId = nextActiveSeat(playerId, 1);
     resetTurnTimer();
+    if (failedPen.length > 0) {
+      const timeoutEntry = addHistory(seatNames.get(playerId) || 'Player', 'timeout', null, `+${drawn.length}`);
+      return makeDrawPayload('uno_penalty', playerId, drawn.length + failedPen.length, 'penalty', `+${failedPen.length}`, {
+        turnSeatId,
+        turnExpiresAt,
+        hasDrawn,
+        pendingDraw,
+        unoVulnerableId,
+        historyExtra: { reason: 'failed_uno' },
+        extraHistoryEntries: [timeoutEntry]
+      });
+    }
     return makeDrawPayload('draw', playerId, drawn.length, 'timeout', `+${drawn.length}`, {
       turnSeatId,
       turnExpiresAt,
@@ -183,18 +219,35 @@ export function createUnoMatchState(
       if (settings.mistakeMode === MISTAKE_MODES.STRICT) {
         return { status: 'rejected' };
       }
-      const penalty = pullCards(LIMITS.PENALTY_CARDS);
+      const stackPenalty = pendingDraw > 0 ? pendingDraw : 0;
+      const penalty = pullCards(LIMITS.PENALTY_CARDS + stackPenalty);
       hand.push(...penalty);
+      const hadPreUno = unoCalledBy.has(playerId);
       unoCalledBy.delete(playerId);
-      if (unoVulnerableId === playerId) unoVulnerableId = null;
+      if (stackPenalty > 0) {
+        pendingDraw = 0;
+        hasDrawn = false;
+        unoVulnerableId = null;
+        turnSeatId = nextActiveSeat(playerId, 1);
+        resetTurnTimer();
+      } else if (unoVulnerableId === playerId) {
+        unoVulnerableId = null;
+      }
       return {
         status: 'bounce',
         ...makeDrawPayload('bounce', playerId, penalty.length, 'wrong', first.value, {
           card: first,
+          turnSeatId,
+          turnExpiresAt,
+          hasDrawn,
+          pendingDraw,
           unoVulnerableId,
           historyColor: first.color,
           historyValue: first.value,
-          historyExtra: { penalty: `+${penalty.length}` }
+          historyExtra: {
+            penalty: `+${penalty.length}`,
+            ...(hadPreUno ? { reason: 'failed_uno' } : {})
+          }
         })
       };
     }
@@ -214,14 +267,28 @@ export function createUnoMatchState(
     lastActorId = playerId;
 
     const lastCard = cards[cards.length - 1];
+    const seatIdx = initialSeatOrder.indexOf(playerId);
+    const seatAngle =
+      totalSeats > 0 && seatIdx >= 0 ? -(seatIdx / totalSeats) * Math.PI * 2 : 0;
+    const rawAngle =
+      seatAngle + (rng() < 0.5 ? -1 : 1) * (((1 + rng() * 4) * Math.PI) / 180);
+    discardAngle = Math.atan2(Math.sin(rawAngle), Math.cos(rawAngle));
+    const discardOx = (rng() * 2 - 1) * 0.018;
+    const discardOz = (rng() * 2 - 1) * 0.018;
+    discardVisuals.push({ card: lastCard, angle: discardAngle, ox: discardOx, oz: discardOz });
+    if (discardVisuals.length > LIMITS.MAX_VISUAL_DISCARD) {
+      discardVisuals.splice(0, discardVisuals.length - LIMITS.MAX_VISUAL_DISCARD);
+    }
     activeColor = lastCard.color === 'wild' ? wildColor : lastCard.color;
     hasDrawn = false;
 
     const affectedIds = [playerId];
+    let failedPen = [];
     if (nextHand.length === 1) {
       if (!unoCalledBy.has(playerId)) unoVulnerableId = playerId;
     } else {
-      unoCalledBy.delete(playerId);
+      failedPen = nextHand.length > 1 ? consumeFailedUnoPenalty(playerId, nextHand) : [];
+      if (failedPen.length === 0) unoCalledBy.delete(playerId);
       if (unoVulnerableId === playerId) unoVulnerableId = null;
     }
 
@@ -268,6 +335,10 @@ export function createUnoMatchState(
       activeColor,
       lastCard.value
     );
+    const failedEntry =
+      failedPen.length > 0
+        ? addHistory(seatNames.get(playerId), 'penalty', null, `+${failedPen.length}`, { reason: 'failed_uno' })
+        : null;
 
     return {
       status: 'ok',
@@ -276,6 +347,9 @@ export function createUnoMatchState(
       actorName: seatNames.get(playerId),
       card: lastCard,
       twinCount: cards.length,
+      discardAngle,
+      discardOx,
+      discardOz,
       activeColor,
       direction,
       turnSeatId,
@@ -285,11 +359,13 @@ export function createUnoMatchState(
       unoVulnerableId,
       victimId,
       victimDrawnCount,
+      failedUnoCount: failedPen.length,
       winnerRank,
       podium,
       over,
       counts: countsMap(),
-      historyEntry: entry,
+      historyEntry: failedEntry || entry,
+      ...(failedEntry ? { extraHistoryEntries: [entry] } : {}),
       affectedIds
     };
   }
@@ -315,9 +391,21 @@ export function createUnoMatchState(
       hand.push(...dealt);
       pendingDraw = 0;
       hasDrawn = false;
-      unoCalledBy.delete(playerId);
+      const failedPen = consumeFailedUnoPenalty(playerId, hand);
       turnSeatId = nextActiveSeat(playerId, 1);
       resetTurnTimer();
+      if (failedPen.length > 0) {
+        const drewEntry = addHistory(seatNames.get(playerId) || 'Player', 'drew', null, `+${dealt.length}`);
+        return makeDrawPayload('uno_penalty', playerId, dealt.length + failedPen.length, 'penalty', `+${failedPen.length}`, {
+          turnSeatId,
+          turnExpiresAt,
+          hasDrawn,
+          pendingDraw,
+          unoVulnerableId,
+          historyExtra: { reason: 'failed_uno' },
+          extraHistoryEntries: [drewEntry]
+        });
+      }
       return makeDrawPayload('draw', playerId, dealt.length, 'drew', `+${dealt.length}`, {
         turnSeatId,
         turnExpiresAt,
@@ -335,7 +423,6 @@ export function createUnoMatchState(
     }
 
     hand.push(...drawn);
-    unoCalledBy.delete(playerId);
     hasDrawn = true;
     resetTurnTimer();
     return makeDrawPayload('draw', playerId, drawn.length, 'drew', `${drawn.length}`, {
@@ -351,9 +438,22 @@ export function createUnoMatchState(
     if (over || turnSeatId !== playerId || pendingDraw > 0 || (!hasDrawn && !fullFreedom)) {
       return null;
     }
+    const hand = hands.get(playerId) || [];
+    const failedPen = consumeFailedUnoPenalty(playerId, hand);
     hasDrawn = false;
     turnSeatId = nextActiveSeat(playerId, 1);
     resetTurnTimer();
+    if (failedPen.length > 0) {
+      const passEntry = addHistory(seatNames.get(playerId), 'passed', null, '');
+      return makeDrawPayload('uno_penalty', playerId, failedPen.length, 'penalty', `+${failedPen.length}`, {
+        turnSeatId,
+        turnExpiresAt,
+        hasDrawn: false,
+        unoVulnerableId,
+        historyExtra: { reason: 'failed_uno' },
+        extraHistoryEntries: [passEntry]
+      });
+    }
     return {
       kind: 'pass',
       actorId: playerId,
@@ -402,7 +502,15 @@ export function createUnoMatchState(
 
     const canPreCall = hand.length === 2 || (hand.length === 3 && hasTwinPair(hand));
     if (!canPreCall) {
-      return applyPenalty(playerId);
+      const res = applyPenalty(playerId, 'penalty', { historyExtra: { reason: 'false_uno' } });
+      if (res) {
+        res.unoBanner = {
+          playerId,
+          playerName: seatNames.get(playerId) || 'Player',
+          unoVulnerableId
+        };
+      }
+      return res;
     }
 
     if (unoCalledBy.has(playerId)) return null;
@@ -423,17 +531,22 @@ export function createUnoMatchState(
       unoVulnerableId = null;
       return null;
     }
+    const catcherName = seatNames.get(catcherId) || 'Player';
     return applyPenalty(targetId, 'caught', {
       catcherId,
-      catcherName: seatNames.get(catcherId) || 'Player',
-      targetName: seatNames.get(targetId) || 'Player'
+      catcherName,
+      targetName: seatNames.get(targetId) || 'Player',
+      historyExtra: { catcherName }
     });
   }
 
   function removePlayer(playerId) {
     const hand = hands.get(playerId);
-    if (hand && hand.length > 0) {
+    const removedCardCount = hand ? hand.length : 0;
+    const removedSlot = initialSeatOrder.indexOf(playerId);
+    if (removedCardCount > 0) {
       deck.push(...hand);
+      shuffleCards(deck);
     }
     const wasTurn = turnSeatId === playerId;
     hands.delete(playerId);
@@ -459,7 +572,11 @@ export function createUnoMatchState(
       hasDrawn,
       pendingDraw,
       podium,
-      over
+      over,
+      removedSeatId: playerId,
+      removedCardCount,
+      removedSlot,
+      totalSeats
     };
   }
 
@@ -468,6 +585,8 @@ export function createUnoMatchState(
     const idx = seatOrder.indexOf(oldId);
     if (idx < 0) return false;
     seatOrder[idx] = newId;
+    const initIdx = initialSeatOrder.indexOf(oldId);
+    if (initIdx >= 0) initialSeatOrder[initIdx] = newId;
     for (const map of [hands, seatNames, seatAvatars]) {
       if (map.has(oldId)) {
         map.set(newId, map.get(oldId));
@@ -489,7 +608,9 @@ export function createUnoMatchState(
   function getSnapshotFor(playerId) {
     const isWinner = winners.includes(playerId);
     return {
-      hand: over || isWinner ? [] : hands.get(playerId) || [],
+      hand: over || isWinner ? [] : [...(hands.get(playerId) || [])],
+      mySlot: initialSeatOrder.indexOf(playerId),
+      totalSeats,
       opponents: seatOrder
         .filter((id) => id !== playerId)
         .map((id) => ({
@@ -497,9 +618,12 @@ export function createUnoMatchState(
           name: seatNames.get(id) || 'Player',
           count: (hands.get(id) || []).length,
           rank: winners.includes(id) ? winners.indexOf(id) + 1 : null,
+          slot: initialSeatOrder.indexOf(id),
           avatarConfig: seatAvatars.get(id)
         })),
       discardTop: discardPile[discardPile.length - 1],
+      discardAngle,
+      discardVisuals: discardVisuals.map((v) => ({ ...v })),
       history: [...history],
       turnSeatId,
       turnExpiresAt,

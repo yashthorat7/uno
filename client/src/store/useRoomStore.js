@@ -17,6 +17,7 @@ import {
   createHostKey,
   getClientId,
   readLastRoom,
+  syncGameUrl,
   syncLobbyUrl,
   writeLastRoom
 } from '@/utils/storage.js';
@@ -58,7 +59,11 @@ export const useRoomStore = create((set, get) => ({
           : null;
       if (isHost) pendingHostKey = null;
       writeLastRoom({ code: room.code, hostKey, isHost });
-      syncLobbyUrl(room.code, { push: window.location.pathname !== '/lobby' });
+      if (room.status === 'playing') {
+        syncGameUrl({ push: window.location.pathname !== '/game' });
+      } else {
+        syncLobbyUrl(room.code, { push: window.location.pathname !== '/lobby' });
+      }
     }
     set({
       currentRoom: {
@@ -106,6 +111,7 @@ export const useRoomStore = create((set, get) => ({
       playerName: profile?.name,
       playerAvatar: profile?.avatarConfig,
       onSnapshot: (snapshot, seats) => {
+        syncGameUrl({ push: window.location.pathname !== '/game' });
         set({
           currentRoom: {
             code: 'BOTS',
@@ -121,6 +127,7 @@ export const useRoomStore = create((set, get) => ({
         eventBus.emit('game:snapshot', snapshot);
       },
       onDelta: (delta) => useGameStore.getState().applyDelta(delta),
+      onUno: (payload) => useGameStore.getState().markUnoCalled(payload),
       onRejected: (payload) => useGameStore.getState().rollbackRejected(payload)
     });
   },

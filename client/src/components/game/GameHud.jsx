@@ -77,6 +77,7 @@ export function GameHud({ onCatch }) {
   useEffect(() => {
     const needVoteAnim = voiceOpen && activeVote?.expiresAt;
     if (!hasTurnTimer && !needVoteAnim) return undefined;
+    setNowMs(Date.now());
 
     let rafId = 0;
     const tick = () => {

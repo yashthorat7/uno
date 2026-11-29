@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { EMOTE_DURATION_MS, EVENTS, MISTAKE_MODES, UNO_HEX } from '@uno/shared';
+import { EVENTS, MISTAKE_MODES } from '@uno/shared';
 import { GameHud } from '@/components/game/GameHud.jsx';
 import {
   MoveHistoryModal,
@@ -8,7 +8,8 @@ import {
   VoteKickModal,
   WildColorPicker
 } from '@/components/game/GameModals.jsx';
-import { CaughtSticker, EmoteFaceGraphic, UnoSticker } from '@/components/icons/index.js';
+import { CaughtSticker, UnoSticker } from '@/components/icons/index.js';
+import { Spinner } from '@/components/ui/Spinner.jsx';
 import { emitSocket } from '@/net/socket.js';
 import { useGameStore } from '@/store/useGameStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
@@ -25,9 +26,6 @@ export function GamePage() {
   const [oppAction, setOppAction] = useState(null);
   const [unoPopup, setUnoPopup] = useState(null);
   const [caughtPopup, setCaughtPopup] = useState(null);
-  const [wildCall, setWildCall] = useState(null);
-  const [notice, setNotice] = useState(null);
-  const [selfEmote, setSelfEmote] = useState(null);
   const [sceneReady, setSceneReady] = useState(false);
   const sceneRef = useRef(null);
 
@@ -53,9 +51,11 @@ export function GamePage() {
             setOppAction(opp);
           }
         },
-        onTapDiscard: () => setHistoryOpen(true)
+        onTapDiscard: () => setHistoryOpen(true),
+        onReady: () => {
+          if (mounted) setSceneReady(true);
+        }
       });
-      setSceneReady(true);
     });
 
     return () => {
@@ -72,9 +72,6 @@ export function GamePage() {
   useEffect(() => {
     let unoT = null;
     let caughtT = null;
-    let wildT = null;
-    let noticeT = null;
-    let emoteT = null;
     const unsubSnap = eventBus.on('game:snapshot', () => {
       clearTimeout(unoT);
       clearTimeout(caughtT);
@@ -99,42 +96,12 @@ export function GamePage() {
       });
       caughtT = setTimeout(() => setCaughtPopup(null), 2000);
     });
-    const unsubWild = eventBus.on('game:wild', (payload) => {
-      setWildCall({ color: payload?.color || 'red', name: payload?.playerName || '' });
-      clearTimeout(wildT);
-      wildT = setTimeout(() => setWildCall(null), 3500);
-    });
-    const unsubNotice = eventBus.on('game:notice', (payload) => {
-      if (!payload?.text) return;
-      setNotice(payload.text);
-      clearTimeout(noticeT);
-      noticeT = setTimeout(() => setNotice(null), 2400);
-    });
-    const unsubEmote = eventBus.on('avatar:emote', (payload) => {
-      const myId = useRoomStore.getState().myId;
-      if (payload?.playerId && myId && payload.playerId !== myId) return;
-      if (!payload?.id) return;
-      clearTimeout(emoteT);
-      const now = Date.now();
-      setSelfEmote((prev) =>
-        prev && prev.id === payload.id && now - prev.key < 300
-          ? prev
-          : { id: payload.id, key: now }
-      );
-      emoteT = setTimeout(() => setSelfEmote(null), EMOTE_DURATION_MS);
-    });
     return () => {
       clearTimeout(unoT);
       clearTimeout(caughtT);
-      clearTimeout(wildT);
-      clearTimeout(noticeT);
-      clearTimeout(emoteT);
       unsubSnap();
       unsubUno();
       unsubCaught();
-      unsubWild();
-      unsubNotice();
-      unsubEmote();
     };
   }, []);
 
@@ -156,39 +123,32 @@ export function GamePage() {
   }
 
   return (
-    <main className="relative h-[100dvh] w-full overflow-hidden bg-[#140f0d] text-white">
+    <main className="relative h-[100dvh] w-full overflow-hidden bg-[#F6F7FB] text-white">
       <div
         ref={sceneRef}
-        className={`fixed inset-0 h-full w-full touch-none transition-opacity duration-200 ${
+        className={`fixed inset-0 h-full w-full touch-none transition-opacity duration-300 ${
           sceneReady ? 'opacity-100' : 'opacity-0'
         }`}
       />
 
+      <div
+        aria-hidden={sceneReady}
+        className={`fixed inset-0 z-50 bg-[#F6F7FB] flex items-center justify-center transition-opacity duration-300 ${
+          sceneReady ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        }`}
+      >
+        <Spinner className="w-7 h-7 text-[#1E202B]/45" />
+      </div>
+
       <GameHud onCatch={handleCatch} />
 
-      <div className="pointer-events-none fixed top-3 left-1/2 z-40 flex -translate-x-1/2 flex-col items-center gap-1.5">
-        {wildCall && (
-          <div className="hud-glass animate-comic-pop flex items-center gap-2 rounded-full px-3.5 py-1 text-[13px] font-medium">
-            <span
-              className="h-3 w-3 rounded-full"
-              style={{ backgroundColor: UNO_HEX[wildCall.color] || UNO_HEX.red }}
-            />
-            <span>{wildCall.name}</span>
-          </div>
-        )}
-
-        {pendingDraw > 0 && !over && podiumLen === 0 && (
+      {pendingDraw > 0 && !over && podiumLen === 0 && (
+        <div className="pointer-events-none fixed top-3 left-1/2 z-40 flex -translate-x-1/2 flex-col items-center gap-1.5">
           <div className="hud-glass animate-comic-pop rounded-full px-3 py-1 text-[13px] font-semibold tabular-nums text-[#FFE047]">
             +{pendingDraw}
           </div>
-        )}
-
-        {notice && (
-          <div className="hud-glass animate-comic-pop rounded-full px-3.5 py-1 text-[13px] font-medium text-[#FF8A80]">
-            {notice}
-          </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {unoPopup && (
         <div
@@ -238,17 +198,6 @@ export function GamePage() {
             >
               {caughtPopup.targetName}
             </span>
-          </div>
-        </div>
-      )}
-
-      {selfEmote && (
-        <div
-          key={selfEmote.key}
-          className="pointer-events-none fixed right-[max(0.7rem,env(safe-area-inset-right))] bottom-[calc(max(0.7rem,env(safe-area-inset-bottom))+48px)] sm:right-3.5 sm:bottom-[64px] z-30"
-        >
-          <div className="hud-glass animate-comic-pop flex items-center justify-center rounded-2xl p-2 shadow-2xl">
-            <EmoteFaceGraphic id={selfEmote.id} className="w-12 h-12 sm:w-14 sm:h-14" />
           </div>
         </div>
       )}

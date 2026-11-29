@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isEyesHiddenByFace } from '@uno/shared';
 import { getHeadSurfaceFrame } from '../avatarGeos.js';
 import partData from '../data/avatarPartData.json' with { type: 'json' };
 
@@ -135,19 +136,7 @@ export function populateHead(emit, style, geos) {
 }
 
 export function populateFace(emit, style, geos) {
-  if (style === 1) {
-    emit('face', geos.smile, 0, 0, 0);
-  } else if (style === 2) {
-    emit('face', geos.smile, 0.012, 0.004, 0, 0.86, 0.86, 1, 0, 0.14, 0.2);
-  } else if (style === 3) {
-    emit('face', geos.openGrin, 0, -0.062, 0.194, 1.05, 0.9, 1, -0.15, 0, 0);
-    emit('white', geos.box, 0, -0.066, 0.196, 0.044, 0.008, 0.005);
-  } else if (style === 4) {
-    emit('face', geos.smile, 0, -0.056, 0.002, 0.68, 0.22, 1);
-  } else if (style === 5) {
-    emit('face', geos.eyeArc, -0.018, -0.074, 0.19, 0.72, 0.72, 1, 0, -0.1, Math.PI + 0.25);
-    emit('face', geos.eyeArc, 0.018, -0.074, 0.19, 0.72, 0.72, 1, 0, 0.1, Math.PI + 0.25);
-  } else if (style === 6) {
+  if (style === 6) {
     [-1, 1].forEach((side) => {
       emit(
         'face',
@@ -176,7 +165,6 @@ export function populateFace(emit, style, geos) {
         -side * 0.1
       );
     });
-    emit('dark', geos.smile, 0, 0, 0, 0.95, 0.95, 1);
   } else if (style === 7 || style === 8) {
     [-1, 1].forEach((side) => {
       emit(
@@ -193,14 +181,12 @@ export function populateFace(emit, style, geos) {
         -side * 0.26
       );
     });
-    emit('dark', geos.smile, 0, -0.004, 0, 0.92, 0.92, 1);
     if (style === 8) {
       emit('face', geos.sphere, 0, -0.118, 0.173, 0.042, 0.034, 0.026, 0.35, 0, 0);
     }
   } else if (style === 9) {
     emit('face', geos.beardWrap, 0, -0.084, 0.004, 1, 1, 1);
     emit('face', geos.sphere, 0, -0.125, 0.145, 0.105, 0.06, 0.068, 0.25, 0, 0);
-    emit('white', geos.smile, 0, 0, 0.018, 0.95, 0.95, 1);
   } else if (style === 10) {
     emit('face', geos.lowerMask, 0, -0.056, 0.004, 1, 1, 1);
     emit('faceTrim', geos.box, 0, -0.006, 0.214, 0.115, 0.012, 0.012);
@@ -248,106 +234,219 @@ export function populateFace(emit, style, geos) {
   }
 }
 
-export function populateEyesAndEyewear(headCenterGrp, eyeS, colors, mats, batched, geos) {
-  const eyeGrps = [];
-  const isGlasses = eyeS === 7 || eyeS === 8;
-  const isShades = eyeS === 9 || eyeS === 10;
-  const irisMat = batched
-    ? new THREE.MeshStandardMaterial({
-        color: isShades ? colors.dark : colors.eyes,
-        roughness: 0.55,
-        metalness: 0.02
-      })
-    : isShades
-      ? mats.dark
-      : mats.eyes;
-  const frameMat = batched
-    ? new THREE.MeshStandardMaterial({
-        color: isGlasses ? colors.dark : colors.eyes,
-        roughness: 0.55,
-        metalness: 0.02
-      })
-    : isGlasses
-      ? mats.dark
-      : mats.eyes;
-  const shineMat = batched ? new THREE.MeshBasicMaterial({ color: 0xffffff }) : mats.white;
+export function populateDynamicFace(headCenterGrp, cfg, colors, mats, batched, geos) {
+  const hidesEyes = isEyesHiddenByFace(cfg.face.s);
+  const hidesMouth = cfg.face.s >= 10;
+
+  const skinMat = batched
+    ? new THREE.MeshStandardMaterial({ color: colors.skin, roughness: 0.78, metalness: 0.02 })
+    : mats.skin;
   const darkMat = batched
-    ? new THREE.MeshStandardMaterial({ color: colors.dark, roughness: 0.6, metalness: 0.02 })
+    ? new THREE.MeshStandardMaterial({ color: colors.dark, roughness: 0.68, metalness: 0.02 })
     : mats.dark;
-
-  if (eyeS === 10) {
-    const visor = new THREE.Mesh(geos.visorBand, darkMat);
-    visor.position.set(0, 0.012, 0.005);
-    const strip = new THREE.Mesh(geos.visorBand, frameMat);
-    strip.position.set(0, 0.012, 0.008);
-    strip.scale.set(1.01, 0.34, 1.01);
-    headCenterGrp.add(visor, strip);
-    return eyeGrps;
-  }
-
-  [1, -1].forEach((side) => {
-    const frame = getHeadSurfaceFrame(0.012, side * 0.34);
-    const eg = new THREE.Group();
-    eg.position.copy(frame.pos);
-    eg.quaternion.copy(frame.quat);
-
-    if (eyeS === 1) {
-      eg.add(new THREE.Mesh(geos.eyePill, irisMat));
-    } else if (eyeS === 3) {
-      eg.add(new THREE.Mesh(geos.eyeArc, irisMat));
-      headCenterGrp.add(eg);
-      return;
-    } else if (eyeS !== 9) {
-      if (eyeS === 6) eg.rotation.z = -side * 0.14;
-      const sx = eyeS === 2 || eyeS === 6 ? 1.15 : 1.0;
-      const sy = eyeS === 2 ? 1.15 : eyeS === 5 ? 0.65 : eyeS === 6 ? 0.72 : 1.0;
-      const eye = new THREE.Mesh(geos.eyePill, irisMat);
-      eye.scale.set(sx, sy, 1);
-      eg.add(eye);
-
-      if (eyeS === 2 || eyeS === 4 || eyeS === 7 || eyeS === 8) {
-        const glint = new THREE.Mesh(geos.sphereLo, shineMat);
-        glint.scale.set(0.007, 0.007, 0.007);
-        glint.position.set(0.006, 0.014, 0.01);
-        eg.add(glint);
-      }
-
-      if (eyeS === 4) {
-        const lash = new THREE.Mesh(geos.box, darkMat);
-        lash.scale.set(0.022, 0.005, 0.006);
-        lash.position.set(side * 0.016, 0.026, 0.008);
-        lash.rotation.z = side * 0.35;
-        eg.add(lash);
-      }
-    }
-
-    headCenterGrp.add(eg);
-    eyeGrps.push(eg);
+  const whiteMat = batched
+    ? new THREE.MeshStandardMaterial({ color: colors.white, roughness: 0.8, metalness: 0.02 })
+    : mats.white;
+  const maroonMat = new THREE.MeshStandardMaterial({
+    color: 0x7f1d1d,
+    roughness: 0.75,
+    metalness: 0.02
+  });
+  const tongueMat = new THREE.MeshStandardMaterial({
+    color: 0xf472b6,
+    roughness: 0.72,
+    metalness: 0.02
+  });
+  const blushMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    roughness: 0.85,
+    metalness: 0,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false
+  });
+  const sweatTintMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    roughness: 0.85,
+    metalness: 0,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false
+  });
+  const sweatDropMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x0284c7,
+    emissiveIntensity: 0.18,
+    roughness: 0.25,
+    metalness: 0.05,
+    transparent: true,
+    opacity: 0
+  });
+  const laughDropMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x0284c7,
+    emissiveIntensity: 0.18,
+    roughness: 0.25,
+    metalness: 0.05,
+    transparent: true,
+    opacity: 0
   });
 
-  if (eyeS >= 7 && eyeS <= 9) {
-    [-0.072, 0.072].forEach((gx) => {
-      const rim = new THREE.Mesh(eyeS === 8 ? geos.squareRim : geos.glassRim, frameMat);
-      rim.position.set(gx, 0.012, 0.214);
-      rim.rotation.y = gx > 0 ? 0.2 : -0.2;
-      if (eyeS === 8) {
-        rim.rotation.z = Math.PI / 4;
-        rim.scale.set(1.05, 0.92, 1);
-      }
-      headCenterGrp.add(rim);
+  const eyeGrps = [];
+  const eyes = [];
+  const brows = [];
 
-      if (eyeS === 9) {
-        const lens = new THREE.Mesh(geos.glassLens, darkMat);
-        lens.position.set(gx, 0.012, 0.217);
-        lens.rotation.y = gx > 0 ? 0.2 : -0.2;
-        headCenterGrp.add(lens);
-      }
+  if (!hidesEyes) {
+    [1, -1].forEach((side) => {
+      const frame = getHeadSurfaceFrame(0.012, side * 0.34);
+      const eg = new THREE.Group();
+      eg.position.copy(frame.pos);
+      eg.quaternion.copy(frame.quat);
+
+      const pill = new THREE.Mesh(geos.eyePill, darkMat);
+      const sclera = new THREE.Mesh(geos.eyeSclera, whiteMat);
+      sclera.visible = false;
+      const pupil = new THREE.Mesh(geos.eyePupil, darkMat);
+      pupil.position.z = 0.007;
+      pupil.visible = false;
+
+      const lidTop = new THREE.Mesh(geos.eyeLid, skinMat);
+      lidTop.scale.set(1.05, 0.56, 1.15);
+      lidTop.position.set(0, 0.024, 0.009);
+      lidTop.visible = false;
+
+      const lidBot = new THREE.Mesh(geos.eyeLid, skinMat);
+      lidBot.scale.set(1.05, 0.5, 1.15);
+      lidBot.position.set(0, -0.024, 0.009);
+      lidBot.visible = false;
+
+      const arc = new THREE.Mesh(geos.eyeArc, darkMat);
+      arc.position.set(0, -0.008, 0.005);
+      arc.rotation.z = Math.PI * 0.075;
+      arc.visible = false;
+
+      eg.add(pill, sclera, pupil, lidTop, lidBot, arc);
+      headCenterGrp.add(eg);
+      eyeGrps.push(eg);
+      eyes.push({ side, group: eg, pill, sclera, pupil, lidTop, lidBot, arc });
+
+      const browFrame = getHeadSurfaceFrame(0.056, side * 0.34);
+      const browPivot = new THREE.Group();
+      browPivot.position.copy(browFrame.pos).addScaledVector(browFrame.normal, 0.007);
+      browPivot.quaternion.copy(browFrame.quat);
+      browPivot.visible = false;
+
+      const browMesh = new THREE.Mesh(geos.browBar, darkMat);
+      browPivot.add(browMesh);
+      headCenterGrp.add(browPivot);
+      brows.push({ side, pivot: browPivot, mesh: browMesh });
     });
-    const bridge = new THREE.Mesh(geos.box, frameMat);
-    bridge.position.set(0, 0.015, 0.219);
-    bridge.scale.set(0.055, 0.007, 0.007);
-    headCenterGrp.add(bridge);
   }
 
-  return eyeGrps;
+  let mouth = null;
+  if (!hidesMouth) {
+    const mouthGrp = new THREE.Group();
+    if (cfg.face.s === 9) mouthGrp.position.z = 0.018;
+
+    const smile = new THREE.Mesh(geos.smile, darkMat);
+    const frown = new THREE.Mesh(geos.mouthFrown, darkMat);
+    frown.visible = false;
+    const smirk = new THREE.Mesh(geos.mouthSmirk, darkMat);
+    smirk.visible = false;
+    const flat = new THREE.Mesh(geos.mouthFlat, darkMat);
+    flat.visible = false;
+    const wavy = new THREE.Mesh(geos.mouthWavy, darkMat);
+    wavy.visible = false;
+
+    const teeth = new THREE.Group();
+    teeth.visible = false;
+    teeth.add(
+      new THREE.Mesh(geos.mouthTeethRim, darkMat),
+      new THREE.Mesh(geos.mouthTeethBar, whiteMat),
+      new THREE.Mesh(geos.mouthTeethBite, darkMat)
+    );
+    for (const th of [-0.08, 0, 0.08]) {
+      const f = getHeadSurfaceFrame(-0.074, th);
+      const tick = new THREE.Mesh(geos.box, darkMat);
+      tick.position.copy(f.pos).addScaledVector(f.normal, 0.0195);
+      tick.quaternion.copy(f.quat);
+      tick.scale.set(0.0032, 0.024, 0.005);
+      teeth.add(tick);
+    }
+
+    const laugh = new THREE.Group();
+    const mf = getHeadSurfaceFrame(-0.072, 0);
+    laugh.position.copy(mf.pos).addScaledVector(mf.normal, 0.005);
+    laugh.quaternion.copy(mf.quat);
+    laugh.visible = false;
+
+    const laughRim = new THREE.Mesh(geos.mouthLaughCavity, darkMat);
+    laughRim.scale.set(1.12, 1.14, 0.85);
+    laughRim.position.z = -0.001;
+    const laughCavity = new THREE.Mesh(geos.mouthLaughCavity, maroonMat);
+    const laughTeeth = new THREE.Mesh(geos.box, whiteMat);
+    laughTeeth.scale.set(0.064, 0.009, 0.008);
+    laughTeeth.position.set(0, 0.0035, 0.0065);
+    const laughTongue = new THREE.Mesh(geos.sphereLo, tongueMat);
+    laughTongue.scale.set(0.022, 0.011, 0.007);
+    laughTongue.position.set(0, -0.014, 0.0065);
+    laugh.add(laughRim, laughCavity, laughTeeth, laughTongue);
+
+    mouthGrp.add(smile, frown, smirk, flat, wavy, teeth, laugh);
+    headCenterGrp.add(mouthGrp);
+    mouth = { group: mouthGrp, smile, frown, smirk, flat, wavy, teeth, laugh };
+  }
+
+  let cheekL = null;
+  let cheekR = null;
+  if (!hidesMouth) {
+    cheekL = new THREE.Mesh(geos.cheekFlushL, blushMat);
+    cheekR = new THREE.Mesh(geos.cheekFlushR, blushMat);
+    cheekL.visible = false;
+    cheekR.visible = false;
+    headCenterGrp.add(cheekL, cheekR);
+  }
+
+  let foreheadTint = null;
+  if (!hidesEyes) {
+    foreheadTint = new THREE.Mesh(geos.foreheadTint, sweatTintMat);
+    foreheadTint.visible = false;
+    headCenterGrp.add(foreheadTint);
+  }
+
+  const sweatDrop = new THREE.Mesh(geos.sweatDrop, sweatDropMat);
+  sweatDrop.position.set(-0.228, 0.09, 0.115);
+  sweatDrop.rotation.z = 0.16;
+  sweatDrop.visible = false;
+  headCenterGrp.add(sweatDrop);
+
+  let laughDropL = null;
+  let laughDropR = null;
+  if (!hidesEyes) {
+    laughDropL = new THREE.Mesh(geos.sweatDrop, laughDropMat);
+    laughDropL.position.set(0.118, -0.002, 0.184);
+    laughDropL.rotation.z = -0.82;
+    laughDropL.visible = false;
+
+    laughDropR = new THREE.Mesh(geos.sweatDrop, laughDropMat);
+    laughDropR.position.set(-0.118, -0.002, 0.184);
+    laughDropR.rotation.z = 0.82;
+    laughDropR.visible = false;
+
+    headCenterGrp.add(laughDropL, laughDropR);
+  }
+
+  const faceRig = {
+    hidesEyes,
+    hidesMouth,
+    hasEyesOpen: eyeGrps.length > 0,
+    eyeGrps,
+    eyes,
+    brows,
+    mouth,
+    tints: { cheekL, cheekR, foreheadTint, blushMat, sweatTintMat },
+    drops: { sweatDrop, sweatDropMat, laughDropL, laughDropR, laughDropMat }
+  };
+
+  return { eyeGrps, faceRig };
 }

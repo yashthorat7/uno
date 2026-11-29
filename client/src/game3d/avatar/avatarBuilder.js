@@ -11,26 +11,6 @@ import { createSoftShadowTex, getAvatarSharedSet } from './avatarGeos.js';
 import { buildStylizedAvatar } from './avatarModel.js';
 import presets from './data/avatarPresets.json' with { type: 'json' };
 
-export function createTurnArrow() {
-  const g = new THREE.Group();
-  const mat = new THREE.MeshLambertMaterial({
-    color: 0xffd54f,
-    emissive: 0xff9800,
-    emissiveIntensity: 0.72
-  });
-  const tip = new THREE.Mesh(SHARED_GEOS.UNIT_CONE4, mat);
-  tip.scale.set(0.095, 0.16, 0.095);
-  tip.rotation.x = Math.PI;
-  tip.position.y = 0.08;
-  const shaft = new THREE.Mesh(SHARED_GEOS.UNIT_CYL, mat);
-  shaft.scale.set(0.036, 0.11, 0.036);
-  shaft.position.y = 0.21;
-  g.add(tip, shaft);
-  g.position.set(0, 1.38, 0.02);
-  g.visible = false;
-  return g;
-}
-
 export function createPaperCap(rank) {
   const pal = presets.paperCapPalettes[rank] || presets.paperCapPalettes[1];
   const capM = new THREE.MeshLambertMaterial({
@@ -49,32 +29,6 @@ export function createFriendAvatar(seat, { withGameAttachments = true } = {}) {
   root.position.set(seat.x || 0, 0, seat.z || 0);
   root.rotation.y = seat.rotY || 0;
   if (seat.scale) root.scale.setScalar(seat.scale);
-
-  let turnArrow = null;
-  if (withGameAttachments) {
-    turnArrow = createTurnArrow();
-    root.add(turnArrow);
-  }
-
-  const faceEmojiPlane = new THREE.Mesh(
-    SHARED_GEOS.UNIT_PLANE,
-    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthTest: false })
-  );
-  faceEmojiPlane.scale.set(0.32, 0.32, 1);
-  faceEmojiPlane.position.set(0, 0.012, 0.285);
-  faceEmojiPlane.visible = false;
-  faceEmojiPlane.renderOrder = 65;
-
-  const sweatDropPlane = new THREE.Mesh(
-    SHARED_GEOS.UNIT_PLANE,
-    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthTest: false })
-  );
-  sweatDropPlane.scale.set(0.32, 0.32, 1);
-  sweatDropPlane.position.set(0.34, 0.24, 0.01);
-  sweatDropPlane.visible = false;
-  sweatDropPlane.renderOrder = 66;
-  faceEmojiPlane.add(sweatDropPlane);
-  rig.headCenterGrp.add(faceEmojiPlane);
 
   const capTopY = rig.capY - 0.155;
   const headBadgeY = Math.max(0.35, capTopY + 0.095);
@@ -132,7 +86,7 @@ export function createFriendAvatar(seat, { withGameAttachments = true } = {}) {
     armsGrp: rig.armsGrp,
     armPivot: rig.armPivot,
     eyeGrps: rig.eyeGrps,
-    turnArrow,
+    faceRig: rig.faceRig,
     cardFanGrp,
     setCardHold: rig.setCardHold,
     updateArms: rig.updateArms,
@@ -140,8 +94,6 @@ export function createFriendAvatar(seat, { withGameAttachments = true } = {}) {
     wildOrb,
     unoBadge,
     headBadgeY,
-    faceEmojiPlane,
-    sweatDropPlane,
     hitMesh,
     capPop: 0,
     hasCap: false,

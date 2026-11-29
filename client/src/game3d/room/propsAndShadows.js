@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SHARED_GEOS, tmpE1, tmpM4, tmpQ1, tmpScale, tmpV1 } from '../core/scratch.js';
 import { createRadialGlowTexture } from './roomTextures.js';
-import { PILE_Z } from './seatingLayout.js';
+import { PILE_Z, computeDrawPilePose } from './seatingLayout.js';
 
 export function buildPropsAndShadows(scene, seatLayouts = [], localId = null) {
   const shadowMat = new THREE.MeshBasicMaterial({
@@ -28,11 +28,12 @@ export function buildPropsAndShadows(scene, seatLayouts = [], localId = null) {
   tmpQ1.setFromEuler(tmpE1);
 
   function updateDeckShadows(deckScale = 1, drawPose = null) {
+    const pose = drawPose || computeDrawPilePose([], { deckScale });
     tmpScale.set(0.42 * deckScale, 0.54 * deckScale, 1);
 
-    tmpE1.set(-Math.PI / 2, drawPose?.rotY || 0, 0, 'YXZ');
+    tmpE1.set(-Math.PI / 2, pose.rotY || 0, 0, 'YXZ');
     tmpQ1.setFromEuler(tmpE1);
-    tmpV1.set(drawPose?.x ?? -0.7, 0.0045, drawPose?.z ?? PILE_Z);
+    tmpV1.set(pose.x, 0.0045, pose.z);
     tmpM4.compose(tmpV1, tmpQ1, tmpScale);
     deckShadowInst.setMatrixAt(0, tmpM4);
 

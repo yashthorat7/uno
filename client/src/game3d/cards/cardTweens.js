@@ -1,4 +1,4 @@
-import { tmpE1, tmpQ1 } from '../core/scratch.js';
+import { tmpE1, tmpQ1, tmpV1 } from '../core/scratch.js';
 
 function easeOutCubic(t) {
   return 1 - Math.pow(1 - t, 3);
@@ -35,37 +35,46 @@ export function stepCardTweens(activeTweens, dt, scene, resolveTargetWorld) {
     tw.t += dt;
     const p = Math.min(1, tw.t / tw.dur);
 
-    if (tw.targetCardId >= 0) {
-      resolveTargetWorld(tw.targetCardId, tw.ePos, tw.eQuat);
-    }
+    const hasTarget = tw.targetCardId !== null && tw.targetCardId !== undefined && tw.targetCardId !== -1;
 
     if (tw.bounceIllegal) {
-      if (p < 0.36) {
-        const u = easeOutCubic(p / 0.36);
-        evalCubicBezier(tw.sPos, tw.ePos, tw.arcHeight, u, tw.mesh.position);
+      if (hasTarget) {
+        resolveTargetWorld(tw.targetCardId, tw.sPos, tw.sQuat);
+      }
+      tmpV1.set(tw.ePos.x, tw.ePos.y + 0.105, tw.ePos.z);
+
+      if (p < 0.25) {
+        const u = easeOutCubic(p / 0.25);
+        evalCubicBezier(tw.sPos, tmpV1, tw.arcHeight, u, tw.mesh.position);
         tw.mesh.quaternion.copy(tw.sQuat).slerp(tw.eQuat, u);
         tw.mesh.scale.lerpVectors(tw.sScale, tw.eScale, u);
-      } else if (p < 0.64) {
+      } else if (p < 0.73) {
         if (!tw.midFired) {
           tw.midFired = true;
           tw.onMidPoint?.();
         }
-        const s = (p - 0.36) / 0.28;
-        const shake = Math.sin(s * Math.PI * 5) * 0.022 * (1 - s * 0.3);
-        tw.mesh.position.copy(tw.ePos);
-        tw.mesh.position.x += shake;
-        tw.mesh.position.y += 0.016 + 0.018 * Math.sin(s * Math.PI);
+        const s = (p - 0.25) / 0.48;
+        const env = Math.sin(s * Math.PI);
+        const shake = Math.sin(s * Math.PI * 4) * 0.02 * env;
+        tw.mesh.position.set(
+          tmpV1.x + shake,
+          tmpV1.y + env * 0.014,
+          tmpV1.z
+        );
         tw.mesh.scale.copy(tw.eScale);
-        tmpE1.set(0, 0, shake * 4.2, 'YXZ');
+        tmpE1.set(0, 0, shake * 3.8, 'YXZ');
         tmpQ1.setFromEuler(tmpE1);
         tw.mesh.quaternion.copy(tw.eQuat).multiply(tmpQ1);
       } else {
-        const u = easeInOutCubic((p - 0.64) / 0.36);
-        evalCubicBezier(tw.ePos, tw.sPos, tw.arcHeight * 0.62, u, tw.mesh.position);
+        const u = easeInOutCubic((p - 0.73) / 0.27);
+        evalCubicBezier(tmpV1, tw.sPos, tw.arcHeight * 0.55, u, tw.mesh.position);
         tw.mesh.quaternion.copy(tw.eQuat).slerp(tw.sQuat, u);
         tw.mesh.scale.lerpVectors(tw.eScale, tw.sScale, u);
       }
     } else {
+      if (hasTarget) {
+        resolveTargetWorld(tw.targetCardId, tw.ePos, tw.eQuat);
+      }
       const u = easeInOutCubic(p);
       evalCubicBezier(tw.sPos, tw.ePos, tw.arcHeight, u, tw.mesh.position);
       tw.mesh.quaternion.copy(tw.sQuat).slerp(tw.eQuat, u);

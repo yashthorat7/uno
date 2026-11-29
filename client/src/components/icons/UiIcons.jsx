@@ -56,7 +56,6 @@ export const EmoteTriggerIcon = makeIcon(
   'EmoteTriggerIcon'
 );
 export const NoneIcon = makeIcon('icons/no-symbol.svg', 'w-6 h-6 text-[#1E202B]/45', 'NoneIcon');
-export const CrownIcon = makeIcon('icons/crown.svg', 'w-8 h-8', 'CrownIcon');
 
 export function SoundIcon({ muted, className = 'w-5 h-5' }) {
   return (

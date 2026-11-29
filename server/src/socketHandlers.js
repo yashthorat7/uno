@@ -62,10 +62,10 @@ export function registerSocketHandlers(
     if (SINGLE_TAB_LOCK) {
       const prevSocket = activeSocketsByClient.get(clientId);
       if (prevSocket && prevSocket.id !== socket.id) {
-        const prevRoom = roomManager.leaveRoom(prevSocket.id, { keepEmptyLobby: true });
-        if (prevRoom) {
-          prevSocket.leave(prevRoom.room.code);
-          coordinator.finalizeDeparture(prevRoom);
+        const disc = roomManager.disconnectPlayer(prevSocket.id, coordinator.finalizeDeparture);
+        if (disc) {
+          prevSocket.leave(disc.room.code);
+          coordinator.broadcastRoomState(disc.room);
         }
         prevSocket.emit(EVENTS.TAB_REPLACED);
         prevSocket.disconnect(true);
@@ -255,6 +255,9 @@ export function registerSocketHandlers(
           unoVulnerableId: res.unoVulnerableId ?? null
         });
         return;
+      }
+      if (res.unoBanner) {
+        io.to(found.room.code).emit(EVENTS.GAME_UNO_BANNER, res.unoBanner);
       }
       coordinator.emitDelta(found.room, res);
     });

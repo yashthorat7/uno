@@ -307,7 +307,7 @@ export function QuickSettings({
                   tapHaptic(8);
                   onLeave?.();
                 }}
-                className="h-8 rounded-[9px] bg-[#E53935]/20 text-[#FF6B6B] flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-transform"
+                className="h-8 rounded-[9px] bg-white/[0.08] text-white/85 flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-transform"
               >
                 <LeaveIcon className="w-4 h-4" />
               </button>

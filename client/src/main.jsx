@@ -7,7 +7,8 @@ import App from './App.jsx';
 import './styles.css';
 
 document.fonts?.load('500 24px "Fredoka"');
-document.fonts?.load('900 italic 48px "Archivo"');
+document.fonts?.load('italic 900 48px "Archivo"');
+document.fonts?.load('italic 900 120px "Archivo"');
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
