@@ -15,6 +15,9 @@
     "format": "prettier --write .",
     "clean": "node -e \"import('node:fs').then(fs=>['dist','client/dist','client/dev-dist','.vite','coverage'].forEach(p=>fs.rmSync(p,{recursive:true,force:true})))\""
   },
+  "pnpm": {
+    "onlyBuiltDependencies": ["esbuild", "@tailwindcss/oxide", "lightningcss"]
+  },
   "devDependencies": {
     "@eslint/js": "^9.22.0",
     "eslint": "^9.22.0",
