@@ -15,7 +15,7 @@ export default defineConfig({
         name: 'Uno',
         short_name: 'Uno',
         description:
-          'Hop into a cozy 3D card room with friends — custom avatars, live voice chat, and classic or chaotic UNO rules.',
+          'Grab a spot in a cozy 3D card room with friends. Make your own avatar, hop on voice chat, and play classic or chaotic UNO together.',
         theme_color: '#F6F7FB',
         background_color: '#F6F7FB',
         display: 'standalone',

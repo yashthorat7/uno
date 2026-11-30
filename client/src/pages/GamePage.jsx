@@ -18,9 +18,6 @@ import { eventBus } from '@/utils/eventBus.js';
 export function GamePage() {
   const tickTurnTimer = useGameStore((s) => s.tickTurnTimer);
   const startVoteKick = useGameStore((s) => s.startVoteKick);
-  const pendingDraw = useGameStore((s) => s.pendingDraw);
-  const over = useGameStore((s) => s.over);
-  const podiumLen = useGameStore((s) => s.podium.length);
 
   const [historyOpen, setHistoryOpen] = useState(false);
   const [oppAction, setOppAction] = useState(null);
@@ -141,14 +138,6 @@ export function GamePage() {
       </div>
 
       <GameHud onCatch={handleCatch} />
-
-      {pendingDraw > 0 && !over && podiumLen === 0 && (
-        <div className="pointer-events-none fixed top-3 left-1/2 z-40 flex -translate-x-1/2 flex-col items-center gap-1.5">
-          <div className="hud-glass animate-comic-pop rounded-full px-3 py-1 text-[13px] font-semibold tabular-nums text-[#FFE047]">
-            +{pendingDraw}
-          </div>
-        </div>
-      )}
 
       {unoPopup && (
         <div

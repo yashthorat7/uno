@@ -225,10 +225,10 @@ export function MiniUnoCard({ item }) {
     const tone = RANK_STYLE[rank] || 'bg-white/10 text-white/80 border-white/20';
     return (
       <span
-        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[12px] font-bold tabular-nums shrink-0 ${tone}`}
+        className={`mb-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[12px] font-bold tabular-nums shrink-0 ${tone}`}
       >
         <svg className="w-3 h-3" viewBox="0 0 16 16" fill="currentColor">
-          <path d="M2 12.5h12v1.5H2v-1.5Zm.5-7L5.5 8 8 3.5 10.5 8l3-2.5-.8 5.5H3.3L2.5 5.5Z" />
+          <path d="M8 1.5l2.06 4.18 4.61.67-3.34 3.25.79 4.6L8 12.02l-4.12 2.18.79-4.6L1.33 6.35l4.61-.67L8 1.5Z" />
         </svg>
         #{rank}
       </span>
@@ -237,7 +237,7 @@ export function MiniUnoCard({ item }) {
 
   if (action === 'passed') {
     return (
-      <span className="px-2.5 py-0.5 rounded-[8px] bg-white/[0.08] text-[12px] font-medium text-white/65 shrink-0">
+      <span className="mb-1.5 px-2.5 py-0.5 rounded-[8px] bg-white/[0.08] text-[12px] font-medium text-white/65 shrink-0">
         Pass
       </span>
     );
@@ -245,7 +245,7 @@ export function MiniUnoCard({ item }) {
 
   if (action === 'kicked' || action === 'left') {
     return (
-      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white/[0.08] text-[11px] font-medium text-white/55 shrink-0">
+      <span className="mb-1.5 inline-flex items-center px-2 py-0.5 rounded-full bg-white/[0.08] text-[11px] font-medium text-white/55 shrink-0">
         {action === 'kicked' ? 'Out' : 'Left'}
       </span>
     );
@@ -255,12 +255,12 @@ export function MiniUnoCard({ item }) {
     const count = Math.max(1, Number.parseInt(val.replace('+', ''), 10) || 1);
     const isPenalty = action === 'penalty' || action === 'caught';
     return (
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-end gap-1.5 shrink-0">
         {action === 'caught' && (
-          <span className="text-[12px] font-bold text-[#FF6B6B] leading-none">!</span>
+          <span className="pb-1.5 text-[12px] font-bold text-[#FF6B6B] leading-none">!</span>
         )}
         <span
-          className={`text-[13px] font-semibold tabular-nums ${
+          className={`pb-1 text-[13px] font-semibold tabular-nums leading-none ${
             isPenalty ? 'text-[#FF6B6B]' : count > 1 ? 'text-[#F7B500]' : 'text-white/80'
           }`}
         >
@@ -273,14 +273,16 @@ export function MiniUnoCard({ item }) {
 
   if (action === 'wrong') {
     return (
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-end gap-1.5 shrink-0">
         {item?.twinCount > 1 && (
-          <span className="text-[12px] font-bold text-white/75 tabular-nums">
+          <span className="pb-1 text-[12px] font-bold text-white/75 tabular-nums leading-none">
             ×{item.twinCount}
           </span>
         )}
         <HalfCardFace color={item?.color} value={val} />
-        <WrongSymbol />
+        <div className="pb-1">
+          <WrongSymbol />
+        </div>
       </div>
     );
   }
@@ -288,17 +290,17 @@ export function MiniUnoCard({ item }) {
   if (val === 'wild' || val === 'wild4') {
     const pickedHex = item?.color && item.color !== 'wild' ? UNO_HEX[item.color] : null;
     return (
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-end gap-1.5 shrink-0">
         <HalfCardFace color="wild" value={val} />
         {pickedHex && (
-          <>
+          <div className="pb-0.5 flex items-center gap-1.5">
             <ArrowSymbol />
             <span
               aria-label={item.color}
               style={{ backgroundColor: pickedHex }}
               className="w-[18px] h-[18px] rounded-full border-[1.5px] border-white/85 shrink-0"
             />
-          </>
+          </div>
         )}
       </div>
     );
@@ -306,8 +308,8 @@ export function MiniUnoCard({ item }) {
 
   if (action === 'twin' || item?.twinCount > 1) {
     return (
-      <div className="flex items-center gap-1.5 shrink-0">
-        <span className="text-[12px] font-bold text-white/75 tabular-nums">
+      <div className="flex items-end gap-1.5 shrink-0">
+        <span className="pb-1 text-[12px] font-bold text-white/75 tabular-nums leading-none">
           ×{item?.twinCount || 2}
         </span>
         <HalfCardFace color={item?.color} value={val} />

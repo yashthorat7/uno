@@ -21,12 +21,12 @@ export function MoveHistoryModal({ open, onClose }) {
         {groups.map((group) => (
           <div
             key={group.id}
-            className={`px-4 py-2.5 flex flex-col gap-1 ${
+            className={`pt-2 pb-0 flex flex-col ${
               group.isMe ? 'bg-[#1E88E5]/[0.18]' : ''
             }`}
           >
             <span
-              className={`text-[13px] leading-snug truncate ${
+              className={`px-4 text-[13px] leading-tight truncate ${
                 group.isTable
                   ? 'font-medium text-white/55'
                   : group.isMe
@@ -36,11 +36,11 @@ export function MoveHistoryModal({ open, onClose }) {
             >
               {group.player}
             </span>
-            <div className="flex flex-col gap-1.5">
+            <div className="mt-0.5 flex flex-col divide-y divide-white/[0.06]">
               {group.rows.map((row) => (
-                <div key={row.id} className="flex items-center justify-between gap-3 min-h-[26px]">
+                <div key={row.id} className="px-4 pt-1 flex items-end justify-between gap-3">
                   <span
-                    className={`min-w-0 flex-1 text-[13px] font-normal leading-snug truncate ${
+                    className={`min-w-0 flex-1 text-[13px] font-normal leading-tight pb-1.5 truncate ${
                       row.kind === 'wrong' || row.kind === 'penalty' || row.kind === 'caught'
                         ? 'text-[#FF8A8A]'
                         : row.kind === 'win'

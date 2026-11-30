@@ -4,8 +4,8 @@ import { UNO_HEX } from '@uno/shared';
 import { SCALE_TABLE, tmpColorA, tmpColorB, tmpE1, tmpM4, tmpQ1, tmpV1 } from '../core/scratch.js';
 import { PILE_Z } from '../room/seatingLayout.js';
 
-const RING_IN = 0.36;
-const RING_OUT = 0.455;
+const RING_IN = 0.372;
+const RING_OUT = 0.444;
 const RING_MID = (RING_IN + RING_OUT) / 2;
 const DOT_COUNT = 6;
 const TURN_HOLD_SEC = 0.24;
@@ -320,7 +320,7 @@ function getWildCircleTexture(color) {
 
 function createTurnRingGeometry() {
   const rTip = 0.017;
-  const tipCY = 0.535;
+  const tipCY = 0.525;
   const baseAng = 0.18;
   const filletAng = 0.22;
 

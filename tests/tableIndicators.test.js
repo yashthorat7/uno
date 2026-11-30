@@ -62,8 +62,8 @@ describe('tableIndicators ring redesign & head badge timings', () => {
       minR = Math.min(minR, r);
       maxR = Math.max(maxR, r);
     }
-    expect(minR).toBeGreaterThan(0.36);
-    expect(maxR).toBeLessThan(0.455);
+    expect(minR).toBeGreaterThan(0.372);
+    expect(maxR).toBeLessThan(0.444);
 
     indicators.update(0.05, 0.05, {
       activeColor: 'blue',

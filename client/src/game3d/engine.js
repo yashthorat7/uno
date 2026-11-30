@@ -770,8 +770,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
       camPitch: gazeController.camCtrl.pitch,
       hoveredSlotKey: rayState.hoveredSlotKey,
       selectedTouchSlotKey: rayState.selectedTouchSlotKey,
-      hoveringDraw: rayState.hoveringDraw,
-      isMyTurn: g.turnSeatId === myId && !g.over && g.podium.length === 0
+      hoveringDraw: rayState.hoveringDraw
     });
 
     indicators.update(dt, sec, {

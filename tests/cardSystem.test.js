@@ -6,17 +6,12 @@ import { PILE_Z, computeDrawPilePose, computeSeatingLayout, getResponsiveConfig 
 function createMockAtlas() {
   const geo = new THREE.BoxGeometry(0.265, 0.39, 0.0024);
   const mat = new THREE.MeshBasicMaterial();
-  let handDull = 0;
   return {
     makeCardMesh: (_card, scaleVec) => {
       const m = new THREE.Mesh(geo, mat);
       m.scale.copy(scaleVec);
       return m;
     },
-    setHandDull: (v) => {
-      handDull = v;
-    },
-    getHandDull: () => handDull,
     getBackGeometry: () => geo,
     getBackMaterials: () => mat,
     dispose: () => {
@@ -220,7 +215,7 @@ describe('cardSystem hand spacing, discard sync, bounce & draw arrival', () => {
     atlas.dispose();
   });
 
-  it('faces 1-2 card mobile hands straighter toward the player and dulls hand off-turn', () => {
+  it('faces 1-2 card mobile hands straighter toward the player', () => {
     const scene = new THREE.Scene();
     const atlas = createMockAtlas();
     const camPos = new THREE.Vector3(0, 0.89, 1.2);
@@ -255,37 +250,6 @@ describe('cardSystem hand spacing, discard sync, bounce & draw arrival', () => {
     );
     const fourCardMidYaw = Math.abs(visualGroup.children[1].rotation.y);
     expect(twoCardAvgYaw).toBeLessThan(fourCardMidYaw * 0.6);
-
-    for (let i = 0; i < 20; i++) {
-      sys.update(0.05, i * 0.05, {
-        camPos,
-        baseYaw: 0,
-        camYaw: 0,
-        prevCamYaw: 0,
-        camPitch: -0.34,
-        hoveredSlotKey: null,
-        selectedTouchSlotKey: null,
-        hoveringDraw: false,
-        isMyTurn: false
-      });
-    }
-    expect(atlas.getHandDull()).toBeGreaterThan(0.07);
-    expect(atlas.getHandDull()).toBeLessThan(0.1);
-
-    for (let i = 0; i < 20; i++) {
-      sys.update(0.05, 1 + i * 0.05, {
-        camPos,
-        baseYaw: 0,
-        camYaw: 0,
-        prevCamYaw: 0,
-        camPitch: -0.34,
-        hoveredSlotKey: null,
-        selectedTouchSlotKey: null,
-        hoveringDraw: false,
-        isMyTurn: true
-      });
-    }
-    expect(atlas.getHandDull()).toBeLessThan(0.01);
 
     sys.dispose();
     atlas.dispose();
