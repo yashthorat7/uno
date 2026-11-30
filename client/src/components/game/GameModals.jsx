@@ -1,73 +1,59 @@
 import { UNO_COLORS, UNO_HEX, getHistoryLimit } from '@uno/shared';
+import { buildHistoryTurnGroups } from '@/components/game/historyFormat.js';
 import { MiniUnoCard } from '@/components/icons/index.js';
 import { GlassModal } from '@/components/ui/GlassModal.jsx';
 import { useGameStore } from '@/store/useGameStore.js';
+import { useProfileStore } from '@/store/useProfileStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
-
-const COLOR_LABEL = { red: 'Red', yellow: 'Yellow', green: 'Green', blue: 'Blue' };
-const VALUE_LABEL = {
-  reverse: 'Reverse',
-  skip: 'Skip',
-  wild: 'Wild',
-  wild4: 'Wild +4'
-};
-
-function formatPenalty(penalty) {
-  if (penalty == null || penalty === '') return '+2';
-  const raw = String(penalty);
-  return raw.startsWith('+') ? raw : `+${raw}`;
-}
-
-function formatMove(item) {
-  const color =
-    item.color && item.color !== 'wild' ? `${COLOR_LABEL[item.color] || item.color} ` : '';
-  const val = VALUE_LABEL[item.value] ?? item.value ?? '';
-  if (item.action === 'open') return `Opened ${color}${val}`;
-  if (item.action === 'drew') {
-    const n = Number.parseInt(String(item.value).replace('+', ''), 10) || 1;
-    return `Drew ${n} ${n === 1 ? 'card' : 'cards'}`;
-  }
-  if (item.action === 'wrong') {
-    const suffix = item.reason === 'failed_uno' ? ' · Failed UNO' : '';
-    return `Wrong ${color}${val} · ${formatPenalty(item.penalty)}${suffix}`;
-  }
-  if (item.action === 'penalty') {
-    const label =
-      item.reason === 'failed_uno' || item.reason === 'false_uno' ? 'Failed UNO' : 'Table penalty';
-    return `${label} · ${item.value || '+2'}`;
-  }
-  if (item.action === 'caught') {
-    return item.catcherName
-      ? `Caught by ${item.catcherName} · ${item.value || '+2'}`
-      : `Caught ${item.value || '+2'}`;
-  }
-  if (item.action === 'timeout') return `Timeout ${item.value || '+1'}`;
-  if (item.action === 'passed') return 'Passed turn';
-  if (item.action === 'wild')
-    return `Played ${val}${item.color ? ` · ${COLOR_LABEL[item.color]}` : ''}`;
-  if (item.action === 'twin') return `Twin ${color}${val}`;
-  return `Played ${color}${val}`;
-}
 
 export function MoveHistoryModal({ open, onClose }) {
   const history = useGameStore((s) => s.history);
   const opponents = useGameStore((s) => s.opponents);
+  const myId = useRoomStore((s) => s.myId);
+  const myName = useProfileStore((s) => s.name);
+
   const visible = history.slice(0, getHistoryLimit(opponents.length + 1));
+  const groups = buildHistoryTurnGroups(visible, { myId, myName });
 
   return (
     <GlassModal open={open} onClose={onClose} ariaLabel="Move History">
       <div className="max-h-[60dvh] overflow-y-auto no-scrollbar divide-y divide-white/[0.12]">
-        {visible.map((item) => (
-          <div key={item.id} className="flex items-center justify-between gap-3 px-4 py-3">
-            <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-              <span className="text-[14px] font-medium text-white/95 leading-snug truncate">
-                {item.player}
-              </span>
-              <span className="text-[14px] font-normal text-white/60 leading-snug truncate">
-                {formatMove(item)}
-              </span>
+        {groups.map((group) => (
+          <div
+            key={group.id}
+            className={`px-4 py-2.5 flex flex-col gap-1 ${
+              group.isMe ? 'bg-[#1E88E5]/[0.18]' : ''
+            }`}
+          >
+            <span
+              className={`text-[13px] leading-snug truncate ${
+                group.isTable
+                  ? 'font-medium text-white/55'
+                  : group.isMe
+                    ? 'font-bold text-white'
+                    : 'font-medium text-white/95'
+              }`}
+            >
+              {group.player}
+            </span>
+            <div className="flex flex-col gap-1.5">
+              {group.rows.map((row) => (
+                <div key={row.id} className="flex items-center justify-between gap-3 min-h-[26px]">
+                  <span
+                    className={`min-w-0 flex-1 text-[13px] font-normal leading-snug truncate ${
+                      row.kind === 'wrong' || row.kind === 'penalty' || row.kind === 'caught'
+                        ? 'text-[#FF8A8A]'
+                        : row.kind === 'win'
+                          ? 'text-[#FFE047]'
+                          : 'text-white/70'
+                    }`}
+                  >
+                    {row.unoSafe ? `${row.text} · UNO` : row.text}
+                  </span>
+                  <MiniUnoCard item={row.item} />
+                </div>
+              ))}
             </div>
-            <MiniUnoCard item={item} />
           </div>
         ))}
       </div>
@@ -189,6 +175,12 @@ export function OppActionModal({ opponent, onClose }) {
   );
 }
 
+const PODIUM_TONE = {
+  1: 'text-[#FFE047] font-semibold',
+  2: 'text-[#D4D9E2] font-medium',
+  3: 'text-[#D98A4E] font-medium'
+};
+
 export function PodiumModal() {
   const podium = useGameStore((s) => s.podium);
   const currentRoom = useRoomStore((s) => s.currentRoom);
@@ -201,20 +193,22 @@ export function PodiumModal() {
 
   return (
     <GlassModal open ariaLabel="Podium" maxWidth="w-[min(88vw,300px)]">
-      <div className="p-4 flex flex-col items-center gap-3">
-        <ul className="w-full divide-y divide-white/[0.1] rounded-[12px] bg-white/[0.06] overflow-hidden">
-          {podium.map((entry) => (
-            <li
-              key={entry.id}
-              className="flex items-center justify-between px-3.5 py-2.5 text-[14px] font-medium text-white/95"
-            >
-              <span>
-                #{entry.rank} {entry.name}
-              </span>
-            </li>
-          ))}
+      <div className="flex flex-col">
+        <ul className="max-h-[55dvh] overflow-y-auto no-scrollbar divide-y divide-white/[0.12]">
+          {podium.map((entry) => {
+            const tone = PODIUM_TONE[entry.rank] || 'text-white/55 font-normal';
+            return (
+              <li
+                key={entry.id}
+                className={`flex items-center gap-3 px-4 py-2.5 text-[14px] ${tone}`}
+              >
+                <span className="w-4 tabular-nums shrink-0">{entry.rank}</span>
+                <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+              </li>
+            );
+          })}
         </ul>
-        <div className="grid grid-cols-2 gap-2 w-full">
+        <div className="grid grid-cols-2 gap-2 p-3 border-t border-white/[0.12]">
           <button
             type="button"
             onClick={leaveRoom}

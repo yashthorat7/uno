@@ -77,7 +77,7 @@ export function createRoomCoordinator({ io, roomManager, voiceRegistry, getVoteM
 
   function handlePlayerRemoval(room, playerId, reason = 'left') {
     syncVoiceLeave(room.code, playerId);
-    const matchUpdate = room.match ? room.match.removePlayer(playerId) : null;
+    const matchUpdate = room.match ? room.match.removePlayer(playerId, reason) : null;
     if (reason === 'kicked') {
       io.to(room.code).emit(EVENTS.PLAYER_KICKED, { playerId });
     }

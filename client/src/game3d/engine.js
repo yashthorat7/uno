@@ -194,9 +194,14 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
       for (const av of avatars) {
         const s = seatLayouts.find((seat) => seat.id === av.id) || seatLayouts[av.seatIndex];
         if (s) {
+          const moved =
+            Math.abs(av.root.position.x - s.x) > 1e-3 ||
+            Math.abs(av.root.position.z - s.z) > 1e-3 ||
+            Math.abs(av.root.rotation.y - s.rotY) > 1e-3;
           av.root.position.set(s.x, 0, s.z);
           av.root.rotation.y = s.rotY;
           av.ringAngle = s.ringAngle;
+          if (moved && !readyNotified) av.headGrp.rotation.set(0, 0, 0);
         }
       }
     }
@@ -279,11 +284,25 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   let renderPass = null;
   let bloomPass = null;
   let outputPass = null;
+  const POST_READY_GAZE_DELAY_MS = 350;
   let disposed = false;
   let readyNotified = false;
   let pendingFreshSpin = false;
   let readyRafId = 0;
   let readyFallbackTimer = 0;
+  let gazeUnlockAt = Infinity;
+  let lastGazeSentAt = 0;
+  let lastGazeYaw = 0;
+  let lastGazePitch = 0;
+
+  function resetAvatarsHeadGaze() {
+    for (const av of avatars) {
+      av.headGrp.rotation.set(0, 0, 0);
+      av.hasRemoteLook = false;
+      av.remoteLookYaw = 0;
+      av.remoteLookPitch = 0;
+    }
+  }
 
   function disposeComposer() {
     if (!composer) return;
@@ -420,6 +439,15 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
     if (readyNotified || disposed) return;
     readyNotified = true;
     clearTimeout(readyFallbackTimer);
+    gazeController.recenter();
+    gazeController.camCtrl.yaw = 0;
+    gazeController.camCtrl.prevYaw = 0;
+    gazeController.camCtrl.pitch = DEFAULT_PITCH;
+    resetAvatarsHeadGaze();
+    lastGazeYaw = 0;
+    lastGazePitch = 0;
+    lastGazeSentAt = performance.now();
+    gazeUnlockAt = lastGazeSentAt + POST_READY_GAZE_DELAY_MS;
     onReady?.();
     if (pendingFreshSpin) {
       pendingFreshSpin = false;
@@ -490,7 +518,10 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
       indicators.snapPointerAngle(activeSeat?.ringAngle ?? 0);
       indicators.clearWildOrbs(avatars);
       triggerStarterSpinIfFresh(snap);
-      if (!readyNotified) {
+      resetAvatarsHeadGaze();
+      if (readyNotified) {
+        gazeUnlockAt = performance.now() + POST_READY_GAZE_DELAY_MS;
+      } else {
         clearTimeout(readyFallbackTimer);
         scheduleReadyPaint();
       }
@@ -641,7 +672,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
       emoteSystem.triggerEmote(av, payload);
     }),
     eventBus.on('avatar:look', (payload) => {
-      if (!payload?.playerId) return;
+      if (!readyNotified || !payload?.playerId) return;
       const av = avatars.find((a) => a.id === payload.playerId);
       if (!av) return;
       const yaw = Number(payload.yaw);
@@ -655,9 +686,6 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
 
   const GAZE_INTERVAL_MS = 1000 / LIMITS.GAZE_HZ;
   const GAZE_DEADBAND_RAD = THREE.MathUtils.degToRad(LIMITS.GAZE_DEADBAND_DEG);
-  let lastGazeSentAt = 0;
-  let lastGazeYaw = 0;
-  let lastGazePitch = 0;
 
   const onResize = () => applyResponsiveFraming(false);
   const unlockOnce = () => unlockAudio();
@@ -704,28 +732,34 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
     const mySeat = seatLayouts.find((s) => s.id === myId) || seatLayouts[0];
     const activeSeat = seatLayouts.find((s) => s.id === g.turnSeatId) || mySeat;
 
+    const headGazeReady = readyNotified && now >= gazeUnlockAt;
+    if (!readyNotified) gazeController.recenter();
+
     gazeController.update(dt, sec, {
-      dragging: rayState.dragging && !rayState.draggedSlotKey,
+      dragging: readyNotified && rayState.dragging && !rayState.draggedSlotKey,
       avatars,
       focusSeatIdx: activeSeat.seatIndex,
       focusSeat: activeSeat,
-      keys: rayState.keys
+      keys: readyNotified ? rayState.keys : null,
+      headGazeReady
     });
 
-    const curYaw = gazeController.camCtrl.yaw;
-    const curPitchDelta = gazeController.camCtrl.pitch - DEFAULT_PITCH;
-    if (
-      now - lastGazeSentAt >= GAZE_INTERVAL_MS &&
-      (Math.abs(curYaw - lastGazeYaw) >= GAZE_DEADBAND_RAD ||
-        Math.abs(curPitchDelta - lastGazePitch) >= GAZE_DEADBAND_RAD)
-    ) {
-      lastGazeSentAt = now;
-      lastGazeYaw = curYaw;
-      lastGazePitch = curPitchDelta;
-      emitVolatile(EVENTS.AVATAR_LOOK, {
-        yaw: Number(curYaw.toFixed(3)),
-        pitch: Number(curPitchDelta.toFixed(3))
-      });
+    if (headGazeReady) {
+      const curYaw = gazeController.camCtrl.yaw;
+      const curPitchDelta = gazeController.camCtrl.pitch - DEFAULT_PITCH;
+      if (
+        now - lastGazeSentAt >= GAZE_INTERVAL_MS &&
+        (Math.abs(curYaw - lastGazeYaw) >= GAZE_DEADBAND_RAD ||
+          Math.abs(curPitchDelta - lastGazePitch) >= GAZE_DEADBAND_RAD)
+      ) {
+        lastGazeSentAt = now;
+        lastGazeYaw = curYaw;
+        lastGazePitch = curPitchDelta;
+        emitVolatile(EVENTS.AVATAR_LOOK, {
+          yaw: Number(curYaw.toFixed(3)),
+          pitch: Number(curPitchDelta.toFixed(3))
+        });
+      }
     }
 
     cardSystem.update(dt, sec, {
@@ -736,7 +770,8 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
       camPitch: gazeController.camCtrl.pitch,
       hoveredSlotKey: rayState.hoveredSlotKey,
       selectedTouchSlotKey: rayState.selectedTouchSlotKey,
-      hoveringDraw: rayState.hoveringDraw
+      hoveringDraw: rayState.hoveringDraw,
+      isMyTurn: g.turnSeatId === myId && !g.over && g.podium.length === 0
     });
 
     indicators.update(dt, sec, {

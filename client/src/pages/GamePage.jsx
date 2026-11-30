@@ -116,7 +116,7 @@ export function GamePage() {
     const vulnerable = opponents.find((o) => o.count === 1);
     const target =
       vulnerable ||
-      opponents.find((o) => o.name === history[0]?.player) ||
+      opponents.find((o) => o.id === history[0]?.playerId || o.name === history[0]?.player) ||
       (opponents.length === 1 ? opponents[0] : null);
     if (target) startVoteKick(target, 'penalty');
     else if (opponents.length > 0) setOppAction(opponents[0]);

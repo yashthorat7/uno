@@ -14,6 +14,8 @@ export default defineConfig({
       manifest: {
         name: 'Uno',
         short_name: 'Uno',
+        description:
+          'Hop into a cozy 3D card room with friends — custom avatars, live voice chat, and classic or chaotic UNO rules.',
         theme_color: '#F6F7FB',
         background_color: '#F6F7FB',
         display: 'standalone',

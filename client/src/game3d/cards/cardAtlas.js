@@ -352,6 +352,24 @@ export function createCardAtlas(anisotropy = 8) {
     emissiveIntensity: 0.15
   });
 
+  const handDullUniform = { value: 0 };
+  const handMat = new THREE.MeshLambertMaterial({
+    color: 0xffffff,
+    map: atlasTex,
+    emissiveMap: atlasTex,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.15
+  });
+  handMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uDull = handDullUniform;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', 'uniform float uDull;\nvoid main() {')
+      .replace(
+        '#include <opaque_fragment>',
+        '#include <opaque_fragment>\n\tgl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.88), uDull);'
+      );
+  };
+
   const baseGeo = buildRoundedCardBase();
   const basePos = baseGeo.attributes.position;
   const baseNorm = baseGeo.attributes.normal;
@@ -431,22 +449,28 @@ export function createCardAtlas(anisotropy = 8) {
     return geo;
   }
 
-  function makeCardMesh(card, scaleVec, showFront = true) {
+  function makeCardMesh(card, scaleVec, showFront = true, isHand = false) {
     const key = showFront ? `${card.color}_${card.value}` : 'back';
-    const mesh = new THREE.Mesh(getCardGeometry(key), singleMat);
+    const mesh = new THREE.Mesh(getCardGeometry(key), isHand ? handMat : singleMat);
     mesh.scale.copy(scaleVec);
     return mesh;
+  }
+
+  function setHandDull(amount) {
+    handDullUniform.value = THREE.MathUtils.clamp(amount, 0, 1);
   }
 
   function dispose() {
     for (const g of geoCache.values()) g.dispose();
     geoCache.clear();
     singleMat.dispose();
+    handMat.dispose();
     atlasTex.dispose();
   }
 
   return {
     makeCardMesh,
+    setHandDull,
     getBackGeometry: () => getCardGeometry('back'),
     getBackMaterials: () => singleMat,
     dispose

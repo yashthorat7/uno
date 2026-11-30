@@ -6,12 +6,17 @@ import { PILE_Z, computeDrawPilePose, computeSeatingLayout, getResponsiveConfig 
 function createMockAtlas() {
   const geo = new THREE.BoxGeometry(0.265, 0.39, 0.0024);
   const mat = new THREE.MeshBasicMaterial();
+  let handDull = 0;
   return {
     makeCardMesh: (_card, scaleVec) => {
       const m = new THREE.Mesh(geo, mat);
       m.scale.copy(scaleVec);
       return m;
     },
+    setHandDull: (v) => {
+      handDull = v;
+    },
+    getHandDull: () => handDull,
     getBackGeometry: () => geo,
     getBackMaterials: () => mat,
     dispose: () => {
@@ -210,6 +215,77 @@ describe('cardSystem hand spacing, discard sync, bounce & draw arrival', () => {
     const visualGroup = sys.handPivot.children[0].children[0];
     const mesh = visualGroup.children.find((m) => m.userData.cardId === 22);
     expect(mesh.visible).toBe(true);
+
+    sys.dispose();
+    atlas.dispose();
+  });
+
+  it('faces 1-2 card mobile hands straighter toward the player and dulls hand off-turn', () => {
+    const scene = new THREE.Scene();
+    const atlas = createMockAtlas();
+    const camPos = new THREE.Vector3(0, 0.89, 1.2);
+    const sys = createCardSystem(scene, atlas, camPos);
+    sys.setFraming(getResponsiveConfig(390 / 844));
+
+    sys.syncPlayerHand([{ id: 1, color: 'red', value: '5' }], false, true);
+    const visualGroup = sys.handPivot.children[0].children[0];
+    expect(visualGroup.children[0].rotation.y).toBeCloseTo(0, 5);
+
+    sys.syncPlayerHand(
+      [
+        { id: 1, color: 'red', value: '5' },
+        { id: 2, color: 'blue', value: '8' }
+      ],
+      false,
+      true
+    );
+    const twoCardAvgYaw =
+      (Math.abs(visualGroup.children[0].rotation.y) + Math.abs(visualGroup.children[1].rotation.y)) /
+      2;
+
+    sys.syncPlayerHand(
+      [
+        { id: 1, color: 'red', value: '5' },
+        { id: 2, color: 'blue', value: '8' },
+        { id: 3, color: 'green', value: '2' },
+        { id: 4, color: 'yellow', value: '9' }
+      ],
+      false,
+      true
+    );
+    const fourCardMidYaw = Math.abs(visualGroup.children[1].rotation.y);
+    expect(twoCardAvgYaw).toBeLessThan(fourCardMidYaw * 0.6);
+
+    for (let i = 0; i < 20; i++) {
+      sys.update(0.05, i * 0.05, {
+        camPos,
+        baseYaw: 0,
+        camYaw: 0,
+        prevCamYaw: 0,
+        camPitch: -0.34,
+        hoveredSlotKey: null,
+        selectedTouchSlotKey: null,
+        hoveringDraw: false,
+        isMyTurn: false
+      });
+    }
+    expect(atlas.getHandDull()).toBeGreaterThan(0.07);
+    expect(atlas.getHandDull()).toBeLessThan(0.1);
+
+    for (let i = 0; i < 20; i++) {
+      sys.update(0.05, 1 + i * 0.05, {
+        camPos,
+        baseYaw: 0,
+        camYaw: 0,
+        prevCamYaw: 0,
+        camPitch: -0.34,
+        hoveredSlotKey: null,
+        selectedTouchSlotKey: null,
+        hoveringDraw: false,
+        isMyTurn: true
+      });
+    }
+    expect(atlas.getHandDull()).toBeLessThan(0.01);
 
     sys.dispose();
     atlas.dispose();

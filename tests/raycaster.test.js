@@ -169,7 +169,7 @@ describe('raycaster mobile touch drag-and-drop and desktop click', () => {
     rc.dispose();
   });
 
-  it('pans room look on empty touch drag and still supports desktop mouse click', () => {
+  it('pans room look on empty touch drag and requires drag-to-throw on desktop too while lifting on click', () => {
     const { dom, rc, setDraggedSlot, applyDragDelta, onPlaySlot, cardX, cardY } = setupRig();
 
     dom.emit('pointerdown', { pointerType: 'touch', pointerId: 4, clientX: 20, clientY: 20 });
@@ -179,9 +179,20 @@ describe('raycaster mobile touch drag-and-drop and desktop click', () => {
     win.emit('pointerup', { pointerType: 'touch', pointerId: 4, clientX: 70, clientY: 25 });
     expect(onPlaySlot).not.toHaveBeenCalled();
 
+    // touch tap lifts card for inspection without playing, second tap lowers it
+    dom.emit('pointerdown', { pointerType: 'touch', pointerId: 10, clientX: cardX, clientY: cardY });
+    win.emit('pointerup', { pointerType: 'touch', pointerId: 10, clientX: cardX, clientY: cardY });
+    expect(onPlaySlot).not.toHaveBeenCalled();
+    expect(rc.getState().selectedTouchSlotKey).toBe('card_1');
+    dom.emit('pointerdown', { pointerType: 'touch', pointerId: 11, clientX: cardX, clientY: cardY });
+    win.emit('pointerup', { pointerType: 'touch', pointerId: 11, clientX: cardX, clientY: cardY });
+    expect(rc.getState().selectedTouchSlotKey).toBeNull();
+
+    // desktop mouse click lifts card without playing
     dom.emit('pointerdown', { pointerType: 'mouse', pointerId: 5, clientX: cardX, clientY: cardY });
     win.emit('pointerup', { pointerType: 'mouse', pointerId: 5, clientX: cardX, clientY: cardY });
-    expect(onPlaySlot).toHaveBeenCalledWith('card_1');
+    expect(onPlaySlot).not.toHaveBeenCalled();
+    expect(rc.getState().selectedTouchSlotKey).toBe('card_1');
 
     // desktop drag respects throw threshold
     onPlaySlot.mockClear();

@@ -35,6 +35,7 @@ export function createRaycaster({
 
   let hoveredSlotKey = null;
   let selectedTouchSlotKey = null;
+  let prevSelectedSlotKey = null;
   let hoveringDraw = false;
 
   function isOverDiscard(e) {
@@ -161,11 +162,6 @@ export function createRaycaster({
 
     if (hit.type === 'opponent') {
       onOpponentTap?.({ id: hit.id, name: hit.name });
-      return;
-    }
-
-    if (hit.type === 'slot' && !isTouch) {
-      onPlaySlot?.(hit.slotKey);
     }
   }
 
@@ -184,12 +180,14 @@ export function createRaycaster({
     startedOnCard = hit?.type === 'slot';
     if (startedOnCard) {
       draggedSlotKey = hit.slotKey || null;
+      prevSelectedSlotKey = selectedTouchSlotKey;
       selectedTouchSlotKey = draggedSlotKey;
       cardSystem.setDraggedSlot?.(draggedSlotKey, { x: 0, y: 0, z: 0, ready: false });
       onClickSound?.();
       if (!isTouch) dom.style.cursor = 'grabbing';
     } else {
       draggedSlotKey = null;
+      prevSelectedSlotKey = null;
       selectedTouchSlotKey = null;
       cardSystem.setDraggedSlot?.(null);
     }
@@ -234,30 +232,35 @@ export function createRaycaster({
     if (!dragging || e.pointerId !== activePointerId) return;
     const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
     const activeDragSlot = draggedSlotKey;
+    const prevSel = prevSelectedSlotKey;
     const dragOffset = activeDragSlot ? computeCardDragOffset(e) : null;
-    const wasTouchDrag = Boolean((isTouch || dragPointerIsTouch) && activeDragSlot);
     const dragThreshold = isTouch ? 12 : 6;
     const totalTravel = Math.hypot(e.clientX - downX, e.clientY - downY);
 
     dragging = false;
     startedOnCard = false;
     draggedSlotKey = null;
+    prevSelectedSlotKey = null;
     dragPointerIsTouch = false;
     activePointerId = null;
-    selectedTouchSlotKey = null;
     cardSystem.setDraggedSlot?.(null);
 
     if (activeDragSlot) {
       gazeController.camCtrl.velYaw = 0;
       gazeController.camCtrl.velPitch = 0;
-      const isMouseTap = !wasTouchDrag && totalTravel < 6;
-      if (dragOffset?.ready || isMouseTap) {
+      if (dragOffset?.ready) {
+        selectedTouchSlotKey = null;
         onPlaySlot?.(activeDragSlot);
+      } else if (totalTravel < dragThreshold) {
+        selectedTouchSlotKey = prevSel === activeDragSlot ? null : activeDragSlot;
+      } else {
+        selectedTouchSlotKey = null;
       }
       if (e.pointerType === 'mouse' && updateNDC(e)) checkHover();
       return;
     }
 
+    selectedTouchSlotKey = null;
     if (!moved && totalTravel < dragThreshold) {
       gazeController.camCtrl.velYaw = 0;
       gazeController.camCtrl.velPitch = 0;
@@ -272,6 +275,7 @@ export function createRaycaster({
       moved = false;
       startedOnCard = false;
       draggedSlotKey = null;
+      prevSelectedSlotKey = null;
       dragPointerIsTouch = false;
       selectedTouchSlotKey = null;
       activePointerId = null;

@@ -66,6 +66,7 @@ export function createLobbyStage(container) {
       targetScale: 108,
       curScale: 108,
       targetRotY: 0,
+      swayBlend: 0,
       seed: Math.random() * 6.28
     };
   });
@@ -147,6 +148,7 @@ export function createLobbyStage(container) {
         slot.curX = slot.targetX;
         slot.curZ = slot.targetZ;
         slot.curScale = slot.targetScale;
+        if (occupancyChanged || !snappedInitial) slot.swayBlend = 0;
       }
       slot.holder.position.y = isDragging ? 40 : seat ? 4 : 0;
     });
@@ -177,12 +179,14 @@ export function createLobbyStage(container) {
       slot.holder.scale.setScalar(slot.curScale);
       slot.holder.rotation.y = slot.targetRotY;
 
-      if (slot.occupied) {
+      if (slot.occupied && snappedInitial) {
+        slot.swayBlend = Math.min(1, slot.swayBlend + dt * 1.6);
         const breath = 1 + Math.sin(sec * 2.1 + slot.seed) * 0.018;
         slot.rig.upper.scale.set(breath, 1, breath);
-        slot.rig.headGrp.rotation.y = Math.sin(sec * 0.85 + slot.seed) * 0.14;
+        slot.rig.headGrp.rotation.y = Math.sin(sec * 0.85 + slot.seed) * 0.14 * slot.swayBlend;
         slot.rig.updateArms?.(dt, sec);
       } else {
+        slot.swayBlend = 0;
         slot.rig.upper.scale.set(1, 1, 1);
         slot.rig.headGrp.rotation.y = 0;
       }

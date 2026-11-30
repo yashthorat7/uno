@@ -263,66 +263,74 @@ export function AvatarPage({ onBack }) {
             })}
           </ScrollRow>
 
-          <ScrollRow
-            className={`gap-2.5 min-h-[44px] ${
-              availableColors.length === 0 ? 'opacity-0 pointer-events-none' : ''
-            }`}
-          >
-            {(availableColors.length ? availableColors : ['#E2E8F0']).map((hex) => {
-              const on = curSlot.c === hex;
-              const border = on
-                ? isDarkHex(hex)
-                  ? 'border-[3px] border-[#1E88E5]'
-                  : 'border-[3px] border-[#1E202B]'
-                : 'border-2 border-[#1E202B]/[0.10]';
-              return (
-                <button
-                  key={hex}
-                  type="button"
-                  aria-label={`Color ${hex}`}
-                  onClick={() => {
-                    tapHaptic(6);
-                    updateAvatar({ [cat.id]: { c: hex } });
-                  }}
-                  style={{ backgroundColor: hex }}
-                  className={`jelly shrink-0 w-10 h-10 rounded-[13px] cursor-pointer ${border}`}
-                />
-              );
-            })}
+          <ScrollRow className="gap-2.5 min-h-[44px]">
+            {availableColors.length === 0
+              ? Array.from({ length: 10 }, (_, idx) => (
+                  <div
+                    key={idx}
+                    aria-hidden="true"
+                    className="shrink-0 w-10 h-10 rounded-[13px] bg-white/45 border-2 border-[#E3E7F0]/55 pointer-events-none"
+                  />
+                ))
+              : availableColors.map((hex) => {
+                  const on = curSlot.c === hex;
+                  const border = on
+                    ? isDarkHex(hex)
+                      ? 'border-[3px] border-[#1E88E5]'
+                      : 'border-[3px] border-[#1E202B]'
+                    : 'border-2 border-[#1E202B]/[0.10]';
+                  return (
+                    <button
+                      key={hex}
+                      type="button"
+                      aria-label={`Color ${hex}`}
+                      onClick={() => {
+                        tapHaptic(6);
+                        updateAvatar({ [cat.id]: { c: hex } });
+                      }}
+                      style={{ backgroundColor: hex }}
+                      className={`jelly shrink-0 w-10 h-10 rounded-[13px] cursor-pointer ${border}`}
+                    />
+                  );
+                })}
           </ScrollRow>
 
-          <ScrollRow
-            className={`gap-2.5 min-h-[68px] sm:min-h-[72px] ${
-              hidePresetsRow ? 'opacity-0 pointer-events-none' : ''
-            }`}
-          >
-            {styleIndices.map((idx) => {
-              const on = curSlot.s === idx;
-              const border = on ? 'border-[2.5px] border-[#1E202B]' : 'border-2 border-[#E3E7F0]';
-              const imgSrc = thumbs[idx];
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  aria-label={idx === 0 ? 'None' : `${cat.label} style ${idx}`}
-                  onClick={() => handleSelectStyle(idx)}
-                  className={`jelly shrink-0 w-[64px] h-[64px] sm:w-[68px] sm:h-[68px] rounded-[16px] p-1 overflow-hidden flex items-center justify-center cursor-pointer ${
-                    idx === 0 ? 'bg-white' : 'bg-[#E8ECF4]'
-                  } ${border}`}
-                >
-                  {idx === 0 ? (
-                    <NoneIcon />
-                  ) : imgSrc ? (
-                    <img
-                      src={imgSrc}
-                      alt=""
-                      draggable={false}
-                      className="w-full h-full object-contain pointer-events-none select-none"
-                    />
-                  ) : null}
-                </button>
-              );
-            })}
+          <ScrollRow className="gap-2.5 min-h-[68px] sm:min-h-[72px]">
+            {hidePresetsRow
+              ? Array.from({ length: 8 }, (_, idx) => (
+                  <div
+                    key={idx}
+                    aria-hidden="true"
+                    className="shrink-0 w-[64px] h-[64px] sm:w-[68px] sm:h-[68px] rounded-[16px] bg-white/45 border-2 border-[#E3E7F0]/55 pointer-events-none"
+                  />
+                ))
+              : styleIndices.map((idx) => {
+                  const on = curSlot.s === idx;
+                  const border = on ? 'border-[2.5px] border-[#1E202B]' : 'border-2 border-[#E3E7F0]';
+                  const imgSrc = thumbs[idx];
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      aria-label={idx === 0 ? 'None' : `${cat.label} style ${idx}`}
+                      onClick={() => handleSelectStyle(idx)}
+                      className={`jelly shrink-0 w-[64px] h-[64px] sm:w-[68px] sm:h-[68px] rounded-[16px] p-1 overflow-hidden flex items-center justify-center cursor-pointer ${
+                        idx === 0 ? 'bg-white' : 'bg-[#E8ECF4]'
+                      } ${border}`}
+                    >
+                      {idx === 0 ? (
+                        <NoneIcon />
+                      ) : imgSrc ? (
+                        <img
+                          src={imgSrc}
+                          alt=""
+                          draggable={false}
+                          className="w-full h-full object-contain pointer-events-none select-none"
+                        />
+                      ) : null}
+                    </button>
+                  );
+                })}
           </ScrollRow>
         </section>
       </PageShell>

@@ -1,4 +1,4 @@
-export const EMOTE_DURATION_MS = 7500;
+export const EMOTE_DURATION_MS = 10000;
 
 export const FACE_EMOTES = Object.freeze([
   { id: 'teeth', glyph: '😬' },

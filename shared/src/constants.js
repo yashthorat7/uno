@@ -54,7 +54,7 @@ export const DEFAULT_ROOM_SETTINGS = Object.freeze({
   seatingMode: SEATING_MODES.RANDOMIZED,
   mistakeMode: MISTAKE_MODES.FREE_FORM,
   startingCards: 7,
-  turnTimeout: 30,
+  turnTimeout: 0,
   stackDraw: true,
-  voiceCall: true
+  voiceCall: false
 });

@@ -12,8 +12,11 @@ import { readStorage, writeStorage } from '@/utils/storage.js';
 
 const PROFILE_KEY = 'profile';
 
+const isMobile =
+  typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+
 const DEFAULT_SETTINGS = {
-  gyro: false,
+  gyro: isMobile,
   sfx: true,
   graphics: 'med'
 };
@@ -26,6 +29,7 @@ function sanitizeRoomPrefs(raw = {}) {
     turnTimeout: sanitized.turnTimeout,
     seatingMode: sanitized.seatingMode,
     mistakeMode: sanitized.mistakeMode,
+    stackDraw: sanitized.stackDraw,
     voiceCall:
       raw.voiceDefaulted && typeof raw.voiceCall === 'boolean'
         ? raw.voiceCall
@@ -73,7 +77,7 @@ function loadInitialProfile() {
     name: sanitizePlayerName(saved.name, pickRandomAnimalName()),
     avatarConfig: sanitizeAvatarConfig(saved.avatarConfig || createRandomAvatarConfig()),
     settings: {
-      gyro: Boolean(rawSettings.gyro),
+      gyro: rawSettings.gyro === undefined ? DEFAULT_SETTINGS.gyro : Boolean(rawSettings.gyro),
       sfx: rawSettings.sfx === undefined ? DEFAULT_SETTINGS.sfx : Boolean(rawSettings.sfx),
       graphics: GRAPHICS_MODES.includes(rawSettings.graphics)
         ? rawSettings.graphics

@@ -148,6 +148,26 @@ function makeExtrudedPillEye(rx = 0.02, ry = 0.035) {
   return geo;
 }
 
+function makeSemicircleEyelid(rx = 0.028, ry = 0.032) {
+  const shape = new THREE.Shape();
+  shape.moveTo(-rx, 0);
+  shape.lineTo(rx, 0);
+  shape.absellipse(0, 0, rx, ry, 0, Math.PI, false, 0);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.014,
+    bevelEnabled: true,
+    bevelThickness: 0.003,
+    bevelSize: 0.002,
+    bevelSegments: 2,
+    curveSegments: 12
+  });
+  geo.translate(0, 0, -0.008);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function makeHeadCurveTube(pairs, radius = 0.0064, steps = 12, normalOffset = 0.005) {
   const pts = pairs.map(([th, yRel]) => {
     const f = getHeadSurfaceFrame(yRel, th);
@@ -362,7 +382,7 @@ export function getAvatarGeos() {
     eyePill: makeExtrudedPillEye(0.02, 0.035),
     eyeSclera: makeExtrudedPillEye(0.025, 0.036),
     eyePupil: makeExtrudedPillEye(0.013, 0.021),
-    eyeLid: makeExtrudedPillEye(0.028, 0.028),
+    eyeLid: makeSemicircleEyelid(0.028, 0.032),
     browBar: makeTube({
       pts: [
         [-0.023, 0, 0],

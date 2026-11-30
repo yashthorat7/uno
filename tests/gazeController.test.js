@@ -204,4 +204,135 @@ describe('gazeController gyro', () => {
     ctrl.dispose();
     resetGyroPermissionForTests();
   });
+
+  it('uses RelativeOrientationSensor when available and stops it on disable', async () => {
+    let readingCb = null;
+    const stopSpy = vi.fn();
+    const sensorInstance = {
+      quaternion: [Math.SQRT1_2, 0, 0, Math.SQRT1_2],
+      addEventListener: vi.fn((type, fn) => {
+        if (type === 'reading') readingCb = fn;
+      }),
+      removeEventListener: vi.fn(),
+      start: vi.fn(),
+      stop: stopSpy
+    };
+    globalThis.window.RelativeOrientationSensor = vi.fn(() => sensorInstance);
+
+    const cam = new THREE.PerspectiveCamera();
+    const ctrl = createGazeController(cam);
+    await ctrl.setGyroEnabled(true);
+    expect(sensorInstance.start).toHaveBeenCalled();
+
+    readingCb();
+    expect(ctrl.camCtrl.gyroYaw).toBeCloseTo(0, 5);
+    expect(ctrl.camCtrl.gyroPitch).toBeCloseTo(DEFAULT_PITCH, 5);
+
+    const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.35);
+    const qBase = new THREE.Quaternion(Math.SQRT1_2, 0, 0, Math.SQRT1_2);
+    const qMoved = qYaw.multiply(qBase);
+    sensorInstance.quaternion = [qMoved.x, qMoved.y, qMoved.z, qMoved.w];
+    readingCb();
+    expect(ctrl.camCtrl.gyroYaw).toBeGreaterThan(0.4);
+
+    ctrl.dispose();
+    expect(stopSpy).toHaveBeenCalled();
+  });
+
+  it('returns false from requestGyroPermission when motion permissions are denied (Brave)', async () => {
+    vi.stubGlobal('navigator', {
+      permissions: {
+        query: vi.fn(async () => ({ state: 'denied' }))
+      }
+    });
+    try {
+      expect(await requestGyroPermission()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('applies subtle neck-pivot parallax in gyro mode without rolling camera', async () => {
+    const cam = new THREE.PerspectiveCamera();
+    const ctrl = createGazeController(cam);
+    ctrl.setCameraPose(0, 0.89, 1.2);
+    await ctrl.setGyroEnabled(true);
+
+    emitOrientation(0, 60, 0);
+    emitOrientation(25, 60, 0);
+    for (let i = 0; i < 20; i++) {
+      ctrl.update(0.03, i * 0.03, {
+        dragging: false,
+        avatars: [],
+        focusSeatIdx: -1,
+        keys: new Set()
+      });
+    }
+
+    expect(cam.rotation.z).toBeCloseTo(0, 6);
+    expect(cam.position.x).toBeLessThan(-0.02);
+    ctrl.dispose();
+  });
+
+  it('keeps opponent heads straight until headGazeReady is true', () => {
+    const cam = new THREE.PerspectiveCamera();
+    const ctrl = createGazeController(cam);
+
+    const av = {
+      id: 'p2',
+      seatIndex: 1,
+      phase: 1.9,
+      root: new THREE.Group(),
+      headGrp: new THREE.Group(),
+      eyeGrps: [],
+      nextBlink: 5,
+      blinkProg: 0,
+      hasRemoteLook: true,
+      remoteLookYaw: 0.85,
+      remoteLookPitch: -0.25
+    };
+    av.headGrp.rotation.set(0.4, -0.9, 0.2);
+
+    for (let i = 0; i < 10; i++) {
+      ctrl.update(0.05, i * 0.05, {
+        dragging: false,
+        avatars: [av],
+        focusSeatIdx: 0,
+        keys: new Set(),
+        headGazeReady: false
+      });
+      expect(av.headGrp.rotation.x).toBe(0);
+      expect(av.headGrp.rotation.y).toBe(0);
+      expect(av.headGrp.rotation.z).toBe(0);
+    }
+
+    for (let i = 0; i < 30; i++) {
+      ctrl.update(0.05, 1 + i * 0.05, {
+        dragging: false,
+        avatars: [av],
+        focusSeatIdx: 0,
+        keys: new Set(),
+        headGazeReady: true
+      });
+    }
+    expect(av.headGrp.rotation.y).toBeGreaterThan(0.7);
+    expect(av.headGrp.rotation.x).toBeLessThan(-0.15);
+    ctrl.dispose();
+  });
+
+  it('resets gyro baseline without jumping when switching from absolute to relative orientation', async () => {
+    const cam = new THREE.PerspectiveCamera();
+    const ctrl = createGazeController(cam);
+    await ctrl.setGyroEnabled(true);
+
+    const absFns = listeners.get('deviceorientationabsolute');
+    for (const fn of absFns) fn({ type: 'deviceorientationabsolute', alpha: 210, beta: 60, gamma: 0 });
+    expect(ctrl.camCtrl.gyroYaw).toBeCloseTo(0, 5);
+
+    emitOrientation(15, 60, 0);
+    expect(ctrl.camCtrl.gyroYaw).toBeCloseTo(0, 5);
+    expect(ctrl.camCtrl.gyroPitch).toBeCloseTo(DEFAULT_PITCH, 5);
+
+    ctrl.dispose();
+  });
 });

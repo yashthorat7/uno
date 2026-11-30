@@ -1,11 +1,13 @@
 import { create } from 'zustand';
 import {
+  DEFAULT_ROOM_SETTINGS,
   EVENTS,
   LIMITS,
   clampInt,
   normalizeRoomCode,
   normalizeSeatSlots,
-  reorderSeatList
+  reorderSeatList,
+  sanitizeRoomSettings
 } from '@uno/shared';
 import { createBotMatch, stopBotMatch } from '@/game/botMatch.js';
 import { emitSocket } from '@/net/socket.js';
@@ -104,9 +106,13 @@ export const useRoomStore = create((set, get) => ({
 
   startBotsMatch(settings, profile) {
     const myId = get().myId || getClientId();
+    const matchSettings = {
+      ...sanitizeRoomSettings(settings, DEFAULT_ROOM_SETTINGS),
+      voiceCall: false
+    };
     set({ roomError: null });
     createBotMatch({
-      settings,
+      settings: matchSettings,
       playerId: myId,
       playerName: profile?.name,
       playerAvatar: profile?.avatarConfig,
@@ -118,7 +124,7 @@ export const useRoomStore = create((set, get) => ({
             hostId: myId,
             status: 'playing',
             isBotMatch: true,
-            settings
+            settings: matchSettings
           },
           seats,
           roomError: null

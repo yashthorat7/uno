@@ -8,6 +8,7 @@ import {
   createSeat,
   findNextHostSeat,
   getHistoryLimit,
+  hasTwinPair,
   isPlayLegalForSettings,
   isStackPlayable,
   normalizeRoomCode,
@@ -282,6 +283,55 @@ describe('shared playerStatus, cards, and botMatch modules', () => {
 
     unsub();
     stopBotMatch();
+    useGameStore.getState().clearMatch();
+  });
+
+  it('guards twin merge and uno calls based on current hand cards', () => {
+    expect(hasTwinPair([])).toBe(false);
+    expect(hasTwinPair([{ id: 1, color: 'red', value: '5' }])).toBe(false);
+    expect(
+      hasTwinPair([
+        { id: 1, color: 'red', value: 'skip' },
+        { id: 2, color: 'red', value: 'skip' }
+      ])
+    ).toBe(false);
+    expect(
+      hasTwinPair([
+        { id: 1, color: 'wild', value: 'wild' },
+        { id: 2, color: 'wild', value: 'wild' }
+      ])
+    ).toBe(false);
+    expect(
+      hasTwinPair([
+        { id: 1, color: 'blue', value: '7' },
+        { id: 2, color: 'blue', value: '7' }
+      ])
+    ).toBe(true);
+
+    useGameStore.setState({
+      over: false,
+      mergeTwins: false,
+      unoCalled: false,
+      hand: [
+        { id: 1, color: 'red', value: '3' },
+        { id: 2, color: 'blue', value: '8' },
+        { id: 3, color: 'green', value: '+2' }
+      ]
+    });
+    useGameStore.getState().toggleMergeTwins();
+    expect(useGameStore.getState().mergeTwins).toBe(false);
+
+    useGameStore.setState({
+      hand: [
+        { id: 1, color: 'red', value: '3' },
+        { id: 2, color: 'red', value: '3' }
+      ]
+    });
+    useGameStore.getState().toggleMergeTwins();
+    expect(useGameStore.getState().mergeTwins).toBe(true);
+    useGameStore.getState().toggleMergeTwins();
+    expect(useGameStore.getState().mergeTwins).toBe(false);
+
     useGameStore.getState().clearMatch();
   });
 });

@@ -33,8 +33,12 @@ export function QuickSettings({
 
   const [open, setOpen] = useState(false);
   const [full, setFull] = useState(() => isFullscreen());
+  const [gyroBlocked, setGyroBlocked] = useState(false);
   const wrapRef = useRef(null);
+  const gyroTimerRef = useRef(null);
   const isGlass = variant === 'glass';
+
+  useEffect(() => () => clearTimeout(gyroTimerRef.current), []);
 
   useEffect(() => subscribeFullscreen(() => setFull(isFullscreen())), []);
 
@@ -217,9 +221,15 @@ export function QuickSettings({
             }`}
           >
             <span
-              className={`text-[14px] font-medium ${isGlass ? 'text-white/90' : 'text-[#1E202B]'}`}
+              className={`text-[14px] font-medium ${
+                gyroBlocked
+                  ? 'text-[#FF4B4B]'
+                  : isGlass
+                    ? 'text-white/90'
+                    : 'text-[#1E202B]'
+              }`}
             >
-              Gyro
+              {gyroBlocked ? 'Blocked' : 'Gyro'}
             </span>
             <button
               type="button"
@@ -232,6 +242,11 @@ export function QuickSettings({
                 }
                 const ok = await requestGyroPermission();
                 updateSettings({ gyro: ok });
+                if (!ok) {
+                  setGyroBlocked(true);
+                  clearTimeout(gyroTimerRef.current);
+                  gyroTimerRef.current = setTimeout(() => setGyroBlocked(false), 1800);
+                }
               }}
               className={`shrink-0 flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-colors duration-150 ${
                 isGlass ? 'w-7 h-[26px] rounded-[7px]' : 'w-9 h-8 rounded-[9px]'

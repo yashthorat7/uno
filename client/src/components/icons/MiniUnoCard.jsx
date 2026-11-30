@@ -1,212 +1,319 @@
 import { useId } from 'react';
 import { UNO_HEX } from '@uno/shared';
 
-export function MiniUnoCard({ item }) {
+function HalfCardFace({ color, value }) {
   const uid = useId().replace(/:/g, '');
-  const action = item?.action;
-  const val = String(item?.value ?? '');
-  const colorHex = UNO_HEX[item?.color] || '#E53935';
-
-  if (action === 'drew' || action === 'timeout' || action === 'penalty' || action === 'caught') {
-    const count = Math.max(1, Number.parseInt(val.replace('+', ''), 10) || 1);
-    if (count <= 1) {
-      return (
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="text-[14px] font-medium text-white/75 tabular-nums">+1</span>
-          <svg className="w-[34px] h-[48px] shrink-0" viewBox="0 0 36 52">
-            <rect x="1.5" y="1.5" width="33" height="49" rx="6" fill="#FFFFFF" />
-            <rect x="3.5" y="3.5" width="29" height="45" rx="4" fill="#1B1D29" />
-            <ellipse
-              cx="18"
-              cy="26"
-              rx="12"
-              ry="7.8"
-              transform="rotate(-24 18 26)"
-              fill="#E53935"
-              stroke="#FFFFFF"
-              strokeWidth="1.2"
-            />
-            <text
-              x="18"
-              y="29"
-              textAnchor="middle"
-              className="uno-font"
-              fontSize="8.8"
-              fontWeight="900"
-              fontStyle="italic"
-              fill="#FFE047"
-              stroke="#1E202B"
-              strokeWidth="1.4"
-              paintOrder="stroke"
-            >
-              UNO
-            </text>
-          </svg>
-        </div>
-      );
-    }
-    return (
-      <div className="flex items-center gap-2 shrink-0">
-        <span className="text-[14px] font-medium text-[#F7B500] tabular-nums">+{count}</span>
-        <svg className="w-[42px] h-[48px] shrink-0" viewBox="0 0 46 52">
-          <g transform="translate(2 2) rotate(-9 16 26)">
-            <rect x="1" y="2" width="28" height="43" rx="5" fill="#FFFFFF" />
-            <rect x="3" y="4" width="24" height="39" rx="3.5" fill="#1B1D29" />
-          </g>
-          <g transform="translate(11 1) rotate(5 16 26)">
-            <rect x="1" y="2" width="29" height="44" rx="5.5" fill="#FFFFFF" />
-            <rect x="3" y="4" width="25" height="40" rx="3.8" fill="#1B1D29" />
-            <ellipse
-              cx="15.5"
-              cy="24"
-              rx="10.2"
-              ry="6.8"
-              transform="rotate(-24 15.5 24)"
-              fill="#E53935"
-              stroke="#FFFFFF"
-              strokeWidth="1.1"
-            />
-            <text
-              x="15.5"
-              y="26.8"
-              textAnchor="middle"
-              className="uno-font"
-              fontSize="7.6"
-              fontWeight="900"
-              fontStyle="italic"
-              fill="#FFE047"
-              stroke="#1E202B"
-              strokeWidth="1.2"
-              paintOrder="stroke"
-            >
-              UNO
-            </text>
-          </g>
-        </svg>
-      </div>
-    );
-  }
-
-  if (action === 'passed') {
-    return (
-      <span className="px-2.5 py-1 rounded-[9px] bg-white/[0.08] text-[12px] font-medium text-white/65 shrink-0">
-        Pass
-      </span>
-    );
-  }
-
-  const penaltyLabel =
-    item?.penalty != null && item.penalty !== ''
-      ? String(item.penalty).startsWith('+')
-        ? String(item.penalty)
-        : `+${item.penalty}`
-      : '+2';
-
-  const wrapWrong = (svg) =>
-    action === 'wrong' ? (
-      <div className="flex items-center gap-2 shrink-0">
-        <span className="text-[14px] font-medium text-[#FF6B6B] tabular-nums">{penaltyLabel}</span>
-        {svg}
-      </div>
-    ) : (
-      svg
-    );
+  const val = String(value ?? '');
+  const colorHex = UNO_HEX[color] || '#E53935';
 
   if (val === 'wild' || val === 'wild4') {
-    return wrapWrong(
-      <svg className="w-[34px] h-[48px] shrink-0" viewBox="0 0 36 52">
+    return (
+      <svg className="w-[34px] h-[24px] shrink-0 overflow-hidden" viewBox="0 0 36 25">
         <defs>
-          <clipPath id={`wc_${uid}`}>
-            <ellipse cx="18" cy="26" rx="10.5" ry="17.5" transform="rotate(24 18 26)" />
+          <clipPath id={`hwc_${uid}`}>
+            <ellipse cx="18" cy="14.5" rx="9.5" ry="11" transform="rotate(20 18 14.5)" />
           </clipPath>
         </defs>
-        <rect x="1.5" y="1.5" width="33" height="49" rx="6" fill="#FFFFFF" />
-        <rect x="3.5" y="3.5" width="29" height="45" rx="4" fill="#1B1D29" />
-        <g clipPath={`url(#wc_${uid})`}>
-          <rect x="0" y="0" width="18" height="26" fill="#E53935" />
-          <rect x="18" y="0" width="18" height="26" fill="#1E88E5" />
-          <rect x="0" y="26" width="18" height="26" fill="#F7B500" />
-          <rect x="18" y="26" width="18" height="26" fill="#43A047" />
+        <rect x="0.5" y="0.5" width="35" height="30" rx="6" fill="#FFFFFF" />
+        <rect x="2.5" y="2.5" width="31" height="28" rx="4" fill="#1B1D29" />
+        <g clipPath={`url(#hwc_${uid})`}>
+          <rect x="0" y="0" width="18" height="14.5" fill="#E53935" />
+          <rect x="18" y="0" width="18" height="14.5" fill="#1E88E5" />
+          <rect x="0" y="14.5" width="18" height="14.5" fill="#F7B500" />
+          <rect x="18" y="14.5" width="18" height="14.5" fill="#43A047" />
         </g>
         <ellipse
           cx="18"
-          cy="26"
-          rx="10.5"
-          ry="17.5"
-          transform="rotate(24 18 26)"
+          cy="14.5"
+          rx="9.5"
+          ry="11"
+          transform="rotate(20 18 14.5)"
           fill="none"
-          stroke={item?.color && item.color !== 'wild' ? colorHex : '#FFFFFF'}
-          strokeWidth="2"
+          stroke="#FFFFFF"
+          strokeWidth="1.4"
         />
         {val === 'wild4' && (
           <text
             x="17.6"
-            y="31"
+            y="19"
             textAnchor="middle"
             className="uno-font"
-            fontSize="13.5"
+            fontSize="12.5"
             fontWeight="900"
             fontStyle="italic"
             fill="#FFFFFF"
             stroke="#1E202B"
-            strokeWidth="2.4"
+            strokeWidth="2.2"
             paintOrder="stroke"
           >
             +4
           </text>
         )}
+        <line x1="0" y1="24.6" x2="36" y2="24.6" stroke="#000000" strokeOpacity="0.2" strokeWidth="0.8" />
       </svg>
     );
   }
 
-  return wrapWrong(
-    <svg className="w-[34px] h-[48px] shrink-0" viewBox="0 0 36 52">
-      <rect x="1.5" y="1.5" width="33" height="49" rx="6" fill="#FFFFFF" />
-      <rect x="3.5" y="3.5" width="29" height="45" rx="4" fill={colorHex} />
+  return (
+    <svg className="w-[34px] h-[24px] shrink-0 overflow-hidden" viewBox="0 0 36 25">
+      <rect x="0.5" y="0.5" width="35" height="30" rx="6" fill="#FFFFFF" />
+      <rect x="2.5" y="2.5" width="31" height="28" rx="4" fill={colorHex} />
       <ellipse
         cx="18"
-        cy="26"
-        rx="10.5"
-        ry="17.5"
-        transform="rotate(24 18 26)"
+        cy="21"
+        rx="11.5"
+        ry="14.5"
+        transform="rotate(22 18 21)"
         fill="none"
         stroke="#FFFFFF"
-        strokeOpacity="0.72"
-        strokeWidth="1.6"
+        strokeOpacity="0.68"
+        strokeWidth="1.4"
       />
       {val === 'reverse' ? (
         <g
           fill="none"
           stroke="#FFFFFF"
-          strokeWidth="2.2"
+          strokeWidth="2.1"
           strokeLinecap="round"
           strokeLinejoin="round"
         >
-          <path d="M12.5 22.5h11m-3.2-3.2 3.2 3.2-3.2 3.2" />
-          <path d="M23.5 29.5h-11m3.2-3.2-3.2 3.2 3.2 3.2" />
+          <path d="M12.5 11h11m-2.8-2.8 2.8 2.8-2.8 2.8" />
+          <path d="M23.5 17h-11m2.8-2.8-2.8 2.8 2.8 2.8" />
         </g>
       ) : val === 'skip' ? (
-        <g fill="none" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round">
-          <circle cx="18" cy="26" r="6.5" />
-          <line x1="13.4" y1="30.6" x2="22.6" y2="21.4" />
+        <g fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round">
+          <circle cx="18" cy="14" r="5.4" />
+          <line x1="14.2" y1="17.8" x2="21.8" y2="10.2" />
         </g>
       ) : (
         <text
-          x="17.6"
-          y="32.5"
+          x="17.5"
+          y="20"
           textAnchor="middle"
           className="uno-font"
-          fontSize={val.length > 1 ? '15.5' : '20'}
+          fontSize={val.length > 1 ? '13.5' : '16.5'}
           fontWeight="900"
           fontStyle="italic"
           fill="#FFFFFF"
           stroke="#1E202B"
-          strokeWidth="2.2"
+          strokeWidth="2.1"
           paintOrder="stroke"
         >
           {val}
         </text>
       )}
+      <line x1="0" y1="24.6" x2="36" y2="24.6" stroke="#000000" strokeOpacity="0.18" strokeWidth="0.8" />
     </svg>
   );
+}
+
+function HalfCardBack({ multi = false }) {
+  if (!multi) {
+    return (
+      <svg className="w-[34px] h-[24px] shrink-0 overflow-hidden" viewBox="0 0 36 25">
+        <rect x="0.5" y="0.5" width="35" height="30" rx="6" fill="#FFFFFF" />
+        <rect x="2.5" y="2.5" width="31" height="28" rx="4" fill="#1B1D29" />
+        <ellipse
+          cx="18"
+          cy="14.5"
+          rx="11"
+          ry="6.6"
+          transform="rotate(-18 18 14.5)"
+          fill="#E53935"
+          stroke="#FFFFFF"
+          strokeWidth="1.1"
+        />
+        <text
+          x="18"
+          y="17.2"
+          textAnchor="middle"
+          className="uno-font"
+          fontSize="8"
+          fontWeight="900"
+          fontStyle="italic"
+          fill="#FFE047"
+          stroke="#1E202B"
+          strokeWidth="1.3"
+          paintOrder="stroke"
+        >
+          UNO
+        </text>
+        <line x1="0" y1="24.6" x2="36" y2="24.6" stroke="#000000" strokeOpacity="0.2" strokeWidth="0.8" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg className="w-[40px] h-[24px] shrink-0 overflow-hidden" viewBox="0 0 44 25">
+      <g transform="translate(1 2) rotate(-9 16 20)">
+        <rect x="0.5" y="0.5" width="29" height="29" rx="5" fill="#FFFFFF" />
+        <rect x="2.5" y="2.5" width="25" height="27" rx="3.5" fill="#1B1D29" />
+      </g>
+      <g transform="translate(10 0.5) rotate(4 16 20)">
+        <rect x="0.5" y="0.5" width="30" height="29" rx="5.2" fill="#FFFFFF" />
+        <rect x="2.5" y="2.5" width="26" height="27" rx="3.6" fill="#1B1D29" />
+        <ellipse
+          cx="15.5"
+          cy="14"
+          rx="10"
+          ry="6"
+          transform="rotate(-18 15.5 14)"
+          fill="#E53935"
+          stroke="#FFFFFF"
+          strokeWidth="1"
+        />
+        <text
+          x="15.5"
+          y="16.5"
+          textAnchor="middle"
+          className="uno-font"
+          fontSize="7.4"
+          fontWeight="900"
+          fontStyle="italic"
+          fill="#FFE047"
+          stroke="#1E202B"
+          strokeWidth="1.2"
+          paintOrder="stroke"
+        >
+          UNO
+        </text>
+      </g>
+      <line x1="0" y1="24.6" x2="44" y2="24.6" stroke="#000000" strokeOpacity="0.2" strokeWidth="0.8" />
+    </svg>
+  );
+}
+
+function ArrowSymbol() {
+  return (
+    <svg className="w-3.5 h-3.5 text-white/55 shrink-0" viewBox="0 0 16 16" fill="none">
+      <path
+        d="M3 8h9.5m-3-3 3 3-3 3"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function WrongSymbol() {
+  return (
+    <svg className="w-3.5 h-3.5 text-[#FF6B6B] shrink-0" viewBox="0 0 16 16" fill="none">
+      <path
+        d="M4.2 4.2l7.6 7.6m0-7.6-7.6 7.6"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+const RANK_STYLE = {
+  1: 'bg-[#FFE047]/20 text-[#FFE047] border-[#FFE047]/40',
+  2: 'bg-white/15 text-white/90 border-white/30',
+  3: 'bg-[#F59E0B]/20 text-[#FBBF24] border-[#F59E0B]/35'
+};
+
+export function MiniUnoCard({ item }) {
+  const action = item?.action;
+  const val = String(item?.value ?? '');
+
+  if (action === 'win') {
+    const rank = item.rank || 1;
+    const tone = RANK_STYLE[rank] || 'bg-white/10 text-white/80 border-white/20';
+    return (
+      <span
+        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[12px] font-bold tabular-nums shrink-0 ${tone}`}
+      >
+        <svg className="w-3 h-3" viewBox="0 0 16 16" fill="currentColor">
+          <path d="M2 12.5h12v1.5H2v-1.5Zm.5-7L5.5 8 8 3.5 10.5 8l3-2.5-.8 5.5H3.3L2.5 5.5Z" />
+        </svg>
+        #{rank}
+      </span>
+    );
+  }
+
+  if (action === 'passed') {
+    return (
+      <span className="px-2.5 py-0.5 rounded-[8px] bg-white/[0.08] text-[12px] font-medium text-white/65 shrink-0">
+        Pass
+      </span>
+    );
+  }
+
+  if (action === 'kicked' || action === 'left') {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white/[0.08] text-[11px] font-medium text-white/55 shrink-0">
+        {action === 'kicked' ? 'Out' : 'Left'}
+      </span>
+    );
+  }
+
+  if (action === 'drew' || action === 'timeout' || action === 'penalty' || action === 'caught') {
+    const count = Math.max(1, Number.parseInt(val.replace('+', ''), 10) || 1);
+    const isPenalty = action === 'penalty' || action === 'caught';
+    return (
+      <div className="flex items-center gap-1.5 shrink-0">
+        {action === 'caught' && (
+          <span className="text-[12px] font-bold text-[#FF6B6B] leading-none">!</span>
+        )}
+        <span
+          className={`text-[13px] font-semibold tabular-nums ${
+            isPenalty ? 'text-[#FF6B6B]' : count > 1 ? 'text-[#F7B500]' : 'text-white/80'
+          }`}
+        >
+          +{count}
+        </span>
+        <HalfCardBack multi={count > 1} />
+      </div>
+    );
+  }
+
+  if (action === 'wrong') {
+    return (
+      <div className="flex items-center gap-1.5 shrink-0">
+        {item?.twinCount > 1 && (
+          <span className="text-[12px] font-bold text-white/75 tabular-nums">
+            ×{item.twinCount}
+          </span>
+        )}
+        <HalfCardFace color={item?.color} value={val} />
+        <WrongSymbol />
+      </div>
+    );
+  }
+
+  if (val === 'wild' || val === 'wild4') {
+    const pickedHex = item?.color && item.color !== 'wild' ? UNO_HEX[item.color] : null;
+    return (
+      <div className="flex items-center gap-1.5 shrink-0">
+        <HalfCardFace color="wild" value={val} />
+        {pickedHex && (
+          <>
+            <ArrowSymbol />
+            <span
+              aria-label={item.color}
+              style={{ backgroundColor: pickedHex }}
+              className="w-[18px] h-[18px] rounded-full border-[1.5px] border-white/85 shrink-0"
+            />
+          </>
+        )}
+      </div>
+    );
+  }
+
+  if (action === 'twin' || item?.twinCount > 1) {
+    return (
+      <div className="flex items-center gap-1.5 shrink-0">
+        <span className="text-[12px] font-bold text-white/75 tabular-nums">
+          ×{item?.twinCount || 2}
+        </span>
+        <HalfCardFace color={item?.color} value={val} />
+      </div>
+    );
+  }
+
+  return <HalfCardFace color={item?.color} value={val} />;
 }

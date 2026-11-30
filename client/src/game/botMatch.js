@@ -10,7 +10,8 @@ import {
   createSeat,
   createUnoMatchState,
   isLegalPlay,
-  isStackPlayable
+  isStackPlayable,
+  sanitizeRoomSettings
 } from '@uno/shared';
 import { eventBus } from '@/utils/eventBus.js';
 
@@ -73,13 +74,14 @@ export function createBotMatch({
 }) {
   stopBotMatch();
 
+  const matchSettings = sanitizeRoomSettings(settings, DEFAULT_ROOM_SETTINGS);
   const count = clampInt(
-    settings.roomSize || DEFAULT_ROOM_SETTINGS.roomSize,
+    matchSettings.roomSize || DEFAULT_ROOM_SETTINGS.roomSize,
     LIMITS.MIN_PLAYERS,
     LIMITS.MAX_PLAYERS,
     DEFAULT_ROOM_SETTINGS.roomSize
   );
-  const fullFreedom = settings.mistakeMode === MISTAKE_MODES.FULL_FREEDOM;
+  const fullFreedom = matchSettings.mistakeMode === MISTAKE_MODES.FULL_FREEDOM;
 
   const seats = [
     createSeat({
@@ -135,12 +137,7 @@ export function createBotMatch({
         const catcher = seats.find((s) => s.id !== playerId && match.getHand(s.id).length > 0);
         if (catcher) dispatchCatchUno(catcher.id);
       }, 0);
-      return;
     }
-    unoTimer = setTimeout(() => {
-      if (match.isOver() || match.getUnoVulnerableId() !== vulnId) return;
-      dispatchCallUno(vulnId);
-    }, 1700);
   }
 
   function scheduleNextBotTurn(extraDelayMs = 0) {
@@ -157,7 +154,7 @@ export function createBotMatch({
     }
   }
 
-  const match = createUnoMatchState(seats, settings, {
+  const match = createUnoMatchState(seats, matchSettings, {
     onTurnTimeout: (timeoutRes) => {
       emitHumanDelta(timeoutRes);
       scheduleNextBotTurn();
@@ -222,8 +219,8 @@ export function createBotMatch({
     const pendingDraw = match.getPendingDraw();
 
     if (pendingDraw > 0) {
-      const stackCard = hand.find((c) => isStackPlayable(c, top, pendingDraw, settings));
-      if (stackCard && Math.random() < 0.78) {
+      const stackCard = hand.find((c) => isStackPlayable(c, top, pendingDraw, matchSettings));
+      if (stackCard) {
         if (hand.length === 2 && Math.random() < 0.88) dispatchCallUno(botId);
         dispatchPlay(botId, {
           cardIds: [stackCard.id],

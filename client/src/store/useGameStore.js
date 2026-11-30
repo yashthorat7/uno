@@ -5,6 +5,7 @@ import {
   MISTAKE_MODES,
   canTwinMerge,
   getHistoryLimit,
+  hasTwinPair,
   isPlayLegalForSettings
 } from '@uno/shared';
 import { getActiveBotMatch } from '@/game/botMatch.js';
@@ -204,7 +205,9 @@ export const useGameStore = create((set, get) => ({
     const newlyDrawn = delta.hand ? delta.hand.filter((c) => !prevHandIds.has(c.id)) : [];
     const nextTurnSeatId = delta.turnSeatId || state.turnSeatId;
     const shouldResetTwin =
-      delta.actorId === myId || (nextTurnSeatId && nextTurnSeatId !== myId);
+      delta.actorId === myId ||
+      (nextTurnSeatId && nextTurnSeatId !== myId) ||
+      !hasTwinPair(nextHand);
 
     const turnExpiresAt =
       delta.turnExpiresAt !== undefined ? delta.turnExpiresAt : state.turnExpiresAt;
@@ -392,11 +395,15 @@ export const useGameStore = create((set, get) => ({
   },
 
   toggleMergeTwins() {
+    const state = get();
+    if (!state.mergeTwins && (state.over || !hasTwinPair(state.hand))) return;
     tapHaptic(6);
-    set({ mergeTwins: !get().mergeTwins });
+    set({ mergeTwins: !state.mergeTwins });
   },
 
   callUno() {
+    const state = get();
+    if (state.over || state.hand.length !== 2 || state.unoCalled) return;
     tapHaptic([14, 24, 18]);
     const bot = activeBot();
     if (bot) bot.callUno();

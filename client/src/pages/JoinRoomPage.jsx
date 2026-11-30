@@ -156,12 +156,6 @@ export function JoinRoomPage({ initialCode = '', onBack }) {
               )}
             </PushButton>
           </form>
-          <p
-            role="alert"
-            className="h-5 mt-2.5 text-[13px] font-medium text-[#E53935] text-center"
-          >
-            {hasError && roomError ? roomError : ''}
-          </p>
         </section>
 
         <div className="h-[46px] shrink-0 flex items-center justify-center">

@@ -8,7 +8,9 @@ export const DEFAULT_PITCH = -0.34;
 export const YAW_MAX = THREE.MathUtils.degToRad(90);
 export const PITCH_MIN = -1.01;
 export const PITCH_MAX = 0.73;
-const GYRO_GAIN = 1.2;
+const GYRO_YAW_GAIN = 1.45;
+const GYRO_PITCH_GAIN = 1.3;
+const HEAD_NECK_RADIUS = 0.085;
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const AVATAR_ROLL_THRESHOLD = 0.28;
@@ -56,7 +58,19 @@ export function createGazeController(camera) {
 
   let gyroDeltaPitch = 0;
   let gyroListenerBound = false;
-  let sawAbsoluteEvent = false;
+  let sawRelativeOri = false;
+  let sawSensorReading = false;
+  let oriMode = null;
+  let relSensor = null;
+  let lastMotionAt = 0;
+
+  function resetGyroBaseline() {
+    camCtrl.baseA = null;
+    camCtrl.baseB = null;
+    camCtrl.gyroYaw = 0;
+    gyroDeltaPitch = 0;
+    camCtrl.gyroPitch = basePitch;
+  }
 
   function setCameraPose(x, y, z) {
     camPose.set(x, y, z);
@@ -81,26 +95,73 @@ export function createGazeController(camera) {
     camCtrl.targetPitch = THREE.MathUtils.clamp(camCtrl.targetPitch, PITCH_MIN, PITCH_MAX);
   }
 
-  function onGyro(ev) {
-    if (ev.type === 'deviceorientationabsolute' && ev.alpha !== null) {
-      if (!sawAbsoluteEvent) {
-        sawAbsoluteEvent = true;
-        camCtrl.baseA = null;
-        camCtrl.baseB = null;
-      }
-    } else if (ev.type === 'deviceorientation' && sawAbsoluteEvent && !ev.absolute) {
-      return;
+  function applyGyroPose(yaw, pitch) {
+    if (camCtrl.baseB === null) {
+      camCtrl.baseB = pitch;
     }
+    if (camCtrl.baseA === null && yaw !== null) {
+      camCtrl.baseA = yaw;
+    }
+
+    if (yaw !== null && camCtrl.baseA !== null) {
+      let dyaw = yaw - camCtrl.baseA;
+      if (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      if (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      camCtrl.gyroYaw = THREE.MathUtils.clamp(dyaw * GYRO_YAW_GAIN, -YAW_MAX, YAW_MAX);
+    }
+
+    gyroDeltaPitch = (pitch - camCtrl.baseB) * GYRO_PITCH_GAIN;
+    camCtrl.gyroPitch = THREE.MathUtils.clamp(basePitch + gyroDeltaPitch, PITCH_MIN, PITCH_MAX);
+  }
+
+  function onRelativeSensorReading() {
+    const q = relSensor?.quaternion;
+    if (!q || q.length < 4) return;
+    if (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3] < 0.5) return;
+    if (!sawSensorReading) {
+      sawSensorReading = true;
+      oriMode = 'sensor';
+      resetGyroBaseline();
+    }
+    const orient = THREE.MathUtils.degToRad(getScreenOrientationAngle());
+    gyroQuat.set(q[0], q[1], q[2], q[3]).premultiply(Q_CAM_OFFSET);
+    gyroQuat.multiply(qOrient.setFromAxisAngle(Z_AXIS, -orient));
+    gyroDir.set(0, 0, -1).applyQuaternion(gyroQuat);
+
+    const horiz = Math.hypot(gyroDir.x, gyroDir.z);
+    const pitch = Math.asin(THREE.MathUtils.clamp(gyroDir.y, -1, 1));
+    const yaw = horiz > 0.12 ? Math.atan2(-gyroDir.x, -gyroDir.z) : null;
+    applyGyroPose(yaw, pitch);
+  }
+
+  function onGyro(ev) {
+    if (sawSensorReading) return;
     if (ev.beta === null && ev.gamma === null && ev.alpha === null) return;
+
+    // prefer relative gyro+accel over compass-fused absolute orientation
+    if (ev.type === 'deviceorientationabsolute') {
+      if (sawRelativeOri) return;
+      if (oriMode !== 'abs') {
+        oriMode = 'abs';
+        resetGyroBaseline();
+      }
+    } else {
+      sawRelativeOri = true;
+      const nextMode = ev.alpha === null ? 'betaGamma' : 'rel';
+      if (oriMode !== nextMode) {
+        oriMode = nextMode;
+        resetGyroBaseline();
+      }
+    }
 
     if (ev.alpha === null) {
       const betaRad = THREE.MathUtils.degToRad(ev.beta || 0);
       const gammaRad = THREE.MathUtils.degToRad(ev.gamma || 0);
       if (camCtrl.baseB === null) camCtrl.baseB = betaRad;
       if (camCtrl.baseA === null) camCtrl.baseA = gammaRad;
-      const dyaw = -(gammaRad - camCtrl.baseA) * GYRO_GAIN;
+      const dyaw = -(gammaRad - camCtrl.baseA) * GYRO_YAW_GAIN;
       camCtrl.gyroYaw = THREE.MathUtils.clamp(dyaw, -YAW_MAX, YAW_MAX);
-      gyroDeltaPitch = (betaRad - camCtrl.baseB) * GYRO_GAIN;
+      gyroDeltaPitch = (betaRad - camCtrl.baseB) * GYRO_PITCH_GAIN;
       camCtrl.gyroPitch = THREE.MathUtils.clamp(basePitch + gyroDeltaPitch, PITCH_MIN, PITCH_MAX);
       return;
     }
@@ -120,23 +181,62 @@ export function createGazeController(camera) {
     const horiz = Math.hypot(gyroDir.x, gyroDir.z);
     const pitch = Math.asin(THREE.MathUtils.clamp(gyroDir.y, -1, 1));
     const yaw = horiz > 0.12 ? Math.atan2(-gyroDir.x, -gyroDir.z) : null;
+    applyGyroPose(yaw, pitch);
+  }
 
-    if (camCtrl.baseB === null) {
-      camCtrl.baseB = pitch;
+  function onDeviceMotion(ev) {
+    if (sawSensorReading || sawRelativeOri || oriMode === 'abs') return;
+    const rr = ev.rotationRate;
+    if (!rr || (rr.alpha === null && rr.beta === null && rr.gamma === null)) return;
+    oriMode = 'motion';
+    const now = performance.now();
+    if (!lastMotionAt) {
+      lastMotionAt = now;
+      return;
     }
-    if (camCtrl.baseA === null && yaw !== null) {
-      camCtrl.baseA = yaw;
-    }
+    const dt = Math.min(0.05, (now - lastMotionAt) * 0.001);
+    lastMotionAt = now;
+    if (dt <= 0) return;
 
-    if (yaw !== null && camCtrl.baseA !== null) {
-      let dyaw = yaw - camCtrl.baseA;
-      if (dyaw > Math.PI) dyaw -= Math.PI * 2;
-      if (dyaw < -Math.PI) dyaw += Math.PI * 2;
-      camCtrl.gyroYaw = THREE.MathUtils.clamp(dyaw * GYRO_GAIN, -YAW_MAX, YAW_MAX);
-    }
-
-    gyroDeltaPitch = (pitch - camCtrl.baseB) * GYRO_GAIN;
+    const orient = Math.round(getScreenOrientationAngle());
+    const rYaw = THREE.MathUtils.degToRad(orient === 90 ? rr.alpha || 0 : orient === -90 || orient === 270 ? -(rr.alpha || 0) : rr.beta || 0);
+    const rPitch = THREE.MathUtils.degToRad(orient === 90 ? -(rr.beta || 0) : orient === -90 || orient === 270 ? rr.beta || 0 : rr.alpha || 0);
+    camCtrl.gyroYaw = THREE.MathUtils.clamp(
+      camCtrl.gyroYaw + rYaw * dt * GYRO_YAW_GAIN,
+      -YAW_MAX,
+      YAW_MAX
+    );
+    gyroDeltaPitch = THREE.MathUtils.clamp(
+      gyroDeltaPitch + rPitch * dt * GYRO_PITCH_GAIN,
+      PITCH_MIN - basePitch,
+      PITCH_MAX - basePitch
+    );
     camCtrl.gyroPitch = THREE.MathUtils.clamp(basePitch + gyroDeltaPitch, PITCH_MIN, PITCH_MAX);
+  }
+
+  function stopRelativeSensor() {
+    if (!relSensor) return;
+    try {
+      relSensor.removeEventListener('reading', onRelativeSensorReading);
+      relSensor.stop();
+    } catch {
+      // ignore stop errors on inactive sensor
+    }
+    relSensor = null;
+  }
+
+  function startRelativeSensor() {
+    if (typeof window === 'undefined' || typeof window.RelativeOrientationSensor !== 'function') {
+      return;
+    }
+    try {
+      relSensor = new window.RelativeOrientationSensor({ frequency: 60, referenceFrame: 'device' });
+      relSensor.addEventListener('reading', onRelativeSensorReading);
+      relSensor.addEventListener('error', () => stopRelativeSensor(), { once: true });
+      relSensor.start();
+    } catch {
+      relSensor = null;
+    }
   }
 
   async function setGyroEnabled(enabled, { silent = false } = {}) {
@@ -145,10 +245,15 @@ export function createGazeController(camera) {
       gyroDeltaPitch = 0;
       camCtrl.gyroYaw = 0;
       camCtrl.gyroPitch = basePitch;
-      sawAbsoluteEvent = false;
+      sawRelativeOri = false;
+      sawSensorReading = false;
+      oriMode = null;
+      lastMotionAt = 0;
+      stopRelativeSensor();
       if (gyroListenerBound) {
         window.removeEventListener('deviceorientation', onGyro);
         window.removeEventListener('deviceorientationabsolute', onGyro);
+        window.removeEventListener('devicemotion', onDeviceMotion);
         gyroListenerBound = false;
       }
       return true;
@@ -173,10 +278,15 @@ export function createGazeController(camera) {
     camCtrl.gyroYaw = 0;
     camCtrl.gyroPitch = basePitch;
     gyroDeltaPitch = 0;
-    sawAbsoluteEvent = false;
+    sawRelativeOri = false;
+    sawSensorReading = false;
+    oriMode = null;
+    lastMotionAt = 0;
+    startRelativeSensor();
     if (!gyroListenerBound) {
       window.addEventListener('deviceorientation', onGyro);
       window.addEventListener('deviceorientationabsolute', onGyro);
+      window.addEventListener('devicemotion', onDeviceMotion);
       gyroListenerBound = true;
     }
     return true;
@@ -224,8 +334,11 @@ export function createGazeController(camera) {
     clampCam();
   }
 
-  function update(dt, sec, { dragging, avatars, focusSeatIdx, focusSeat = null, keys }) {
-    const smoothCam = 1 - Math.exp(-11 * dt);
+  function update(
+    dt,
+    sec,
+    { dragging, avatars, focusSeatIdx, focusSeat = null, keys, headGazeReady = true }
+  ) {
     applyKeyStep(keys, dt);
 
     if (
@@ -248,16 +361,45 @@ export function createGazeController(camera) {
       ? THREE.MathUtils.clamp(camCtrl.targetPitch + gyroDeltaPitch, PITCH_MIN, PITCH_MAX)
       : THREE.MathUtils.clamp(camCtrl.targetPitch + camCtrl.mousePitch, PITCH_MIN, PITCH_MAX);
 
+    // speed-adaptive smoothing keeps steady hands still and turns lag-free
+    let smoothCam = 1 - Math.exp(-11 * dt);
+    if (camCtrl.gyroOn) {
+      const deltaMag = Math.hypot(ty - camCtrl.yaw, tp - camCtrl.pitch);
+      const rate = THREE.MathUtils.lerp(14, 30, THREE.MathUtils.clamp(deltaMag / 0.08, 0, 1));
+      smoothCam = 1 - Math.exp(-rate * dt);
+    }
+
     camCtrl.prevYaw = camCtrl.yaw;
     camCtrl.yaw = THREE.MathUtils.lerp(camCtrl.yaw, ty, smoothCam);
     camCtrl.pitch = THREE.MathUtils.lerp(camCtrl.pitch, tp, smoothCam);
     const fullYaw = baseYaw + camCtrl.yaw;
-    camera.position.copy(camPose);
+
+    if (camCtrl.gyroOn) {
+      const relPitch = camCtrl.pitch - basePitch;
+      camera.position.set(
+        camPose.x - Math.sin(camCtrl.yaw) * HEAD_NECK_RADIUS,
+        camPose.y + Math.sin(relPitch) * (HEAD_NECK_RADIUS * 0.55),
+        camPose.z - (1 - Math.cos(camCtrl.yaw)) * (HEAD_NECK_RADIUS * 0.7)
+      );
+    } else {
+      camera.position.copy(camPose);
+    }
     camera.rotation.set(camCtrl.pitch, fullYaw, 0);
 
     const headSmooth = 1 - Math.exp(-5.5 * dt);
     const totalSeats = avatars.length + 1;
     for (const av of avatars) {
+      if (!headGazeReady) {
+        av.headGrp.rotation.set(0, 0, 0);
+        if ((av.emojiTimer || 0) <= 0 && !av.emoteLockGaze) {
+          stepBlink(av, dt, av.eyeGrps, 7.5);
+        } else if ((av.emojiTimer || 0) > 0 && av.blinkProg > 0) {
+          av.blinkProg = 0;
+          for (let i = 0; i < av.eyeGrps.length; i++) av.eyeGrps[i].scale.y = 1;
+        }
+        continue;
+      }
+
       let targetHeadY = Math.sin(sec * 0.65 + av.phase) * 0.08;
       let targetHeadX = Math.sin(sec * 1.2 + av.phase) * 0.032;
 

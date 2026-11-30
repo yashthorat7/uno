@@ -311,13 +311,14 @@ export function populateDynamicFace(headCenterGrp, cfg, colors, mats, batched, g
       pupil.visible = false;
 
       const lidTop = new THREE.Mesh(geos.eyeLid, skinMat);
-      lidTop.scale.set(1.05, 0.56, 1.15);
-      lidTop.position.set(0, 0.024, 0.009);
+      lidTop.scale.set(1.04, 1.0, 1.08);
+      lidTop.position.set(0, 0.006, 0.006);
       lidTop.visible = false;
 
       const lidBot = new THREE.Mesh(geos.eyeLid, skinMat);
-      lidBot.scale.set(1.05, 0.5, 1.15);
-      lidBot.position.set(0, -0.024, 0.009);
+      lidBot.scale.set(1.04, 1.0, 1.08);
+      lidBot.position.set(0, -0.006, 0.006);
+      lidBot.rotation.z = Math.PI;
       lidBot.visible = false;
 
       const arc = new THREE.Mesh(geos.eyeArc, darkMat);
@@ -424,13 +425,13 @@ export function populateDynamicFace(headCenterGrp, cfg, colors, mats, batched, g
   let laughDropR = null;
   if (!hidesEyes) {
     laughDropL = new THREE.Mesh(geos.sweatDrop, laughDropMat);
-    laughDropL.position.set(0.118, -0.002, 0.184);
-    laughDropL.rotation.z = -0.82;
+    laughDropL.position.set(0.112, -0.006, 0.184);
+    laughDropL.rotation.z = 0.88;
     laughDropL.visible = false;
 
     laughDropR = new THREE.Mesh(geos.sweatDrop, laughDropMat);
-    laughDropR.position.set(-0.118, -0.002, 0.184);
-    laughDropR.rotation.z = 0.82;
+    laughDropR.position.set(-0.112, -0.006, 0.184);
+    laughDropR.rotation.z = -0.88;
     laughDropR.visible = false;
 
     headCenterGrp.add(laughDropL, laughDropR);

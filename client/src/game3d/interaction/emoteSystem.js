@@ -14,11 +14,11 @@ function resetFaceParts(rig, resetEyeScale = false) {
     e.pupil.position.set(0, 0, 0.007);
     e.pupil.scale.set(1, 1, 1);
     e.lidTop.visible = false;
-    e.lidTop.position.set(0, 0.024, 0.009);
+    e.lidTop.position.set(0, 0.006, 0.006);
     e.lidTop.rotation.set(0, 0, 0);
     e.lidBot.visible = false;
-    e.lidBot.position.set(0, -0.024, 0.009);
-    e.lidBot.rotation.set(0, 0, 0);
+    e.lidBot.position.set(0, -0.006, 0.006);
+    e.lidBot.rotation.set(0, 0, Math.PI);
     e.arc.visible = false;
     e.arc.scale.set(1, 1, 1);
     if (resetEyeScale) e.group.scale.set(1, 1, 1);
@@ -66,9 +66,9 @@ function applyFaceEmote(rig, id, elapsed, mix) {
     for (let i = 0; i < rig.eyes.length; i++) {
       const e = rig.eyes[i];
       e.lidTop.visible = true;
-      e.lidTop.position.set(0, 0.028 - 0.011 * mix, 0.009);
+      e.lidTop.position.set(0, 0.036 - 0.032 * mix, 0.006);
       e.lidBot.visible = true;
-      e.lidBot.position.set(0, -0.028 + 0.011 * mix, 0.009);
+      e.lidBot.position.set(0, -0.036 + 0.03 * mix, 0.006);
     }
     for (let i = 0; i < rig.brows.length; i++) {
       const b = rig.brows[i];
@@ -88,7 +88,7 @@ function applyFaceEmote(rig, id, elapsed, mix) {
     for (let i = 0; i < rig.eyes.length; i++) {
       const e = rig.eyes[i];
       e.lidTop.visible = true;
-      e.lidTop.position.set(0, 0.026 - 0.012 * mix, 0.009);
+      e.lidTop.position.set(0, 0.034 - 0.028 * mix, 0.006);
       e.lidTop.rotation.z = e.side * 0.36 * mix;
     }
     for (let i = 0; i < rig.brows.length; i++) {
@@ -120,7 +120,7 @@ function applyFaceEmote(rig, id, elapsed, mix) {
       e.pupil.visible = true;
       e.pupil.position.set(0.009 * mix, -0.002, 0.007);
       e.lidTop.visible = true;
-      e.lidTop.position.set(0, 0.028 - 0.012 * mix, 0.009);
+      e.lidTop.position.set(0, 0.034 - 0.03 * mix, 0.006);
     }
     for (let i = 0; i < rig.brows.length; i++) {
       const b = rig.brows[i];
@@ -173,7 +173,7 @@ function applyFaceEmote(rig, id, elapsed, mix) {
       e.pupil.position.set(0, -0.003, 0.007);
       e.pupil.scale.set(0.85, 0.8, 1);
       e.lidTop.visible = true;
-      e.lidTop.position.set(0, 0.028 - 0.008 * mix, 0.009);
+      e.lidTop.position.set(0, 0.034 - 0.022 * mix, 0.006);
       e.lidTop.rotation.z = -e.side * 0.24 * mix;
     }
     for (let i = 0; i < rig.brows.length; i++) {
@@ -231,8 +231,8 @@ function applyFaceEmote(rig, id, elapsed, mix) {
       const ts = (0.65 + Math.sin(loop * Math.PI) * 0.25) * mix;
       rig.drops.laughDropL.visible = true;
       rig.drops.laughDropR.visible = true;
-      rig.drops.laughDropL.position.set(0.118 + loop * 0.022, -0.002 - loop * 0.045, 0.184);
-      rig.drops.laughDropR.position.set(-0.118 - loop * 0.022, -0.002 - loop * 0.045, 0.184);
+      rig.drops.laughDropL.position.set(0.112 + loop * 0.024, -0.006 - loop * 0.038, 0.184);
+      rig.drops.laughDropR.position.set(-0.112 - loop * 0.024, -0.006 - loop * 0.038, 0.184);
       rig.drops.laughDropL.scale.setScalar(ts);
       rig.drops.laughDropR.scale.setScalar(ts);
       rig.drops.laughDropMat.opacity = (1 - loop * 0.55) * mix;

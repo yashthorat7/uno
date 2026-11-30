@@ -87,3 +87,15 @@ export function canTwinMerge(first, second) {
   if (first.color === 'wild' || !NUMBER_SET.has(first.value)) return false;
   return first.color === second.color && first.value === second.value;
 }
+
+export function hasTwinPair(hand) {
+  if (!Array.isArray(hand) || hand.length < 2) return false;
+  const seen = new Set();
+  for (const card of hand) {
+    if (!card || card.color === 'wild' || !NUMBER_SET.has(card.value)) continue;
+    const key = `${card.color}_${card.value}`;
+    if (seen.has(key)) return true;
+    seen.add(key);
+  }
+  return false;
+}

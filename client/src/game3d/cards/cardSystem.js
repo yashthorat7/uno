@@ -131,6 +131,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
   let drawShuffleTimer = 0;
   let drawPileBaseRotY = 0.12;
   let draggedSlotKey = null;
+  let handDull = 0;
   const dragState = { x: 0, y: 0, z: 0, ready: false };
   let disposed = false;
 
@@ -304,6 +305,8 @@ export function createCardSystem(scene, cardAtlas, camPos) {
       0.08,
       0.34
     );
+    const betaScale = S <= 1 ? 0 : S === 2 ? 0.3 : S === 3 ? 0.65 : 1;
+    const betaEff = beta * betaScale;
 
     slots.forEach((slot, sIdx) => {
       // constant x step keeps spacing equal
@@ -313,7 +316,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
       const tx = u;
       const tz = -dist + archDepthGain * Math.log(Math.cosh(u / archScaleX));
       const ty = currentCfg.handY - archAng * archAng * 0.042;
-      const rY = -slopeAng + beta;
+      const rY = -slopeAng + betaEff;
       const rZ = -archAng * 0.22;
 
       const isTwin = slot.cards.length === 2;
@@ -333,7 +336,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
 
         let mesh = playerCardMeshes.get(card.id);
         if (!mesh) {
-          mesh = cardAtlas.makeCardMesh(card, scaleHandVec, true);
+          mesh = cardAtlas.makeCardMesh(card, scaleHandVec, true, true);
           mesh.rotation.order = 'YXZ';
           mesh.userData = {
             cardId: card.id,
@@ -778,12 +781,16 @@ export function createCardSystem(scene, cardAtlas, camPos) {
       camPitch,
       hoveredSlotKey,
       selectedTouchSlotKey,
-      hoveringDraw
+      hoveringDraw,
+      isMyTurn = true
     }
   ) {
     const smoothH = 1 - Math.exp(-9.5 * dt);
     const smoothHand = 1 - Math.exp(-12 * dt);
     const smoothHov = 1 - Math.exp(-16 * dt);
+
+    handDull = THREE.MathUtils.lerp(handDull, isMyTurn ? 0 : 0.085, smoothHov);
+    cardAtlas.setHandDull?.(handDull);
 
     handPivot.position.copy(liveCamPos);
     const inspectingHand = Boolean(selectedTouchSlotKey || hoveredSlotKey || draggedSlotKey);

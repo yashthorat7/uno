@@ -172,7 +172,7 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
   });
 
   it('removes turnArrow and 2D faceEmojiPlane and drives all 6 3D face emotes with clean reset', () => {
-    expect(EMOTE_DURATION_MS).toBe(7500);
+    expect(EMOTE_DURATION_MS).toBe(10000);
     const av = createFriendAvatar({ id: 'p1', name: 'Panda', seatIndex: 0, avatarConfig: {} });
     expect(av.turnArrow).toBeUndefined();
     expect(av.faceEmojiPlane).toBeUndefined();
@@ -186,7 +186,7 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
       emotes.triggerEmote(av, { type: 'face', id: em.id });
       emotes.update(0.25, list);
       expect(av.emoteId).toBe(em.id);
-      expect(av.emojiTimer).toBeCloseTo(7.25, 2);
+      expect(av.emojiTimer).toBeCloseTo(9.75, 2);
       expect(av.faceRig.brows[0].pivot.visible).toBe(true);
       expect(av.faceRig.mouth.smile.visible).toBe(false);
       if (em.id === 'sweat') {
@@ -215,7 +215,7 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
     expect(av.faceRig.drops.sweatDrop.visible).toBe(false);
 
     // expiry resets to neutral blinking face
-    emotes.update(7.5, list);
+    emotes.update(10.0, list);
     expect(av.emoteId).toBeNull();
     expect(av.emojiTimer).toBe(0);
     expect(av.emoteLockGaze).toBe(false);

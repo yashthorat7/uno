@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { FACE_EMOTES, LIMITS, MISTAKE_MODES } from '@uno/shared';
+import { EMOTE_DURATION_MS, FACE_EMOTES, LIMITS, MISTAKE_MODES, hasTwinPair } from '@uno/shared';
 import {
   CaughtSticker,
   ChevronDownIcon,
   CloseIcon,
   EmoteTriggerIcon,
-  GameEmojiIcon,
   HandDrawIcon,
   MicIcon,
   SoundIcon,
@@ -20,6 +19,7 @@ import { tapHaptic } from '@/utils/haptics.js';
 
 const KICK_R = 10.5;
 const KICK_C = 2 * Math.PI * KICK_R;
+const FLOAT_EMOTE_MS = 3400;
 
 const shortName = (n) => (n && n.length > 9 ? `${n.slice(0, 9)}…` : n || 'Player');
 
@@ -33,6 +33,7 @@ export function GameHud({ onCatch }) {
   const hasDrawn = useGameStore((s) => s.hasDrawn);
   const pendingDraw = useGameStore((s) => s.pendingDraw);
   const mergeTwins = useGameStore((s) => s.mergeTwins);
+  const unoCalled = useGameStore((s) => s.unoCalled);
   const podium = useGameStore((s) => s.podium);
   const over = useGameStore((s) => s.over);
   const activeVote = useGameStore((s) => s.activeVote);
@@ -53,10 +54,12 @@ export function GameHud({ onCatch }) {
 
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [actOpen, setActOpen] = useState(false);
+  const [activeEmote, setActiveEmote] = useState(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const voiceWrapRef = useRef(null);
   const actWrapRef = useRef(null);
+  const emoteTimerRef = useRef(null);
 
   const voiceCall = Boolean(currentRoom?.settings?.voiceCall);
   const isBotMatch = Boolean(currentRoom?.isBotMatch);
@@ -64,6 +67,8 @@ export function GameHud({ onCatch }) {
   const isMyTurn = turnSeatId === myId && !over && podium.length === 0;
   const hasTurnTimer = turnLimit > 0 && Boolean(turnExpiresAt) && !over && podium.length === 0;
   const spectating = over || podium.length > 0 || hand.length === 0;
+  const canCallUno = hand.length === 2 && !unoCalled && !over;
+  const canTwin = !over && hasTwinPair(hand);
 
   useEffect(() => {
     const onDown = (e) => {
@@ -73,6 +78,19 @@ export function GameHud({ onCatch }) {
     document.addEventListener('pointerdown', onDown);
     return () => document.removeEventListener('pointerdown', onDown);
   }, []);
+
+  useEffect(() => {
+    return () => clearTimeout(emoteTimerRef.current);
+  }, []);
+
+  function spawnFloatingEmote(face) {
+    clearTimeout(emoteTimerRef.current);
+    const uid = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setActiveEmote({ uid, glyph: face.glyph });
+    emoteTimerRef.current = setTimeout(() => {
+      setActiveEmote((cur) => (cur?.uid === uid ? null : cur));
+    }, FLOAT_EMOTE_MS);
+  }
 
   useEffect(() => {
     const needVoteAnim = voiceOpen && activeVote?.expiresAt;
@@ -308,6 +326,24 @@ export function GameHud({ onCatch }) {
         </div>
       )}
 
+      {/* bottom-right floating active self-emote */}
+      {!spectating && activeEmote && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed right-[max(8px,calc(env(safe-area-inset-right)-4px))] bottom-[max(58px,calc(env(safe-area-inset-bottom)+46px))] sm:right-2.5 sm:bottom-[60px] z-30 w-[46px] flex justify-center"
+        >
+          <span
+            key={activeEmote.uid}
+            style={{ animationDuration: `${FLOAT_EMOTE_MS}ms` }}
+            className="animate-emote-rise absolute bottom-0 inline-flex items-center justify-center select-none"
+          >
+            <span className="animate-emote-pop text-[36px] sm:text-[40px] leading-none">
+              {activeEmote.glyph}
+            </span>
+          </span>
+        </div>
+      )}
+
       {/* bottom-right compact glass stickers + 2-column emojis */}
       {!spectating && (
         <div
@@ -325,11 +361,14 @@ export function GameHud({ onCatch }) {
                     onClick={() => {
                       tapHaptic(6);
                       sendEmote({ type: 'face', id: face.id, glyph: face.glyph });
+                      spawnFloatingEmote(face);
                       setActOpen(false);
                     }}
-                    className="h-7 rounded-[9px] bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center text-white/85 cursor-pointer outline-none active:scale-90 transition-transform"
+                    className="h-7 rounded-[9px] bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-transform"
                   >
-                    <GameEmojiIcon id={face.id} />
+                    <span aria-hidden="true" className="text-[19px] leading-none select-none">
+                      {face.glyph}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -340,6 +379,7 @@ export function GameHud({ onCatch }) {
                   aria-label="Twin"
                   aria-pressed={mergeTwins}
                   onClick={() => {
+                    if (!canTwin && !mergeTwins) return;
                     toggleMergeTwins();
                     setActOpen(false);
                   }}
@@ -367,6 +407,7 @@ export function GameHud({ onCatch }) {
                   type="button"
                   aria-label="UNO"
                   onClick={() => {
+                    if (!canCallUno) return;
                     callUno();
                     setActOpen(false);
                   }}
