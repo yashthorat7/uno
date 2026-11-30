@@ -21,9 +21,11 @@ describe('unoEngine & shoe rules', () => {
   });
 
   it('scales shoe decks so cards always have draw reserve', () => {
+    expect(createShoe(2, 5)).toHaveLength(108);
     expect(createShoe(5, 7)).toHaveLength(108);
+    expect(createShoe(6, 7)).toHaveLength(216);
     expect(createShoe(8, 10)).toHaveLength(216);
-    expect(createShoe(10, 15)).toHaveLength(324);
+    expect(createShoe(10, 15)).toHaveLength(216);
   });
 
   it('filters hidden hands cleanly per player snapshot', () => {
@@ -120,12 +122,33 @@ describe('unoEngine & shoe rules', () => {
     match.dispose();
   });
 
-  it('validates twin-merge eligibility on identical non-wild cards', () => {
+  it('validates twin-merge eligibility on identical non-wild cards including special cards', () => {
     expect(
       canTwinMerge({ id: 1, color: 'red', value: '5' }, { id: 2, color: 'red', value: '5' })
     ).toBe(true);
     expect(
+      canTwinMerge({ id: 1, color: 'red', value: 'skip' }, { id: 2, color: 'red', value: 'skip' })
+    ).toBe(true);
+    expect(
+      canTwinMerge(
+        { id: 1, color: 'blue', value: 'reverse' },
+        { id: 2, color: 'blue', value: 'reverse' }
+      )
+    ).toBe(true);
+    expect(
+      canTwinMerge({ id: 1, color: 'green', value: '+2' }, { id: 2, color: 'green', value: '+2' })
+    ).toBe(true);
+    expect(
+      canTwinMerge({ id: 1, color: 'red', value: '+2' }, { id: 2, color: 'blue', value: '+2' })
+    ).toBe(false);
+    expect(
       canTwinMerge({ id: 1, color: 'wild', value: 'wild' }, { id: 2, color: 'wild', value: 'wild' })
+    ).toBe(false);
+    expect(
+      canTwinMerge(
+        { id: 1, color: 'wild', value: 'wild4' },
+        { id: 2, color: 'wild', value: 'wild4' }
+      )
     ).toBe(false);
     expect(
       canTwinMerge({ id: 1, color: 'red', value: '5' }, { id: 1, color: 'red', value: '5' })
@@ -554,5 +577,76 @@ describe('unoEngine & shoe rules', () => {
     expect(snap.history.some((h) => h.playerId === 'p1')).toBe(false);
 
     match.dispose();
+  });
+
+  it('applies twin special card effects for skip, reverse, and +2', () => {
+    const fourSeats = [
+      ...SEATS,
+      { id: 'p4', name: 'Four', slot: 3, isHost: false, ready: true, connected: true }
+    ];
+    const match = createUnoMatch(
+      fourSeats,
+      { ...DEFAULT_ROOM_SETTINGS, stackDraw: true, startingCards: 6, turnTimeout: 0 },
+      { startSeatId: 'p1' }
+    );
+    const activeColor = match.getSnapshotFor('p1').activeColor;
+
+    const p1Hand = match.getHand('p1');
+    p1Hand.length = 0;
+    p1Hand.push(
+      { id: 961, color: activeColor, value: 'skip' },
+      { id: 962, color: activeColor, value: 'skip' },
+      { id: 963, color: activeColor, value: 'reverse' },
+      { id: 964, color: activeColor, value: 'reverse' },
+      { id: 965, color: activeColor, value: '+2' },
+      { id: 966, color: activeColor, value: '+2' }
+    );
+
+    // twin skip skips two seats (p2 and p3 -> p4)
+    const skipRes = match.playCards('p1', { cardIds: [961, 962] });
+    expect(skipRes.status).toBe('ok');
+    expect(skipRes.twinCount).toBe(2);
+    expect(skipRes.turnSeatId).toBe('p4');
+
+    const p4Hand = match.getHand('p4');
+    p4Hand.length = 0;
+    p4Hand.push(
+      { id: 967, color: activeColor, value: 'reverse' },
+      { id: 968, color: activeColor, value: 'reverse' }
+    );
+
+    // twin reverse flips direction twice (stays +1 -> p1)
+    const revRes = match.playCards('p4', { cardIds: [967, 968] });
+    expect(revRes.status).toBe('ok');
+    expect(revRes.direction).toBe(1);
+    expect(revRes.turnSeatId).toBe('p1');
+
+    // twin +2 adds +4 to pendingDraw when stackDraw is enabled
+    const plus2Res = match.playCards('p1', { cardIds: [965, 966] });
+    expect(plus2Res.status).toBe('ok');
+    expect(plus2Res.pendingDraw).toBe(4);
+    expect(plus2Res.turnSeatId).toBe('p2');
+    match.dispose();
+
+    // twin +2 without stackDraw deals 4 cards to victim and skips them
+    const noStack = createUnoMatch(
+      fourSeats,
+      { ...DEFAULT_ROOM_SETTINGS, stackDraw: false, startingCards: 4, turnTimeout: 0 },
+      { startSeatId: 'p1' }
+    );
+    const nsColor = noStack.getSnapshotFor('p1').activeColor;
+    const nsHand = noStack.getHand('p1');
+    nsHand.length = 0;
+    nsHand.push(
+      { id: 971, color: nsColor, value: '+2' },
+      { id: 972, color: nsColor, value: '+2' },
+      { id: 973, color: nsColor, value: '1' }
+    );
+    const nsRes = noStack.playCards('p1', { cardIds: [971, 972] });
+    expect(nsRes.status).toBe('ok');
+    expect(nsRes.victimId).toBe('p2');
+    expect(nsRes.victimDrawnCount).toBe(4);
+    expect(nsRes.turnSeatId).toBe('p3');
+    noStack.dispose();
   });
 });

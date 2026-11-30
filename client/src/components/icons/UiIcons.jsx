@@ -37,6 +37,7 @@ export const FirstUserPointer = makeIcon(
   'FirstUserPointer'
 );
 export const PencilIcon = makeIcon('icons/pencil.svg', 'w-4 h-4', 'PencilIcon');
+export const DiceIcon = makeIcon('icons/dice.svg', 'w-5 h-5', 'DiceIcon');
 export const GyroIcon = makeIcon('icons/device-phone-mobile.svg', 'w-5 h-5', 'GyroIcon');
 export const InfoIcon = makeIcon('icons/information-circle.svg', 'w-6 h-6', 'InfoIcon');
 export const ShareIcon = makeIcon('icons/share.svg', 'w-[18px] h-[18px]', 'ShareIcon');

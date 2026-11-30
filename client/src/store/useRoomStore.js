@@ -13,6 +13,7 @@ import { createBotMatch, stopBotMatch } from '@/game/botMatch.js';
 import { emitSocket } from '@/net/socket.js';
 import { setVoiceMuted, syncSpeakerSuppression } from '@/net/voiceClient.js';
 import { useGameStore } from '@/store/useGameStore.js';
+import { useProfileStore } from '@/store/useProfileStore.js';
 import { eventBus } from '@/utils/eventBus.js';
 import {
   clearLastRoom,
@@ -193,13 +194,15 @@ export const useRoomStore = create((set, get) => ({
       get().seats.map((s) => ({ ...s })),
       nextRoomSize
     );
+    const nextSettings = { ...cur, ...patch, roomSize: nextRoomSize };
     set({
       seats: nextSeats,
       currentRoom: {
         ...room,
-        settings: { ...cur, ...patch, roomSize: nextRoomSize }
+        settings: nextSettings
       }
     });
+    useProfileStore.getState().updateRoomPrefs({ ...patch, roomSize: nextRoomSize });
     emitSocket(EVENTS.ROOM_UPDATE_SETTINGS, patch);
   },
 

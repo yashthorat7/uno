@@ -320,12 +320,12 @@ export function createUnoMatchState(
     let victimDrawnCount = 0;
 
     if (lastCard.value === 'reverse') {
-      if (getActivePlayerIds().length === 2) steps = 2;
-      else direction = -direction;
+      if (getActivePlayerIds().length === 2) steps = 1 + cards.length;
+      else if (cards.length % 2 === 1) direction = -direction;
     } else if (lastCard.value === 'skip') {
-      steps = 2;
+      steps = 1 + cards.length;
     } else if (lastCard.value === '+2' || lastCard.value === 'wild4') {
-      const amt = lastCard.value === '+2' ? 2 : 4;
+      const amt = lastCard.value === '+2' ? 2 * cards.length : 4;
       if (settings.stackDraw) {
         pendingDraw += amt;
         steps = 1;

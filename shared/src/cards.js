@@ -1,10 +1,14 @@
-import { LIMITS, MISTAKE_MODES, UNO_COLORS } from './constants.js';
+import { MISTAKE_MODES, UNO_COLORS } from './constants.js';
 
 export const NUMBER_VALUES = Object.freeze(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
 export const ACTION_VALUES = Object.freeze(['skip', 'reverse', '+2']);
 export const WILD_VALUES = Object.freeze(['wild', 'wild4']);
 
-const NUMBER_SET = new Set(NUMBER_VALUES);
+const TWINNABLE_SET = new Set([...NUMBER_VALUES, ...ACTION_VALUES]);
+
+export function isTwinEligible(card) {
+  return Boolean(card && card.color !== 'wild' && TWINNABLE_SET.has(card.value));
+}
 
 export function shuffleCards(cards) {
   for (let i = cards.length - 1; i > 0; i--) {
@@ -33,8 +37,8 @@ export function createDeck(startId = 1) {
   return deck;
 }
 
-export function getDeckCount(playerCount, startingCards) {
-  return Math.max(1, Math.ceil((playerCount * startingCards) / LIMITS.DECK_DEAL_CAP));
+export function getDeckCount(playerCount) {
+  return playerCount > 5 ? 2 : 1;
 }
 
 export function createShoe(playerCount, startingCards) {
@@ -83,8 +87,7 @@ export function isPlayLegalForSettings(card, topCard, activeColor, pendingDraw, 
 }
 
 export function canTwinMerge(first, second) {
-  if (!first || !second || first.id === second.id) return false;
-  if (first.color === 'wild' || !NUMBER_SET.has(first.value)) return false;
+  if (!isTwinEligible(first) || !isTwinEligible(second) || first.id === second.id) return false;
   return first.color === second.color && first.value === second.value;
 }
 
@@ -92,7 +95,7 @@ export function hasTwinPair(hand) {
   if (!Array.isArray(hand) || hand.length < 2) return false;
   const seen = new Set();
   for (const card of hand) {
-    if (!card || card.color === 'wild' || !NUMBER_SET.has(card.value)) continue;
+    if (!isTwinEligible(card)) continue;
     const key = `${card.color}_${card.value}`;
     if (seen.has(key)) return true;
     seen.add(key);

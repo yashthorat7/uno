@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LIMITS, canTwinMerge } from '@uno/shared';
+import { LIMITS, isTwinEligible } from '@uno/shared';
 import {
   HIT_PLANE_MAT,
   SCALE_TABLE,
@@ -36,7 +36,7 @@ export function buildPlayerSlots(hand, mergeMode) {
   const slots = [];
   const twinMap = new Map();
   for (const card of hand) {
-    if (card.color !== 'wild' && canTwinMerge(card, { ...card, id: -1 })) {
+    if (isTwinEligible(card)) {
       const k = `${card.color}_${card.value}`;
       const existing = twinMap.get(k);
       if (existing && existing.cards.length === 1) {

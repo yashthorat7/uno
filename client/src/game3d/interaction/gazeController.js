@@ -390,8 +390,11 @@ export function createGazeController(camera) {
     const totalSeats = avatars.length + 1;
     for (const av of avatars) {
       if (!headGazeReady) {
+        av.gazeYaw = 0;
+        av.gazePitch = 0;
+        av.gazeRoll = 0;
         av.headGrp.rotation.set(0, 0, 0);
-        if ((av.emojiTimer || 0) <= 0 && !av.emoteLockGaze) {
+        if ((av.emojiTimer || 0) <= 0) {
           stepBlink(av, dt, av.eyeGrps, 7.5);
         } else if ((av.emojiTimer || 0) > 0 && av.blinkProg > 0) {
           av.blinkProg = 0;
@@ -428,33 +431,25 @@ export function createGazeController(camera) {
       const emY = av.emoteHeadYaw || 0;
       const emX = av.emoteHeadPitch || 0;
       const emZ = av.emoteHeadRoll || 0;
-      if (av.emoteLockGaze) {
-        targetHeadY = 0;
-        targetHeadX = 0;
-      }
 
       // tilt head toward opposite shoulder for expression
       const avExcessYaw = Math.max(0, Math.abs(targetHeadY) - AVATAR_ROLL_THRESHOLD);
-      const targetHeadZ =
-        !av.emoteLockGaze && avExcessYaw > 0 ? Math.sign(targetHeadY) * avExcessYaw * 0.28 : 0;
+      const targetHeadZ = avExcessYaw > 0 ? Math.sign(targetHeadY) * avExcessYaw * 0.28 : 0;
 
-      av.headGrp.rotation.y = THREE.MathUtils.lerp(
-        av.headGrp.rotation.y,
-        targetHeadY + emY,
-        headSmooth
-      );
-      av.headGrp.rotation.x = THREE.MathUtils.lerp(
-        av.headGrp.rotation.x,
-        targetHeadX + emX,
-        headSmooth
-      );
-      av.headGrp.rotation.z = THREE.MathUtils.lerp(
-        av.headGrp.rotation.z,
-        targetHeadZ + emZ,
-        headSmooth
-      );
+      // smooth gaze anchor separately so fast emote shakes play unattenuated around it
+      const curGazeY = Number.isFinite(av.gazeYaw) ? av.gazeYaw : av.headGrp.rotation.y;
+      const curGazeX = Number.isFinite(av.gazePitch) ? av.gazePitch : av.headGrp.rotation.x;
+      const curGazeZ = Number.isFinite(av.gazeRoll) ? av.gazeRoll : av.headGrp.rotation.z;
 
-      if ((av.emojiTimer || 0) <= 0 && !av.emoteLockGaze) {
+      av.gazeYaw = THREE.MathUtils.lerp(curGazeY, targetHeadY, headSmooth);
+      av.gazePitch = THREE.MathUtils.lerp(curGazeX, targetHeadX, headSmooth);
+      av.gazeRoll = THREE.MathUtils.lerp(curGazeZ, targetHeadZ, headSmooth);
+
+      av.headGrp.rotation.y = av.gazeYaw + emY;
+      av.headGrp.rotation.x = av.gazePitch + emX;
+      av.headGrp.rotation.z = av.gazeRoll + emZ;
+
+      if ((av.emojiTimer || 0) <= 0) {
         stepBlink(av, dt, av.eyeGrps, 7.5);
       } else if ((av.emojiTimer || 0) > 0 && av.blinkProg > 0) {
         av.blinkProg = 0;

@@ -64,10 +64,12 @@ function expandItemRows(item) {
   if (item.action === 'wrong') {
     const wrongPrefix = item.twinCount > 1 ? 'Threw twin' : 'Threw';
     const penText =
-      item.reason === 'failed_uno'
-        ? 'Failed UNO penalty'
-        : item.stackPenalty > 0
-          ? 'Stack + wrong penalty'
+      item.stackPenalty > 0
+        ? item.reason === 'failed_uno'
+          ? 'Stack + wrong + failed UNO'
+          : 'Stack + wrong penalty'
+        : item.reason === 'failed_uno'
+          ? 'Wrong card + failed UNO'
           : 'Wrong card penalty';
     const penVal = formatPenalty(item.penalty);
     return [
@@ -88,7 +90,9 @@ function expandItemRows(item) {
           ? item.byPlayer
             ? `Hit by ${item.byPlayer}`
             : 'Draw penalty'
-          : 'Table penalty';
+          : item.reason === 'table_vote'
+            ? 'Table vote penalty'
+            : 'Table penalty';
     return [{ id: item.id, kind: 'penalty', text: label, item }];
   }
   if (item.action === 'caught') {

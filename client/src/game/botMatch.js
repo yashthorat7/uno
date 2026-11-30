@@ -2,7 +2,6 @@ import {
   CUTE_ANIMAL_NAMES,
   DEFAULT_ROOM_SETTINGS,
   LIMITS,
-  MISTAKE_MODES,
   UNO_COLORS,
   canTwinMerge,
   clampInt,
@@ -15,6 +14,8 @@ import {
 } from '@uno/shared';
 import { eventBus } from '@/utils/eventBus.js';
 
+const THINK_BIASES = ['aggressive', 'saver', 'balanced'];
+
 function pickUniqueBotNames(count, excludeName) {
   const blocked = (excludeName || '').trim().toLowerCase();
   const pool = CUTE_ANIMAL_NAMES.filter((n) => n.toLowerCase() !== blocked);
@@ -25,30 +26,131 @@ function pickUniqueBotNames(count, excludeName) {
   return Array.from({ length: count }, (_, i) => pool[i % pool.length]);
 }
 
+function createBotTraits(seats) {
+  const traits = new Map();
+  for (const s of seats) {
+    if (!s.isBot) continue;
+    traits.set(s.id, {
+      unoRemember: 0.62 + Math.random() * 0.24,
+      catchChance: 0.5 + Math.random() * 0.32,
+      catchDelayMs: 950 + Math.random() * 1450,
+      paceMs: 950 + Math.random() * 1150,
+      thinkBias: THINK_BIASES[Math.floor(Math.random() * THINK_BIASES.length)]
+    });
+  }
+  return traits;
+}
+
+function maybeEmitBotEmote(botId, emoteId, chance = 0.35) {
+  if (!botId || Math.random() >= chance) return;
+  eventBus.emit('avatar:emote', { playerId: botId, id: emoteId });
+}
+
 function pickBotWildColor(hand) {
   const tally = { red: 0, yellow: 0, green: 0, blue: 0 };
   for (const c of hand) {
     if (c.color !== 'wild') tally[c.color]++;
   }
-  return UNO_COLORS.reduce((best, col) => (tally[col] > tally[best] ? col : best), 'red');
+  let bestCount = -1;
+  let tied = [];
+  for (const col of UNO_COLORS) {
+    if (tally[col] > bestCount) {
+      bestCount = tally[col];
+      tied = [col];
+    } else if (tally[col] === bestCount) {
+      tied.push(col);
+    }
+  }
+  return tied[Math.floor(Math.random() * tied.length)] || 'red';
 }
 
-function pickBotPlay(hand, top, activeColor, fullFreedom) {
-  const legal = hand.filter((c) => (fullFreedom ? true : isLegalPlay(c, top, activeColor)));
-  if (legal.length === 0) return null;
+function pickBotStackCard(hand, top, pendingDraw, settings) {
+  const stackable = hand.filter((c) => isStackPlayable(c, top, pendingDraw, settings));
+  if (stackable.length === 0) return null;
+  const plusTwo = stackable.find((c) => c.value === '+2');
+  return plusTwo || stackable[0];
+}
 
-  const colored = legal.filter((c) => c.color !== 'wild');
-  if (colored.length > 0) {
-    for (const card of colored) {
-      const twin = hand.find((c) => canTwinMerge(card, c));
-      if (twin) return { card, ids: [card.id, twin.id] };
-    }
-    return { card: colored[0], ids: [colored[0].id] };
+function cardNumericWeight(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 10;
+}
+
+function scorePlayCandidate(candidate, hand, { nextCount, activeCount, trait }) {
+  const playedSet = new Set(candidate.ids);
+  const remaining = hand.filter((c) => !playedSet.has(c.id));
+  const card = candidate.card;
+
+  if (remaining.length === 0) return 1000;
+
+  let score = 0;
+  if (candidate.ids.length === 2) score += 22;
+
+  if (remaining.length === 1) {
+    const last = remaining[0];
+    if (last.color === 'wild') score += 35;
+    else if (card.color !== 'wild' && last.color === card.color) score += 16;
   }
 
-  const regularWild = legal.find((c) => c.value === 'wild');
-  const chosen = regularWild || legal[0];
-  return { card: chosen, ids: [chosen.id] };
+  const colorCounts = { red: 0, yellow: 0, green: 0, blue: 0 };
+  for (const c of remaining) {
+    if (c.color !== 'wild') colorCounts[c.color]++;
+  }
+  if (card.color !== 'wild') {
+    score += colorCounts[card.color] * 3;
+  }
+
+  const isAttack = card.value === '+2' || card.value === 'wild4' || card.value === 'skip';
+  const isEffectiveReverse = card.value === 'reverse' && activeCount === 2;
+  if (nextCount <= 2) {
+    if (card.value === 'wild4' || card.value === '+2') score += 38;
+    else if (card.value === 'skip' || isEffectiveReverse) score += 30;
+    else if (card.value === 'reverse' && activeCount > 2) score += 18;
+  } else if (trait?.thinkBias === 'aggressive' && isAttack) {
+    score += 10;
+  } else if (trait?.thinkBias === 'saver') {
+    if (card.color === 'wild') score -= 18;
+    else if (isAttack) score -= 8;
+  }
+
+  if (card.value === 'wild4') score -= 10;
+  else if (card.value === 'wild') score -= 6;
+  else score += cardNumericWeight(card.value) * 0.6;
+
+  return score + Math.random() * 2;
+}
+
+function pickBotPlay(hand, top, activeColor, context) {
+  const legal = hand.filter((c) => isLegalPlay(c, top, activeColor));
+  if (legal.length === 0) return null;
+
+  const candidates = [];
+  const seenTwins = new Set();
+
+  for (const card of legal) {
+    if (card.color !== 'wild') {
+      const twin = hand.find((c) => canTwinMerge(card, c));
+      if (twin) {
+        const key = `${card.color}_${card.value}`;
+        if (!seenTwins.has(key)) {
+          seenTwins.add(key);
+          candidates.push({ card, ids: [card.id, twin.id] });
+        }
+      }
+    }
+    candidates.push({ card, ids: [card.id] });
+  }
+
+  let best = candidates[0];
+  let bestScore = -Infinity;
+  for (const cand of candidates) {
+    const s = scorePlayCandidate(cand, hand, context);
+    if (s > bestScore) {
+      bestScore = s;
+      best = cand;
+    }
+  }
+  return best;
 }
 
 let activeBotMatch = null;
@@ -81,7 +183,6 @@ export function createBotMatch({
     LIMITS.MAX_PLAYERS,
     DEFAULT_ROOM_SETTINGS.roomSize
   );
-  const fullFreedom = matchSettings.mistakeMode === MISTAKE_MODES.FULL_FREEDOM;
 
   const seats = [
     createSeat({
@@ -106,10 +207,13 @@ export function createBotMatch({
     );
   }
 
+  const botTraits = createBotTraits(seats);
+  let currentDirection = 1;
   let botTimer = null;
   let unoTimer = null;
 
   function emitHumanDelta(res) {
+    if (res.direction !== undefined) currentDirection = res.direction;
     const clean = { ...res };
     delete clean.affectedIds;
     onDelta({
@@ -131,13 +235,30 @@ export function createBotMatch({
     unoTimer = null;
     const vulnId = res?.unoVulnerableId;
     if (!vulnId || match.isOver()) return;
-    if (vulnId === playerId) {
-      unoTimer = setTimeout(() => {
-        if (match.isOver() || match.getUnoVulnerableId() !== playerId) return;
-        const catcher = seats.find((s) => s.id !== playerId && match.getHand(s.id).length > 0);
-        if (catcher) dispatchCatchUno(catcher.id);
-      }, 0);
+
+    const candidates = seats.filter(
+      (s) => s.isBot && s.id !== vulnId && match.getHand(s.id).length > 0
+    );
+    if (candidates.length === 0) return;
+
+    // shuffle so a different bot notices each time instead of always bot_1
+    for (let i = candidates.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
     }
+
+    const catcher = candidates.find((s) => {
+      const trait = botTraits.get(s.id);
+      return Math.random() < (trait?.catchChance ?? 0.65);
+    });
+    if (!catcher) return;
+
+    const delay = (botTraits.get(catcher.id)?.catchDelayMs ?? 1400) + Math.random() * 550;
+    unoTimer = setTimeout(() => {
+      unoTimer = null;
+      if (match.isOver() || match.getUnoVulnerableId() !== vulnId) return;
+      dispatchCatchUno(catcher.id);
+    }, delay);
   }
 
   function scheduleNextBotTurn(extraDelayMs = 0) {
@@ -146,10 +267,12 @@ export function createBotMatch({
     if (match.isOver()) return;
     const turnId = match.getTurnSeatId();
     if (turnId && turnId !== playerId) {
+      const trait = botTraits.get(turnId);
+      const basePace = trait?.paceMs ?? 1400;
       const pendingExtra = match.getPendingDraw() > 0 ? 750 : 0;
       botTimer = setTimeout(
         () => runBotTurn(turnId),
-        1000 + Math.random() * 2600 + extraDelayMs + pendingExtra
+        basePace + Math.random() * 1400 + extraDelayMs + pendingExtra
       );
     }
   }
@@ -170,14 +293,27 @@ export function createBotMatch({
       return;
     }
     emitHumanDelta(res);
+
+    if (res.unoVulnerableId && res.unoVulnerableId !== playerId) {
+      maybeEmitBotEmote(res.unoVulnerableId, 'sweat', 0.35);
+    } else if (res.card?.value === 'wild4' && actorId !== playerId) {
+      maybeEmitBotEmote(actorId, 'laugh', 0.3);
+    }
+    if (res.victimId && res.victimId !== playerId) {
+      maybeEmitBotEmote(res.victimId, Math.random() < 0.5 ? 'angry' : 'sweat', 0.4);
+    }
+
     scheduleUnoReaction(res);
-    scheduleNextBotTurn(res.unoVulnerableId ? 1400 : 0);
+    scheduleNextBotTurn(res.unoVulnerableId ? 1500 : 0);
   }
 
   function dispatchDraw(actorId) {
     const res = match.draw(actorId);
     if (!res) return null;
     emitHumanDelta(res);
+    if (actorId !== playerId && res.drawnCount >= 2) {
+      maybeEmitBotEmote(actorId, 'sweat', 0.35);
+    }
     scheduleNextBotTurn();
     return res;
   }
@@ -208,7 +344,43 @@ export function createBotMatch({
 
   function dispatchCatchUno(catcherId) {
     const res = match.catchUno(catcherId);
-    if (res) emitHumanDelta(res);
+    if (!res) return;
+    emitHumanDelta(res);
+    if (catcherId !== playerId) {
+      maybeEmitBotEmote(catcherId, 'laugh', 0.45);
+    }
+    if (res.actorId && res.actorId !== playerId) {
+      maybeEmitBotEmote(res.actorId, 'sweat', 0.5);
+    }
+  }
+
+  function getBotPlayContext(botId) {
+    const active = match.getActivePlayerIds();
+    const idx = active.indexOf(botId);
+    const nextId =
+      idx >= 0 && active.length > 1
+        ? active[(idx + currentDirection + active.length) % active.length]
+        : null;
+    return {
+      nextCount: nextId ? match.getHand(nextId).length : 7,
+      activeCount: active.length,
+      trait: botTraits.get(botId)
+    };
+  }
+
+  function maybeCallBotUno(botId, remainingCount) {
+    if (remainingCount !== 1) return;
+    const chance = botTraits.get(botId)?.unoRemember ?? 0.74;
+    if (Math.random() < chance) dispatchCallUno(botId);
+  }
+
+  function executeBotChoice(botId, hand, choice) {
+    const remaining = hand.filter((c) => !choice.ids.includes(c.id));
+    maybeCallBotUno(botId, remaining.length);
+    dispatchPlay(botId, {
+      cardIds: choice.ids,
+      wildColor: choice.card.color === 'wild' ? pickBotWildColor(remaining) : null
+    });
   }
 
   function runBotTurn(botId) {
@@ -219,28 +391,19 @@ export function createBotMatch({
     const pendingDraw = match.getPendingDraw();
 
     if (pendingDraw > 0) {
-      const stackCard = hand.find((c) => isStackPlayable(c, top, pendingDraw, matchSettings));
+      const stackCard = pickBotStackCard(hand, top, pendingDraw, matchSettings);
       if (stackCard) {
-        if (hand.length === 2 && Math.random() < 0.88) dispatchCallUno(botId);
-        dispatchPlay(botId, {
-          cardIds: [stackCard.id],
-          wildColor: stackCard.color === 'wild' ? pickBotWildColor(hand) : null
-        });
+        executeBotChoice(botId, hand, { card: stackCard, ids: [stackCard.id] });
         return;
       }
       dispatchDraw(botId);
       return;
     }
 
-    const choice = pickBotPlay(hand, top, activeColor, fullFreedom);
+    const context = getBotPlayContext(botId);
+    const choice = pickBotPlay(hand, top, activeColor, context);
     if (choice) {
-      if (hand.length - choice.ids.length === 1 && Math.random() < 0.88) {
-        dispatchCallUno(botId);
-      }
-      dispatchPlay(botId, {
-        cardIds: choice.ids,
-        wildColor: choice.card.color === 'wild' ? pickBotWildColor(hand) : null
-      });
+      executeBotChoice(botId, hand, choice);
       return;
     }
 
@@ -255,24 +418,20 @@ export function createBotMatch({
           updated,
           match.getTopCard(),
           match.getActiveColor(),
-          fullFreedom
+          getBotPlayContext(botId)
         );
         if (postChoice) {
-          if (updated.length - postChoice.ids.length === 1 && Math.random() < 0.88) {
-            dispatchCallUno(botId);
-          }
-          dispatchPlay(botId, {
-            cardIds: postChoice.ids,
-            wildColor: postChoice.card.color === 'wild' ? pickBotWildColor(updated) : null
-          });
+          executeBotChoice(botId, updated, postChoice);
         } else {
           dispatchPass(botId);
         }
-      }, 1000 + Math.random() * 2500);
+      }, 900 + Math.random() * 1400);
     }
   }
 
-  onSnapshot(match.getSnapshotFor(playerId), seats);
+  const initialSnap = match.getSnapshotFor(playerId);
+  currentDirection = initialSnap.direction || 1;
+  onSnapshot(initialSnap, seats);
   scheduleNextBotTurn();
 
   activeBotMatch = {
@@ -284,7 +443,9 @@ export function createBotMatch({
     penalizeTarget: (targetId) => {
       const victim = targetId || match.getLastActorId();
       if (!victim || victim === playerId) return;
-      const res = match.applyPenalty(victim);
+      const res = match.applyPenalty(victim, 'penalty', {
+        historyExtra: { reason: 'table_vote' }
+      });
       if (res) emitHumanDelta(res);
     },
     dispose: () => {

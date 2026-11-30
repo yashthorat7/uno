@@ -331,4 +331,56 @@ describe('tableIndicators ring redesign & head badge timings', () => {
     expect(ringMesh.material.color.getHex()).toBe(new THREE.Color(UNO_HEX.blue).getHex());
     indicators.dispose();
   });
+
+  it('always rotates main ring in the active spin direction without taking reverse shortcuts', () => {
+    const scene = new THREE.Scene();
+    const glow = new THREE.PointLight(0xffffff, 0, 2.6, 1.3);
+    const indicators = createTableIndicators(scene, glow);
+
+    // anticlockwise (-1) from 0 to -pi/2 must sweep +3pi/2 instead of -pi/2
+    indicators.snapPointerAngle(0);
+    let prevY = indicators.dirRingGroup.rotation.y;
+    let sawPositiveSweep = false;
+    for (let i = 0; i < 30; i++) {
+      indicators.update(0.08, i * 0.08, {
+        activeColor: 'red',
+        direction: -1,
+        targetAngle: -Math.PI / 2,
+        gameOver: false,
+        avatars: []
+      });
+      const y = indicators.dirRingGroup.rotation.y;
+      if (Math.abs(y - (-Math.PI / 2)) > 0.01 && y !== prevY) {
+        expect(y).toBeGreaterThan(prevY);
+        sawPositiveSweep = true;
+      }
+      prevY = y;
+    }
+    expect(sawPositiveSweep).toBe(true);
+    expect(indicators.dirRingGroup.rotation.y).toBeCloseTo(-Math.PI / 2, 4);
+
+    // clockwise (1) from 0 to +pi/2 must sweep -3pi/2 instead of +pi/2
+    indicators.snapPointerAngle(0);
+    prevY = indicators.dirRingGroup.rotation.y;
+    let sawNegativeSweep = false;
+    for (let i = 0; i < 30; i++) {
+      indicators.update(0.08, 3 + i * 0.08, {
+        activeColor: 'blue',
+        direction: 1,
+        targetAngle: Math.PI / 2,
+        gameOver: false,
+        avatars: []
+      });
+      const y = indicators.dirRingGroup.rotation.y;
+      if (Math.abs(y - Math.PI / 2) > 0.01 && y !== prevY) {
+        expect(y).toBeLessThan(prevY);
+        sawNegativeSweep = true;
+      }
+      prevY = y;
+    }
+    expect(sawNegativeSweep).toBe(true);
+    expect(indicators.dirRingGroup.rotation.y).toBeCloseTo(Math.PI / 2, 4);
+
+    indicators.dispose();
+  });
 });

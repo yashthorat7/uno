@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AVATAR_CATEGORIES, LIMITS, getAvailableColors, getCategoryStyleIds } from '@uno/shared';
-import { NoneIcon, PencilIcon } from '@/components/icons/index.js';
+import {
+  AVATAR_CATEGORIES,
+  EMOTE_DURATION_MS,
+  FACE_EMOTES,
+  LIMITS,
+  createRandomAvatarConfig,
+  getAvailableColors,
+  getCategoryStyleIds
+} from '@uno/shared';
+import { DiceIcon, NoneIcon, PencilIcon } from '@/components/icons/index.js';
 import { HeaderBar, PageShell } from '@/components/layout/PageShell.jsx';
 import { PatternBackdrop } from '@/components/layout/PatternBackdrop.jsx';
 import { useProfileStore } from '@/store/useProfileStore.js';
@@ -70,7 +78,7 @@ function ScrollRow({ className = '', children }) {
           dragRef.current.moved = false;
         }
       }}
-      className={`scroll-fade flex items-center justify-start overflow-x-auto px-7 py-0.5 ${className}`}
+      className={`scroll-fade min-w-0 w-full flex items-center justify-start overflow-x-auto px-7 py-0.5 ${className}`}
     >
       {children}
     </div>
@@ -87,10 +95,12 @@ export function AvatarPage({ onBack }) {
   const [draftName, setDraftName] = useState(name);
   const [stageReady, setStageReady] = useState(false);
   const [thumbs, setThumbs] = useState({});
+  const [activeEmote, setActiveEmote] = useState(null);
 
   const stageRef = useRef(null);
   const previewRef = useRef(null);
   const thumbRendererRef = useRef(null);
+  const emoteTimerRef = useRef(null);
   const measureRef = useRef(null);
   const inputRef = useRef(null);
 
@@ -127,12 +137,25 @@ export function AvatarPage({ onBack }) {
 
     return () => {
       mounted = false;
+      clearTimeout(emoteTimerRef.current);
       previewRef.current = null;
       thumbRendererRef.current = null;
       instance?.dispose();
       thumbInst?.dispose();
     };
   }, []);
+
+  function handleToggleEmote(id) {
+    tapHaptic(6);
+    clearTimeout(emoteTimerRef.current);
+    const active = previewRef.current?.triggerEmote(id);
+    if (active) {
+      setActiveEmote(id);
+      emoteTimerRef.current = setTimeout(() => setActiveEmote(null), EMOTE_DURATION_MS);
+    } else {
+      setActiveEmote(null);
+    }
+  }
 
   useEffect(() => {
     previewRef.current?.updateConfig(avatarConfig);
@@ -155,10 +178,10 @@ export function AvatarPage({ onBack }) {
     const nextMap = {};
     for (const idx of styleIndices) {
       if (idx === 0) continue;
-      nextMap[idx] = renderer.renderPreset(cat.id, idx);
+      nextMap[idx] = renderer.renderPreset(cat.id, idx, curSlot.c);
     }
     setThumbs(nextMap);
-  }, [stageReady, cat.id, hidePresetsRow, styleIndices]);
+  }, [stageReady, cat.id, hidePresetsRow, styleIndices, curSlot.c]);
 
   function commitName() {
     const trimmed = draftName.trim();
@@ -223,18 +246,53 @@ export function AvatarPage({ onBack }) {
               </button>
             </div>
           }
+          rightSlot={
+            <button
+              type="button"
+              aria-label="Randomize Avatar"
+              onClick={() => {
+                tapHaptic(10);
+                updateAvatar(createRandomAvatarConfig());
+              }}
+              className="w-[46px] h-[46px] flex items-center justify-end text-[#1E202B] cursor-pointer outline-none active:scale-90 transition-transform duration-100"
+            >
+              <DiceIcon className="w-6 h-6" />
+            </button>
+          }
         />
 
-        <section className="relative flex-1 min-h-0 -mx-5 sm:-mx-6 my-1">
+        <section className="relative flex-1 min-h-0 min-w-0 -mx-5 sm:-mx-6 my-1">
           <div
             ref={stageRef}
             className={`w-full h-full touch-none cursor-grab active:cursor-grabbing transition-opacity duration-200 ${
               stageReady ? 'opacity-100' : 'opacity-0'
             }`}
           />
+
+          <div
+            aria-label="Preview Emotes"
+            className="absolute right-4 sm:right-6 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-1 rounded-full bg-white/85 border border-[#E3E7F0] px-1.5 py-2"
+          >
+            {FACE_EMOTES.map((em) => (
+              <button
+                key={em.id}
+                type="button"
+                aria-label={em.id}
+                aria-pressed={activeEmote === em.id}
+                onClick={() => handleToggleEmote(em.id)}
+                className={`w-8 h-8 flex items-center justify-center bg-transparent border-0 p-0 cursor-pointer outline-none select-none transition-opacity duration-150 active:opacity-55 ${
+                  activeEmote && activeEmote !== em.id ? 'opacity-50' : 'opacity-100'
+                }`}
+              >
+                <span aria-hidden="true" className="text-[21px] sm:text-[22px] leading-none">
+                  {em.glyph}
+                </span>
+              </button>
+            ))}
+          </div>
         </section>
 
-        <section className="relative z-20 flex flex-col gap-2.5 sm:gap-3 shrink-0 -mx-5 sm:-mx-6">
+        <section className="relative z-20 flex flex-col gap-2.5 sm:gap-3 shrink-0 min-w-0 -mx-5 sm:-mx-6">
           <ScrollRow className="gap-2">
             {AVATAR_CATEGORIES.map((item) => {
               const on = item.id === activeCat;
@@ -295,13 +353,13 @@ export function AvatarPage({ onBack }) {
                 })}
           </ScrollRow>
 
-          <ScrollRow className="gap-2.5 min-h-[68px] sm:min-h-[72px]">
+          <ScrollRow className="gap-2.5 min-h-[94px] sm:min-h-[100px]">
             {hidePresetsRow
               ? Array.from({ length: 8 }, (_, idx) => (
                   <div
                     key={idx}
                     aria-hidden="true"
-                    className="shrink-0 w-[64px] h-[64px] sm:w-[68px] sm:h-[68px] rounded-[16px] bg-white/45 border-2 border-[#E3E7F0]/55 pointer-events-none"
+                    className="shrink-0 w-[90px] h-[90px] sm:w-[96px] sm:h-[96px] rounded-[20px] bg-white/45 border-2 border-[#E3E7F0]/55 pointer-events-none"
                   />
                 ))
               : styleIndices.map((idx) => {
@@ -314,7 +372,7 @@ export function AvatarPage({ onBack }) {
                       type="button"
                       aria-label={idx === 0 ? 'None' : `${cat.label} style ${idx}`}
                       onClick={() => handleSelectStyle(idx)}
-                      className={`jelly shrink-0 w-[64px] h-[64px] sm:w-[68px] sm:h-[68px] rounded-[16px] p-1 overflow-hidden flex items-center justify-center cursor-pointer ${
+                      className={`jelly shrink-0 w-[90px] h-[90px] sm:w-[96px] sm:h-[96px] rounded-[20px] p-0.5 overflow-hidden flex items-center justify-center cursor-pointer ${
                         idx === 0 ? 'bg-white' : 'bg-[#E8ECF4]'
                       } ${border}`}
                     >

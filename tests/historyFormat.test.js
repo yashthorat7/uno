@@ -66,4 +66,29 @@ describe('buildHistoryTurnGroups', () => {
     ]);
     expect(groups[1].rows[1].item.value).toBe('+2');
   });
+
+  it('logs who got each penalty and why across all penalty reasons', () => {
+    const entries = [
+      { id: 'p5', player: 'Koala', playerId: 'p5', turnSeq: null, action: 'penalty', color: null, value: '+2', reason: 'table_vote' },
+      { id: 'p4', player: 'Fox', playerId: 'p4', turnSeq: null, action: 'caught', color: null, value: '+2', catcherName: 'Panda' },
+      { id: 'p3', player: 'Otter', playerId: 'p3', turnSeq: null, action: 'penalty', color: null, value: '+4', reason: 'card_draw', byPlayer: 'Koala' },
+      { id: 'p2', player: 'Bear', playerId: 'p2', turnSeq: 5, action: 'penalty', color: null, value: '+2', reason: 'failed_uno' },
+      { id: 'p1', player: 'Wolf', playerId: 'p1', turnSeq: 4, action: 'wrong', color: 'blue', value: '9', penalty: '+6', stackPenalty: 4, reason: 'failed_uno' }
+    ];
+
+    const groups = buildHistoryTurnGroups(entries, { myId: 'me', myName: 'Me' });
+    expect(groups.map((g) => [g.player, g.rows.map((r) => [r.text, r.item.value])])).toEqual([
+      ['Koala', [['Table vote penalty', '+2']]],
+      ['Fox', [['Caught by Panda', '+2']]],
+      ['Otter', [['Hit by Koala', '+4']]],
+      ['Bear', [['Failed UNO', '+2']]],
+      [
+        'Wolf',
+        [
+          ['Threw Blue 9', '9'],
+          ['Stack + wrong + failed UNO', '+6']
+        ]
+      ]
+    ]);
+  });
 });

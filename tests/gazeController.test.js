@@ -335,4 +335,56 @@ describe('gazeController gyro', () => {
 
     ctrl.dispose();
   });
+
+  it('anchors emote animations to remote look gaze without locking or damping fast shakes', () => {
+    const cam = new THREE.PerspectiveCamera();
+    const ctrl = createGazeController(cam);
+
+    const av = {
+      id: 'p2',
+      seatIndex: 1,
+      phase: 0,
+      root: new THREE.Group(),
+      headGrp: new THREE.Group(),
+      eyeGrps: [],
+      nextBlink: 5,
+      blinkProg: 0,
+      hasRemoteLook: true,
+      remoteLookYaw: -0.92,
+      remoteLookPitch: -0.18,
+      emoteHeadYaw: 0,
+      emoteHeadPitch: 0.035,
+      emoteHeadRoll: 0,
+      emoteLockGaze: false,
+      emojiTimer: 8
+    };
+
+    for (let i = 0; i < 40; i++) {
+      ctrl.update(0.05, i * 0.05, {
+        dragging: false,
+        avatars: [av],
+        focusSeatIdx: 0,
+        keys: new Set(),
+        headGazeReady: true
+      });
+    }
+
+    expect(av.headGrp.rotation.y).toBeLessThan(-0.85);
+    expect(av.headGrp.rotation.x).toBeCloseTo(-0.145, 2);
+
+    av.emoteHeadPitch = -0.12;
+    av.emoteHeadRoll = 0.08;
+    ctrl.update(0.016, 2.016, {
+      dragging: false,
+      avatars: [av],
+      focusSeatIdx: 0,
+      keys: new Set(),
+      headGazeReady: true
+    });
+
+    expect(av.headGrp.rotation.y).toBeLessThan(-0.85);
+    expect(av.headGrp.rotation.x).toBeLessThan(-0.27);
+    expect(av.headGrp.rotation.z).toBeLessThan(-0.08);
+    ctrl.dispose();
+  });
 });

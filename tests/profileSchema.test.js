@@ -56,7 +56,9 @@ describe('avatar and animal name randomizers', () => {
     ]);
     const faceCat = AVATAR_CATEGORIES.find((c) => c.id === 'face');
     expect(faceCat.hasNone).toBe(true);
-    expect(getCategoryStyleIds(faceCat)).toEqual([0, 6, 7, 8, 9, 10, 11, 12]);
+    expect(getCategoryStyleIds(faceCat)).toEqual([
+      0, 6, 7, 8, 9, 13, 14, 15, 10, 11, 16, 17, 18, 19, 12, 20, 21
+    ]);
     expect(DEFAULT_AVATAR_CONFIG.face.s).toBe(0);
 
     for (const legacyFace of [1, 2, 3, 4, 5]) {
@@ -73,6 +75,12 @@ describe('avatar and animal name randomizers', () => {
       c: '#226CE0'
     });
     expect(isEyesHiddenByFace(12)).toBe(true);
+    expect(isEyesHiddenByFace(16)).toBe(true);
+    expect(isEyesHiddenByFace(19)).toBe(true);
+    expect(isEyesHiddenByFace(20)).toBe(true);
+    expect(isEyesHiddenByFace(21)).toBe(true);
+    expect(isEyesHiddenByFace(17)).toBe(false);
+    expect(isEyesHiddenByFace(18)).toBe(false);
     expect(isEyesHiddenByFace(10)).toBe(false);
     expect(isEyesHiddenByFace(11)).toBe(false);
     expect(isEyesHiddenByFace(0)).toBe(false);

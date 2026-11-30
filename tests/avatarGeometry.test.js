@@ -49,7 +49,7 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
     expect(0.215 - maxY).toBeGreaterThan(0.025);
   });
 
-  it('keeps all 15 head presets from overlapping the eye centers', () => {
+  it('keeps all 32 head presets from overlapping the eye centers', () => {
     const headCat = AVATAR_CATEGORIES.find((c) => c.id === 'head');
     for (const s of getCategoryStyleIds(headCat)) {
       const rig = buildStylizedAvatar({ head: { s, c: '#DC3535' } });
@@ -139,6 +139,11 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
     expect(crown.isMesh).toBe(true);
     expect(crown.material.side).toBe(THREE.DoubleSide);
     expect(crown.geometry.getAttribute('position').count).toBe(60);
+    expect(createPaperCap(2)?.isMesh).toBe(true);
+    expect(createPaperCap(3)?.isMesh).toBe(true);
+    expect(createPaperCap(4)).toBeNull();
+    expect(createPaperCap(5)).toBeNull();
+    expect(createPaperCap()).toBeNull();
   });
 
   it('orients oxygenCup normals outward (+Y local -> +Z forward) with wide face rim', () => {
@@ -156,6 +161,16 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
     expect(open.faceRig.brows).toHaveLength(2);
     expect(open.faceRig.mouth.smile.visible).toBe(true);
     expect(open.faceRig.drops.sweatDrop.visible).toBe(false);
+    expect(open.faceRig.tints.cheekL).toBeUndefined();
+    expect(open.faceRig.tints.cheekR).toBeUndefined();
+
+    const glasses = buildStylizedAvatar({ face: { s: 17, c: '#1E202B' } }, { batched: true });
+    expect(glasses.faceRig.eyes).toHaveLength(2);
+    expect(glasses.hasEyesOpen).toBe(true);
+
+    const shades = buildStylizedAvatar({ face: { s: 16, c: '#1E202B' } }, { batched: true });
+    expect(shades.faceRig.eyes).toHaveLength(0);
+    expect(shades.hasEyesOpen).toBe(false);
 
     const lowerMasked = buildStylizedAvatar({ face: { s: 10, c: '#226CE0' } }, { batched: true });
     expect(lowerMasked.faceRig.eyes).toHaveLength(2);
@@ -197,13 +212,13 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
         expect(av.faceRig.eyes[0].arc.visible).toBe(true);
         expect(av.faceRig.drops.laughDropL.visible).toBe(true);
       } else if (em.id === 'stare') {
-        expect(av.emoteLockGaze).toBe(true);
+        expect(av.emoteLockGaze).toBe(false);
         expect(av.faceRig.mouth.flat.visible).toBe(true);
-      } else if (em.id === 'teeth') {
-        expect(av.faceRig.mouth.teeth.visible).toBe(true);
+      } else if (em.id === 'sus') {
+        expect(av.faceRig.mouth.flat.visible).toBe(true);
       } else if (em.id === 'angry') {
         expect(av.faceRig.mouth.frown.visible).toBe(true);
-      } else if (em.id === 'sus') {
+      } else if (em.id === 'smirk') {
         expect(av.faceRig.mouth.smirk.visible).toBe(true);
       }
     }

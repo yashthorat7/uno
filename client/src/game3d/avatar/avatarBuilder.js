@@ -7,12 +7,14 @@ import {
   disposeSceneObject
 } from '../core/scratch.js';
 import { createWebGLViewport, startVisibilityRaf, stepBlink } from '../core/viewport.js';
+import { createEmoteSystem } from '../interaction/emoteSystem.js';
 import { createSoftShadowTex, getAvatarSharedSet } from './avatarGeos.js';
 import { buildStylizedAvatar } from './avatarModel.js';
 import presets from './data/avatarPresets.json' with { type: 'json' };
 
 export function createPaperCap(rank) {
-  const pal = presets.paperCapPalettes[rank] || presets.paperCapPalettes[1];
+  const pal = presets.paperCapPalettes[rank];
+  if (!pal) return null;
   const capM = new THREE.MeshLambertMaterial({
     color: pal.color,
     emissive: pal.emissive,
@@ -110,6 +112,9 @@ export function createFriendAvatar(seat, { withGameAttachments = true } = {}) {
     remoteLookYaw: 0,
     remoteLookPitch: 0,
     hasRemoteLook: false,
+    gazeYaw: 0,
+    gazePitch: 0,
+    gazeRoll: 0,
     emojiTimer: 0,
     emoteId: null,
     emoteHeadYaw: 0,
@@ -145,6 +150,16 @@ export function createAvatarPreview(container, initialConfig) {
   scene.add(shadow);
 
   const sharedSet = buildSharedGeoSet(getAvatarSharedSet());
+  const emotes = createEmoteSystem();
+  const emoteState = {
+    faceRig: null,
+    emojiTimer: 0,
+    emoteId: null,
+    emoteHeadYaw: 0,
+    emoteHeadPitch: 0,
+    emoteHeadRoll: 0,
+    emoteLockGaze: false
+  };
   let rig = null;
   let currentCfg = sanitizeAvatarConfig(initialConfig);
   let popAmt = 0;
@@ -168,6 +183,7 @@ export function createAvatarPreview(container, initialConfig) {
         disposeSceneObject(rig.root, sharedSet);
       }
       rig = buildStylizedAvatar(currentCfg, { batched: false, pose: 'hold' });
+      emoteState.faceRig = rig.faceRig;
       scene.add(rig.root);
     }
     if (pop) popAmt = 1;
@@ -194,7 +210,7 @@ export function createAvatarPreview(container, initialConfig) {
   ro.observe(container);
   fitCamera();
 
-  const MAX_ROT = THREE.MathUtils.degToRad(60);
+  const MAX_ROT = THREE.MathUtils.degToRad(165);
   let rotY = 0.22;
   let targetY = 0.22;
   let velY = 0;
@@ -248,14 +264,16 @@ export function createAvatarPreview(container, initialConfig) {
       const bounce = Math.sin(popAmt * Math.PI);
       rig.root.scale.set(1 + bounce * 0.05, 1 - bounce * 0.035, 1 + bounce * 0.05);
 
+      emotes.update(dt, [emoteState]);
+      const emoteActive = emoteState.emojiTimer > 0;
       rig.upper.scale.y = 1 + Math.sin(sec * 2.1) * 0.014;
       rig.upper.rotation.z = Math.sin(sec * 1.05) * 0.014;
-      rig.headGrp.rotation.x = Math.sin(sec * 1.45) * 0.024;
-      rig.headGrp.rotation.y = Math.sin(sec * 0.72) * 0.052;
-      rig.headGrp.rotation.z = Math.cos(sec * 0.9) * 0.02;
+      rig.headGrp.rotation.x = Math.sin(sec * 1.45) * 0.024 + emoteState.emoteHeadPitch;
+      rig.headGrp.rotation.y = Math.sin(sec * 0.72) * 0.052 + emoteState.emoteHeadYaw;
+      rig.headGrp.rotation.z = Math.cos(sec * 0.9) * 0.02 + emoteState.emoteHeadRoll;
       rig.updateArms?.(dt, sec);
 
-      if (rig.hasEyesOpen) stepBlink(blinkState, dt, rig.eyeGrps, 8.0);
+      if (rig.hasEyesOpen && !emoteActive) stepBlink(blinkState, dt, rig.eyeGrps, 8.0);
     }
 
     renderer.render(scene, camera);
@@ -263,8 +281,18 @@ export function createAvatarPreview(container, initialConfig) {
 
   return {
     updateConfig: (cfg) => buildOrUpdate(cfg, true),
+    triggerEmote(id) {
+      if (!id || emoteState.emoteId === id) {
+        emoteState.emojiTimer = 0;
+        emotes.update(0, [emoteState]);
+        return false;
+      }
+      emotes.triggerEmote(emoteState, { type: 'face', id });
+      return true;
+    },
     dispose() {
       stopLoop();
+      emotes.dispose();
       ro.disconnect();
       dom.removeEventListener('pointerdown', onDown);
       dom.removeEventListener('pointermove', onMove);

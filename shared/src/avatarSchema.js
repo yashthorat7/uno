@@ -12,8 +12,10 @@ export const HEAD_PALETTE = mergePalettes('hair', 'hat');
 
 export const FACE_HAIR_COLORS = freezeList(P.faceHair);
 export const MASK_COLORS = freezeList(P.mask);
+export const EYEWEAR_COLORS = freezeList(P.eyewear);
+export const FACE_PROP_COLORS = freezeList(P.faceProp);
 export const OXYGEN_COLORS = freezeList(P.oxygen);
-export const FACE_PALETTE = mergePalettes('faceHair', 'mask', 'oxygen');
+export const FACE_PALETTE = mergePalettes('faceHair', 'mask', 'eyewear', 'faceProp', 'oxygen');
 
 export const TEE_COLORS = freezeList(P.tee);
 export const HOODIE_COLORS = freezeList(P.hoodie);
@@ -21,13 +23,17 @@ export const VARSITY_COLORS = freezeList(P.varsity);
 export const CARDIGAN_COLORS = freezeList(P.cardigan);
 export const OVERALL_COLORS = freezeList(P.overall);
 export const BANYAN_COLORS = freezeList(P.banyan);
+export const HAWAIIAN_COLORS = freezeList(P.hawaiian);
+export const ROBE_COLORS = freezeList(P.robe);
 export const CLOTHING_PALETTE = mergePalettes(
   'tee',
   'hoodie',
   'varsity',
   'cardigan',
   'overall',
-  'banyan'
+  'banyan',
+  'hawaiian',
+  'robe'
 );
 
 export const WRIST_PALETTE = freezeList(P.wrist);
@@ -36,10 +42,14 @@ export const TOWEL_COLORS = freezeList(P.towel);
 export const UNDERWEAR_COLORS = freezeList(P.underwear);
 export const LEGS_PALETTE = mergePalettes('pants', 'towel', 'underwear');
 
+const HAIR_HEAD_IDS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 16, 17, 18, 25, 26, 27, 28, 29, 30]);
+
 export const HEAD_META = Object.freeze([
   { id: 0, colors: null },
-  ...Array.from({ length: 8 }, (_, i) => ({ id: i + 1, colors: HAIR_PALETTE })),
-  ...Array.from({ length: 7 }, (_, i) => ({ id: i + 9, colors: HAT_PALETTE }))
+  ...Array.from({ length: 31 }, (_, idx) => {
+    const id = idx + 1;
+    return { id, colors: HAIR_HEAD_IDS.has(id) ? HAIR_PALETTE : HAT_PALETTE };
+  })
 ]);
 
 export const FACE_META = Object.freeze(
@@ -61,9 +71,18 @@ export const BODY_META = Object.freeze(
 
 export const LEGS_META = Object.freeze([
   null,
-  ...Array.from({ length: 6 }, (_, i) => ({ id: i + 1, colors: PANTS_COLORS })),
+  { id: 1, colors: PANTS_COLORS },
+  { id: 2, colors: PANTS_COLORS },
+  { id: 3, colors: PANTS_COLORS },
+  { id: 4, colors: PANTS_COLORS },
+  { id: 5, colors: PANTS_COLORS },
+  { id: 6, colors: PANTS_COLORS },
   { id: 7, colors: TOWEL_COLORS },
-  { id: 8, colors: UNDERWEAR_COLORS }
+  { id: 8, colors: UNDERWEAR_COLORS },
+  { id: 9, colors: UNDERWEAR_COLORS },
+  { id: 10, colors: PANTS_COLORS },
+  { id: 11, colors: PANTS_COLORS },
+  { id: 12, colors: PANTS_COLORS }
 ]);
 
 const META_BY_CAT = Object.freeze({
@@ -73,11 +92,28 @@ const META_BY_CAT = Object.freeze({
   legs: LEGS_META
 });
 
-const FACE_STYLE_IDS = Object.freeze([0, 6, 7, 8, 9, 10, 11, 12]);
+const HEAD_STYLE_IDS = Object.freeze([
+  0, 1, 2, 3, 4, 16, 17, 18, 5, 6, 25, 26, 27, 7, 28, 29, 8, 30, 13, 14, 19, 31, 20, 9, 21, 10, 11,
+  15, 12, 22, 23, 24
+]);
+const FACE_STYLE_IDS = Object.freeze([
+  0, 6, 7, 8, 9, 13, 14, 15, 10, 11, 16, 17, 18, 19, 12, 20, 21
+]);
+const BODY_STYLE_IDS = Object.freeze([
+  1, 2, 11, 5, 6, 4, 8, 3, 12, 7, 9, 13, 14, 15, 16, 10
+]);
+const LEGS_STYLE_IDS = Object.freeze([1, 2, 3, 10, 11, 4, 5, 8, 9, 6, 7, 12]);
 
 export const AVATAR_CATEGORIES = Object.freeze([
   { id: 'skin', label: 'Skin', colors: SKIN_PALETTE, count: 1, hasNone: false },
-  { id: 'head', label: 'Head', colors: HEAD_PALETTE, count: HEAD_META.length, hasNone: true },
+  {
+    id: 'head',
+    label: 'Head',
+    colors: HEAD_PALETTE,
+    count: HEAD_STYLE_IDS.length,
+    hasNone: true,
+    styles: HEAD_STYLE_IDS
+  },
   {
     id: 'face',
     label: 'Face',
@@ -90,11 +126,19 @@ export const AVATAR_CATEGORIES = Object.freeze([
     id: 'body',
     label: 'Top',
     colors: CLOTHING_PALETTE,
-    count: BODY_META.length - 1,
-    hasNone: false
+    count: BODY_STYLE_IDS.length,
+    hasNone: false,
+    styles: BODY_STYLE_IDS
   },
-  { id: 'wrist', label: 'Wrist', colors: WRIST_PALETTE, count: 8, hasNone: true },
-  { id: 'legs', label: 'Leg', colors: LEGS_PALETTE, count: LEGS_META.length - 1, hasNone: false }
+  { id: 'wrist', label: 'Wrist', colors: WRIST_PALETTE, count: 13, hasNone: true },
+  {
+    id: 'legs',
+    label: 'Leg',
+    colors: LEGS_PALETTE,
+    count: LEGS_STYLE_IDS.length,
+    hasNone: false,
+    styles: LEGS_STYLE_IDS
+  }
 ]);
 
 export function getCategoryStyleIds(cat) {

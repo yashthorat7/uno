@@ -3,6 +3,7 @@ import { FACE_META, sanitizeAvatarConfig } from '@uno/shared';
 import { createColorBatcher } from '../core/batchUtils.js';
 import { tmpV1, tmpV2, tmpV3, tmpV4 } from '../core/scratch.js';
 import { FORE_ARM_LEN, UPPER_ARM_LEN, getAvatarGeos, getHeadSurfaceFrame } from './avatarGeos.js';
+import { createPatternMaterial } from './avatarPatterns.js';
 import presets from './data/avatarPresets.json' with { type: 'json' };
 import { buildArticulatedArmSide, populateBody, populateLegs } from './parts/bodyParts.js';
 import { populateDynamicFace, populateFace, populateHead } from './parts/headParts.js';
@@ -16,21 +17,32 @@ function scaleHex(cssHex, mult) {
   return new THREE.Color(cssHex).multiplyScalar(mult).getHex();
 }
 
-function resolveAvatarColors(cfg, mutedDim, ghost) {
+function pickHeroCapeHex(bodyCss) {
+  const c = new THREE.Color(bodyCss);
+  if (c.r > 0.65 && c.g < 0.45) return '#1E202B';
+  return '#DC3535';
+}
+
+function resolveAvatarColors(cfg, mutedDim, ghost, mannequin = false) {
   if (ghost) return presets.ghostColorsHex;
   const bodyCol = new THREE.Color(cfg.body.c);
   const lum = bodyCol.r * 0.299 + bodyCol.g * 0.587 + bodyCol.b * 0.114;
+  const skinCss = mannequin ? '#C6CEDD' : cfg.skin.c;
+  const noseMult = mannequin ? 0.94 : 0.94;
   return {
-    skin: scaleHex(cfg.skin.c, mutedDim),
-    nose: scaleHex(cfg.skin.c, mutedDim * 0.94),
+    skin: scaleHex(skinCss, mutedDim),
+    nose: scaleHex(skinCss, mutedDim * noseMult),
     body: scaleHex(cfg.body.c, mutedDim),
     bodyTrim: scaleHex(cfg.body.c, mutedDim * (lum < 0.12 ? 0.72 : 0.84)),
     cord: scaleHex(lum > 0.55 ? '#262833' : '#F5F5F7', mutedDim),
+    tie: scaleHex(lum < 0.25 ? '#DC3535' : '#1E202B', mutedDim),
+    gold: scaleHex('#E5A93B', mutedDim),
+    heroCape: scaleHex(pickHeroCapeHex(cfg.body.c), mutedDim),
     legs: scaleHex(cfg.legs.c, mutedDim),
     legsTrim: scaleHex(cfg.legs.c, mutedDim * 0.82),
     head: scaleHex(cfg.head.c, mutedDim),
     headTrim: scaleHex(cfg.head.c, mutedDim * 0.82),
-    underHair: scaleHex('#2C1D17', mutedDim),
+    underHair: scaleHex(mannequin ? '#8C96A8' : '#2C1D17', mutedDim),
     eyes: scaleHex(cfg.eyes.c, mutedDim),
     face: scaleHex(cfg.face.c, mutedDim),
     faceTrim: scaleHex(cfg.face.c, mutedDim * 0.82),
@@ -97,13 +109,21 @@ function solveArmIK(side, arm, wristTarget) {
 
 export function buildStylizedAvatar(
   rawConfig,
-  { batched = false, mutedDim = 1, ghost = false, pose = 'hold' } = {}
+  {
+    batched = false,
+    mutedDim = 1,
+    ghost = false,
+    mannequin = false,
+    mannequinPart = null,
+    pose = 'hold'
+  } = {}
 ) {
   const cfg = sanitizeAvatarConfig(rawConfig);
   const geos = getAvatarGeos();
   const faceMeta = ghost ? null : FACE_META[cfg.face.s];
-  const needsDoubleSide = !ghost && (cfg.head.s === 12 || cfg.body.s === 10);
-  const colors = resolveAvatarColors(cfg, mutedDim, ghost);
+  const needsDoubleSide =
+    !ghost && (cfg.head.s === 12 || cfg.body.s === 10 || cfg.body.s === 11 || cfg.body.s === 14);
+  const colors = resolveAvatarColors(cfg, mutedDim, ghost, mannequin);
 
   const clay = (hex, roughness = 0.8, metalness = 0.02, extra = {}) =>
     new THREE.MeshStandardMaterial({ color: hex, roughness, metalness, ...extra });
@@ -114,10 +134,15 @@ export function buildStylizedAvatar(
         skin: clay(colors.skin, 0.78),
         nose: clay(colors.nose, 0.78),
         body: clay(colors.body, 0.82, 0.02, {
-          side: cfg.body.s === 10 ? THREE.DoubleSide : THREE.FrontSide
+          side: cfg.body.s === 10 || cfg.body.s === 11 ? THREE.DoubleSide : THREE.FrontSide
         }),
         bodyTrim: clay(colors.bodyTrim, 0.85),
         cord: clay(colors.cord, 0.82),
+        tie: clay(colors.tie, 0.78),
+        gold: clay(colors.gold, 0.45, 0.25),
+        heroCape: clay(colors.heroCape, 0.82, 0.02, {
+          side: cfg.body.s === 14 ? THREE.DoubleSide : THREE.FrontSide
+        }),
         legs: clay(colors.legs, 0.84),
         legsTrim: clay(colors.legsTrim, 0.86),
         head: clay(colors.head, 0.82, 0.02, {
@@ -169,74 +194,150 @@ export function buildStylizedAvatar(
   headCenterGrp.position.set(0, 0.155, 0);
   headGrp.add(headCenterGrp);
 
-  const legS = ghost ? 1 : cfg.legs.s;
-  const bodyS = ghost ? 2 : cfg.body.s;
-  const wristS = ghost ? 0 : cfg.wrist.s;
-  const headS = ghost ? 0 : cfg.head.s;
+  const showLegs = !mannequinPart || mannequinPart === 'legs';
+  const showTorso = !mannequinPart || mannequinPart === 'body';
+  const showArms = !mannequinPart || mannequinPart === 'body' || mannequinPart === 'wrist';
+  const showHead =
+    !mannequinPart || mannequinPart === 'head' || mannequinPart === 'face' || mannequinPart === 'body';
 
-  const legsBatch = batched ? createColorBatcher() : null;
-  populateLegs(createEmitter(batched, legsBatch, legsGrp, mats, colors), legS, geos);
-  if (batched) {
-    const m = legsBatch.buildMesh(batchMat);
-    if (m) legsGrp.add(m);
+  const legS = ghost ? 1 : cfg.legs.s;
+  const bodyS = ghost ? 2 : mannequinPart === 'wrist' ? 10 : cfg.body.s;
+  const wristS = ghost ? 0 : cfg.wrist.s;
+  const headS = ghost || (mannequinPart && mannequinPart !== 'head') ? 0 : cfg.head.s;
+  const faceS = ghost || (mannequinPart && mannequinPart !== 'face') ? 0 : cfg.face.s;
+
+  const hasLegPattern = showLegs && !ghost && (legS === 8 || legS === 12);
+  const bodyPatternKind =
+    showTorso && !ghost && (bodyS === 13 ? 'hawaiian' : bodyS === 14 ? 'superhero' : null);
+  const facePatternKind =
+    showHead &&
+    !ghost &&
+    (faceS === 12 ? 'spiderMask' : faceS === 20 ? 'luchadorMask' : faceS === 21 ? 'kitsuneMask' : null);
+
+  if (showLegs) {
+    const legsBatch = batched ? createColorBatcher() : null;
+    populateLegs(createEmitter(batched, legsBatch, legsGrp, mats, colors), legS, geos, {
+      patterned: hasLegPattern
+    });
+    if (batched) {
+      const m = legsBatch.buildMesh(batchMat);
+      if (m) legsGrp.add(m);
+    }
   }
 
-  const torsoBatch = batched ? createColorBatcher() : null;
-  populateBody(createEmitter(batched, torsoBatch, upperGrp, mats, colors), bodyS, geos);
-  if (batched) {
-    const m = torsoBatch.buildMesh(batchMat);
-    if (m) upperGrp.add(m);
+  let legPatternMesh = null;
+  if (hasLegPattern) {
+    const legPatKind = legS === 8 ? 'boxers' : 'pajama';
+    const legPatMat = createPatternMaterial(legPatKind, cfg.legs.c, mutedDim);
+    const addPatLeg = (geo, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) => {
+      const m = new THREE.Mesh(geo, legPatMat);
+      m.position.set(x, y, z);
+      m.scale.set(sx, sy, sz);
+      legsGrp.add(m);
+      return m;
+    };
+    if (legS === 8) {
+      legPatternMesh = addPatLeg(geos.sphere, 0, 0.09, -0.015, 0.214, 0.094, 0.178);
+      addPatLeg(geos.wideBoxerL);
+      addPatLeg(geos.wideBoxerR);
+    } else {
+      legPatternMesh = addPatLeg(geos.sphere, 0, 0.09, -0.015, 0.21, 0.092, 0.175);
+      addPatLeg(geos.thighR);
+      addPatLeg(geos.thighL);
+      addPatLeg(geos.shinRSlices.full);
+      addPatLeg(geos.shinLSlices.full);
+    }
+  }
+
+  if (showTorso) {
+    const torsoBatch = batched ? createColorBatcher() : null;
+    populateBody(createEmitter(batched, torsoBatch, upperGrp, mats, colors), bodyS, geos, {
+      patterned: Boolean(bodyPatternKind)
+    });
+    if (batched) {
+      const m = torsoBatch.buildMesh(batchMat);
+      if (m) upperGrp.add(m);
+    }
+  } else if (mannequinPart === 'head' || mannequinPart === 'face') {
+    const neckEmit = createEmitter(false, null, upperGrp, mats, colors);
+    neckEmit('skin', geos.neck, 0, 0.482, 0.005);
+  }
+
+  let bodyPatternMesh = null;
+  if (bodyPatternKind) {
+    bodyPatternMesh = new THREE.Mesh(
+      geos.torso,
+      createPatternMaterial(bodyPatternKind, cfg.body.c, mutedDim)
+    );
+    upperGrp.add(bodyPatternMesh);
   }
 
   const leftArm = buildArticulatedArmSide({ side: 1, bodyS, wristS, getMat: getArmMat, geos });
   const rightArm = buildArticulatedArmSide({ side: -1, bodyS, wristS, getMat: getArmMat, geos });
-  armPivot.add(
-    leftArm.upperGrp,
-    leftArm.foreGrp,
-    leftArm.handGrp,
-    rightArm.upperGrp,
-    rightArm.foreGrp,
-    rightArm.handGrp
-  );
-  upperGrp.add(armPivot);
-
-  const headBatch = batched ? createColorBatcher() : null;
-  const headEmit = createEmitter(batched, headBatch, headCenterGrp, mats, colors);
-  headEmit('skin', geos.head, 0, 0, 0);
-
-  if (!(!ghost && (headS === 12 || headS === 13 || headS === 14))) {
-    [-1, 1].forEach((side) => {
-      headEmit('skin', geos.sphere, side * 0.205, -0.01, -0.006, 0.036, 0.044, 0.03, 0, 0, -side * 0.12);
-    });
-  }
-
-  if (ghost || !faceMeta?.hidesNose) {
-    const noseF = getHeadSurfaceFrame(-0.022, 0);
-    headEmit(
-      'nose',
-      geos.sphereLo,
-      noseF.pos.x + noseF.normal.x * 0.005,
-      noseF.pos.y + noseF.normal.y * 0.005,
-      noseF.pos.z + noseF.normal.z * 0.005,
-      0.015,
-      0.011,
-      0.013
+  if (showArms) {
+    armPivot.add(
+      leftArm.upperGrp,
+      leftArm.foreGrp,
+      leftArm.handGrp,
+      rightArm.upperGrp,
+      rightArm.foreGrp,
+      rightArm.handGrp
     );
-  }
-  if (!ghost) populateFace(headEmit, cfg.face.s, geos);
-  const capY = populateHead(headEmit, headS, geos) + 0.155;
-
-  if (batched) {
-    const m = headBatch.buildMesh(batchMat);
-    if (m) headCenterGrp.add(m);
+    upperGrp.add(armPivot);
   }
 
-  const dynamicFace = ghost
-    ? { eyeGrps: [], faceRig: null }
-    : populateDynamicFace(headCenterGrp, cfg, colors, mats, batched, geos);
+  let capY = 0.385;
+  let dynamicFace = { eyeGrps: [], faceRig: null };
+  let facePatternMesh = null;
+  if (showHead) {
+    const headBatch = batched ? createColorBatcher() : null;
+    const headEmit = createEmitter(batched, headBatch, headCenterGrp, mats, colors);
+    headEmit('skin', geos.head, 0, 0, 0);
 
-  upperGrp.add(headGrp);
-  root.add(legsGrp, upperGrp);
+    if (!(!ghost && (headS === 12 || headS === 13 || headS === 14))) {
+      [-1, 1].forEach((side) => {
+        headEmit('skin', geos.sphere, side * 0.205, -0.01, -0.006, 0.036, 0.044, 0.03, 0, 0, -side * 0.12);
+      });
+    }
+
+    if (ghost || !faceMeta?.hidesNose) {
+      const noseF = getHeadSurfaceFrame(-0.022, 0);
+      headEmit(
+        'nose',
+        geos.sphereLo,
+        noseF.pos.x + noseF.normal.x * 0.005,
+        noseF.pos.y + noseF.normal.y * 0.005,
+        noseF.pos.z + noseF.normal.z * 0.005,
+        0.015,
+        0.011,
+        0.013
+      );
+    }
+    if (!ghost && faceS !== 0) populateFace(headEmit, faceS, geos);
+    capY = populateHead(headEmit, headS, geos) + 0.155;
+
+    if (batched) {
+      const m = headBatch.buildMesh(batchMat);
+      if (m) headCenterGrp.add(m);
+    }
+
+    if (facePatternKind) {
+      facePatternMesh = new THREE.Mesh(
+        geos.frontMaskGeo,
+        createPatternMaterial(facePatternKind, cfg.face.c, mutedDim, THREE.DoubleSide)
+      );
+      headCenterGrp.add(facePatternMesh);
+    }
+
+    if (!ghost && !mannequin) {
+      dynamicFace = populateDynamicFace(headCenterGrp, cfg, colors, mats, batched, geos);
+    }
+
+    upperGrp.add(headGrp);
+  }
+
+  if (showLegs) root.add(legsGrp);
+  if (showTorso || showArms || showHead) root.add(upperGrp);
 
   const armState = {
     poseBlend: pose === 'relaxed' ? 0 : 1,
@@ -335,6 +436,14 @@ export function buildStylizedAvatar(
 
   applyArmPositions(0);
 
+  function updatePatternMat(mesh, kind, cssHex, nextDim, side = THREE.FrontSide) {
+    if (!mesh) return;
+    const oldMat = mesh.material;
+    mesh.material = createPatternMaterial(kind, cssHex, nextDim, side);
+    oldMat.map?.dispose();
+    oldMat.dispose();
+  }
+
   function setColors(nextRaw, nextDim = 1) {
     if (!mats) return;
     const next = sanitizeAvatarConfig(nextRaw);
@@ -346,6 +455,8 @@ export function buildStylizedAvatar(
     mats.body.color.set(next.body.c).multiplyScalar(nextDim);
     mats.bodyTrim.color.set(next.body.c).multiplyScalar(nextDim * (lum < 0.12 ? 0.72 : 0.84));
     mats.cord.color.set(lum > 0.55 ? '#262833' : '#F5F5F7').multiplyScalar(nextDim);
+    mats.tie.color.set(lum < 0.25 ? '#DC3535' : '#1E202B').multiplyScalar(nextDim);
+    mats.heroCape.color.set(pickHeroCapeHex(next.body.c)).multiplyScalar(nextDim);
     mats.legs.color.set(next.legs.c).multiplyScalar(nextDim);
     mats.legsTrim.color.set(next.legs.c).multiplyScalar(nextDim * 0.82);
     mats.head.color.set(next.head.c).multiplyScalar(nextDim);
@@ -355,6 +466,23 @@ export function buildStylizedAvatar(
     mats.faceTrim.color.set(next.face.c).multiplyScalar(nextDim * 0.82);
     mats.wrist.color.set(next.wrist.c).multiplyScalar(nextDim);
     mats.wristTrim.color.set(next.wrist.c).multiplyScalar(nextDim * 0.8);
+
+    if (facePatternMesh && facePatternKind) {
+      updatePatternMat(facePatternMesh, facePatternKind, next.face.c, nextDim, THREE.DoubleSide);
+    }
+    if (bodyPatternMesh && bodyPatternKind) {
+      updatePatternMat(bodyPatternMesh, bodyPatternKind, next.body.c, nextDim);
+    }
+    if (legPatternMesh) {
+      const legPatKind = legS === 8 ? 'boxers' : 'pajama';
+      const newMat = createPatternMaterial(legPatKind, next.legs.c, nextDim);
+      const oldMat = legPatternMesh.material;
+      legsGrp.traverse((node) => {
+        if (node.material === oldMat) node.material = newMat;
+      });
+      oldMat.map?.dispose();
+      oldMat.dispose();
+    }
   }
 
   return {

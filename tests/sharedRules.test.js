@@ -6,7 +6,9 @@ import {
   SEATING_MODES,
   clampInt,
   createSeat,
+  createShoe,
   findNextHostSeat,
+  getDeckCount,
   getHistoryLimit,
   hasTwinPair,
   isPlayLegalForSettings,
@@ -84,6 +86,13 @@ describe('shared playerStatus, cards, and botMatch modules', () => {
 
     expect(pulled).toHaveLength(2);
     expect(discard).toEqual([top]);
+
+    expect(getDeckCount(2, 5)).toBe(1);
+    expect(getDeckCount(5, 15)).toBe(1);
+    expect(getDeckCount(6, 7)).toBe(2);
+    expect(getDeckCount(10, 15)).toBe(2);
+    expect(createShoe(2, 5)).toHaveLength(108);
+    expect(createShoe(6, 7)).toHaveLength(216);
 
     expect(
       isStackPlayable({ id: 3, color: 'blue', value: '+2' }, top, 2, { stackDraw: true })
@@ -165,6 +174,7 @@ describe('shared playerStatus, cards, and botMatch modules', () => {
     const unsub = eventBus.on('game:draw', (p) => drawnEvents.push(p));
 
     useRoomStore.setState({ myId: 'me' });
+    vi.spyOn(Math, 'random').mockReturnValue(0.1);
     const bot = createBotMatch({
       settings: { ...DEFAULT_ROOM_SETTINGS, roomSize: 2, turnTimeout: 0 },
       playerId: 'me',
@@ -223,6 +233,7 @@ describe('shared playerStatus, cards, and botMatch modules', () => {
     const unsub = eventBus.on('game:caught', (p) => caughtEvents.push(p));
     useRoomStore.setState({ myId: 'me' });
 
+    vi.spyOn(Math, 'random').mockReturnValue(0.1);
     const bot = createBotMatch({
       settings: {
         ...DEFAULT_ROOM_SETTINGS,
@@ -274,10 +285,11 @@ describe('shared playerStatus, cards, and botMatch modules', () => {
       const second = useGameStore.getState().hand[0];
       bot.playCards({ cardIds: [second.id], wildColor: 'red' });
       expect(caughtEvents).toHaveLength(0);
-      vi.advanceTimersByTime(1);
+      vi.advanceTimersByTime(2000);
       expect(caughtEvents).toHaveLength(1);
       expect(useGameStore.getState().hand.length).toBe(3);
     }
+    vi.restoreAllMocks();
 
     expect(useGameStore.getState().history.length).toBeLessThanOrEqual(getHistoryLimit(2));
 
@@ -292,13 +304,25 @@ describe('shared playerStatus, cards, and botMatch modules', () => {
     expect(
       hasTwinPair([
         { id: 1, color: 'red', value: 'skip' },
-        { id: 2, color: 'red', value: 'skip' }
+        { id: 2, color: 'blue', value: 'skip' }
       ])
     ).toBe(false);
     expect(
       hasTwinPair([
+        { id: 1, color: 'red', value: 'skip' },
+        { id: 2, color: 'red', value: 'skip' }
+      ])
+    ).toBe(true);
+    expect(
+      hasTwinPair([
         { id: 1, color: 'wild', value: 'wild' },
         { id: 2, color: 'wild', value: 'wild' }
+      ])
+    ).toBe(false);
+    expect(
+      hasTwinPair([
+        { id: 1, color: 'wild', value: 'wild4' },
+        { id: 2, color: 'wild', value: 'wild4' }
       ])
     ).toBe(false);
     expect(

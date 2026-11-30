@@ -53,16 +53,34 @@
       "#DDE2EC"
     ],
     "mask": [
+      "#DC3535",
       "#EAE6DD",
       "#232632",
       "#226CE0",
-      "#DC3535",
       "#18918C",
       "#2E8B57",
       "#7E57C2",
       "#E85D88",
       "#1F355E",
       "#E59F1F"
+    ],
+    "eyewear": [
+      "#1E202B",
+      "#DC3535",
+      "#226CE0",
+      "#E59F1F",
+      "#EAE6DD",
+      "#E85D88",
+      "#2E8B57",
+      "#7E57C2"
+    ],
+    "faceProp": [
+      "#EF4444",
+      "#EAE6DD",
+      "#E8C39E",
+      "#E59F1F",
+      "#226CE0",
+      "#E85D88"
     ],
     "oxygen": ["#5CC8E8", "#38BDF8", "#7DD3FC", "#60A5FA", "#0EA5E9", "#93C5FD"],
     "tee": [
@@ -101,6 +119,8 @@
     ],
     "overall": ["#2C436E", "#1F355E", "#232632", "#5C7354", "#B89572", "#7B2435", "#D46A4C"],
     "banyan": ["#F4F2EE", "#EAE6DD", "#D5DCE6", "#C8D5E3", "#E6DFD3", "#232632"],
+    "hawaiian": ["#226CE0", "#DC3535", "#18918C", "#E59F1F", "#E85D88", "#2E8B57", "#7E57C2", "#232632"],
+    "robe": ["#EAE6DD", "#1F355E", "#7B2435", "#E85D88", "#5C7354", "#232632", "#CFA054"],
     "wrist": [
       "#E5A93B",
       "#C8D0DC",
@@ -160,7 +180,16 @@
     { "id": 9, "hidesEyes": false, "hidesNose": false, "palette": "faceHair" },
     { "id": 10, "hidesEyes": false, "hidesNose": true, "palette": "mask" },
     { "id": 11, "hidesEyes": false, "hidesNose": true, "palette": "oxygen" },
-    { "id": 12, "hidesEyes": true, "hidesNose": true, "palette": "mask" }
+    { "id": 12, "hidesEyes": true, "hidesNose": true, "palette": "mask" },
+    { "id": 13, "hidesEyes": false, "hidesNose": false, "palette": "faceHair" },
+    { "id": 14, "hidesEyes": false, "hidesNose": true, "palette": "faceProp" },
+    { "id": 15, "hidesEyes": false, "hidesNose": false, "palette": "faceProp" },
+    { "id": 16, "hidesEyes": true, "hidesNose": false, "palette": "eyewear" },
+    { "id": 17, "hidesEyes": false, "hidesNose": false, "palette": "eyewear" },
+    { "id": 18, "hidesEyes": false, "hidesNose": false, "palette": "eyewear" },
+    { "id": 19, "hidesEyes": true, "hidesNose": false, "palette": "eyewear" },
+    { "id": 20, "hidesEyes": true, "hidesNose": true, "palette": "mask" },
+    { "id": 21, "hidesEyes": true, "hidesNose": true, "palette": "mask" }
   ],
   "bodyPalettes": [
     null,
@@ -173,7 +202,13 @@
     "overall",
     "varsity",
     "cardigan",
-    "banyan"
+    "banyan",
+    "hoodie",
+    "varsity",
+    "hawaiian",
+    "tee",
+    "tee",
+    "robe"
   ],
   "defaults": {
     "skin": { "s": 1, "c": "#F2C8AA" },

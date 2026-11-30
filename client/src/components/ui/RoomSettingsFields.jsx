@@ -1,4 +1,4 @@
-import { LIMITS, MISTAKE_MODES, SEATING_MODES, TURN_TIMEOUTS, getDeckCount } from '@uno/shared';
+import { LIMITS, MISTAKE_MODES, SEATING_MODES, TURN_TIMEOUTS } from '@uno/shared';
 import {
   SegmentedControl,
   SettingCard,
@@ -36,7 +36,6 @@ export function RoomSettingsFields({
   playerCount = LIMITS.MIN_PLAYERS,
   compact = false
 }) {
-  const decks = getDeckCount(settings.roomSize, settings.startingCards);
   const ruleHint = RULE_OPTIONS.find((r) => r.value === settings.mistakeMode)?.hint || '';
   const minPlayers = inLobby ? Math.max(LIMITS.MIN_PLAYERS, playerCount) : LIMITS.MIN_PLAYERS;
   const playerOptions = PLAYER_OPTIONS.map((opt) => ({
@@ -63,16 +62,9 @@ export function RoomSettingsFields({
         locked={readOnly}
         compact={compact}
         rightSlot={
-          <div className="flex items-center gap-2">
-            {decks > 1 && (
-              <span className="px-2 py-0.5 rounded-[8px] bg-[#F2F4F9] text-[#1E202B]/70 font-medium text-[14px] leading-tight">
-                {decks} Decks
-              </span>
-            )}
-            <span className="font-medium text-[18px] leading-none tabular-nums text-[#43A047]">
-              {settings.startingCards}
-            </span>
-          </div>
+          <span className="font-medium text-[18px] leading-none tabular-nums text-[#43A047]">
+            {settings.startingCards}
+          </span>
         }
       >
         <SliderControl

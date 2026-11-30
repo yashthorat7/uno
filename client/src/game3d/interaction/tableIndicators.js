@@ -380,14 +380,19 @@ function createSpinCirclesGeometry() {
   return merged;
 }
 
+const TAU = Math.PI * 2;
+
 function shortestAngleDiff(from, to) {
-  let diff = ((to - from + Math.PI) % (Math.PI * 2)) - Math.PI;
-  if (diff < -Math.PI) diff += Math.PI * 2;
+  let diff = ((to - from + Math.PI) % TAU) - Math.PI;
+  if (diff < -Math.PI) diff += TAU;
   return diff;
 }
 
-function shortestAngleLerp(current, target, alpha) {
-  return current + shortestAngleDiff(current, target) * alpha;
+function directionalAngleDiff(from, to, direction) {
+  let diff = (to - from) % TAU;
+  if (diff < 0) diff += TAU;
+  if (direction < 0) return diff;
+  return diff === 0 ? 0 : diff - TAU;
 }
 
 export function createTableIndicators(scene, wildGlowLight) {
@@ -587,14 +592,17 @@ export function createTableIndicators(scene, wildGlowLight) {
 
       if (holdRemainingSec > 0) {
         holdRemainingSec = Math.max(0, holdRemainingSec - dt);
+      } else if (Math.abs(shortestAngleDiff(pointerAngle, queuedTargetAngle)) < POINTER_THRESHOLD) {
+        pointerAngle = queuedTargetAngle;
       } else {
-        const nextAngle = shortestAngleLerp(pointerAngle, queuedTargetAngle, smoothPtr);
-        const step = shortestAngleDiff(pointerAngle, nextAngle);
+        const rem = directionalAngleDiff(pointerAngle, queuedTargetAngle, direction);
+        const rawStep = rem * smoothPtr;
         const maxStep = TURN_MAX_RAD_PER_SEC * dt;
-        pointerAngle =
-          Math.abs(step) > maxStep ? pointerAngle + Math.sign(step) * maxStep : nextAngle;
-        const rem = shortestAngleDiff(pointerAngle, queuedTargetAngle);
-        if (Math.abs(rem) < POINTER_THRESHOLD) pointerAngle = queuedTargetAngle;
+        const step = Math.abs(rawStep) > maxStep ? Math.sign(rem) * maxStep : rawStep;
+        pointerAngle += step;
+        if (Math.abs(shortestAngleDiff(pointerAngle, queuedTargetAngle)) < POINTER_THRESHOLD) {
+          pointerAngle = queuedTargetAngle;
+        }
       }
     }
     spinAngle -= dt * (spinActive ? 2.4 : 0.55) * direction;

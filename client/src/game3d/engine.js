@@ -288,6 +288,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   let disposed = false;
   let readyNotified = false;
   let pendingFreshSpin = false;
+  let gyroBindAttempted = false;
   let readyRafId = 0;
   let readyFallbackTimer = 0;
   let gazeUnlockAt = Infinity;
@@ -298,6 +299,9 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   function resetAvatarsHeadGaze() {
     for (const av of avatars) {
       av.headGrp.rotation.set(0, 0, 0);
+      av.gazeYaw = 0;
+      av.gazePitch = 0;
+      av.gazeRoll = 0;
       av.hasRemoteLook = false;
       av.remoteLookYaw = 0;
       av.remoteLookPitch = 0;
@@ -372,6 +376,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
         gazeController.setGyroEnabled(true);
       }
     } else {
+      gyroBindAttempted = false;
       gazeController.setGyroEnabled(false);
     }
   }
@@ -649,14 +654,15 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
     eventBus.on('game:win', (payload) => {
       if (!payload?.playerId) return;
       const av = avatars.find((a) => a.id === payload.playerId);
-      if (av && !av.hasCap) {
+      const cap = av && !av.hasCap ? createPaperCap(payload.rank) : null;
+      if (cap) {
         playSound('cap');
         while (av.capMount.children.length) {
           const oldCap = av.capMount.children[0];
           av.capMount.remove(oldCap);
           disposeSceneObject(oldCap, sharedGeoSet);
         }
-        av.capMount.add(createPaperCap(payload.rank || 1));
+        av.capMount.add(cap);
         av.capMount.visible = true;
         av.capPop = 0.001;
         av.hasCap = true;
@@ -678,8 +684,8 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
       const yaw = Number(payload.yaw);
       const pitch = Number(payload.pitch);
       if (!Number.isFinite(yaw) || !Number.isFinite(pitch)) return;
-      av.remoteLookYaw = THREE.MathUtils.clamp(yaw, -1.15, 1.15);
-      av.remoteLookPitch = THREE.MathUtils.clamp(-pitch, -0.45, 0.45);
+      av.remoteLookYaw = THREE.MathUtils.clamp(yaw, -1.35, 1.35);
+      av.remoteLookPitch = THREE.MathUtils.clamp(-pitch, -0.55, 0.55);
       av.hasRemoteLook = true;
     })
   ];
@@ -690,11 +696,11 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   const onResize = () => applyResponsiveFraming(false);
   const unlockOnce = () => unlockAudio();
   const bindGyroOnGesture = () => {
+    if (gyroBindAttempted) return;
     const wantGyro = useProfileStore.getState().settings.gyro;
     if (wantGyro && !gazeController.camCtrl.gyroOn) {
-      gazeController.setGyroEnabled(true).then((ok) => {
-        if (!ok && !disposed) useProfileStore.getState().updateSettings({ gyro: false });
-      });
+      gyroBindAttempted = true;
+      gazeController.setGyroEnabled(true);
     }
   };
   window.addEventListener('touchstart', unlockOnce, { passive: true, once: true });

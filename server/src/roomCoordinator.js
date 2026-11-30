@@ -112,7 +112,9 @@ export function createRoomCoordinator({ io, roomManager, voiceRegistry, getVoteM
   function applyVotePenalty(code, targetId) {
     const room = roomManager.rooms.get(code);
     if (!room?.match) return;
-    const res = room.match.applyPenalty(targetId);
+    const res = room.match.applyPenalty(targetId, 'penalty', {
+      historyExtra: { reason: 'table_vote' }
+    });
     if (res) emitDelta(room, res);
   }
 
