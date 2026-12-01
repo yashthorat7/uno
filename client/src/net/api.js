@@ -56,6 +56,21 @@ export async function verifySession(token) {
   return (await verifySessionStatus(token)).ok;
 }
 
+export async function getPasscodeStatus() {
+  try {
+    const res = await fetch('/api/passcode/status');
+    if (!res.ok) return { blocked: false, retryAfterMs: 0 };
+    const data = await res.json();
+    const retryAfterMs = Number(data?.retryAfterMs);
+    return {
+      blocked: Boolean(data?.blocked),
+      retryAfterMs: Number.isFinite(retryAfterMs) && retryAfterMs > 0 ? retryAfterMs : 0
+    };
+  } catch {
+    return { blocked: false, retryAfterMs: 0 };
+  }
+}
+
 export async function submitPasscode(passcode) {
   try {
     const res = await fetch('/api/passcode', {
@@ -63,11 +78,20 @@ export async function submitPasscode(passcode) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ passcode })
     });
-    if (!res.ok) return { ok: false, reachable: true };
+    if (!res.ok) {
+      const retryAfterSec = Number(res.headers?.get?.('Retry-After') || 0);
+      const retryAfterMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? retryAfterSec * 1000 : 0;
+      return {
+        ok: false,
+        reachable: true,
+        rateLimited: res.status === 429 || retryAfterMs > 0,
+        retryAfterMs
+      };
+    }
     const data = await res.json();
     return { ok: Boolean(data?.token), token: data?.token || null, reachable: true };
   } catch {
-    return { ok: false, reachable: false };
+    return { ok: false, reachable: false, rateLimited: false, retryAfterMs: 0 };
   }
 }
 

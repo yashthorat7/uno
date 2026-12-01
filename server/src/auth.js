@@ -122,16 +122,34 @@ export function registerAuthRoutes(
   app,
   { limiter = createPasscodeLimiter(), verify = verifyPasscode } = {}
 ) {
+  app.get('/api/passcode/status', (req, res) => {
+    const ip = getClientIp(req);
+    const status = limiter.check(ip);
+    res.status(200).json({
+      ok: true,
+      blocked: !status.allowed,
+      retryAfterMs: status.retryAfterMs
+    });
+  });
+
   app.post('/api/passcode', (req, res) => {
     const ip = getClientIp(req);
-    if (!limiter.check(ip).allowed) {
+    const status = limiter.check(ip);
+    if (!status.allowed) {
+      res.set?.('Retry-After', String(Math.max(1, Math.ceil(status.retryAfterMs / 1000))));
       res.status(429).json({ ok: false });
       return;
     }
 
     const passcode = String(req.body?.passcode ?? '').trim();
     if (!verify(passcode)) {
-      limiter.recordFailure(ip);
+      const { blockedUntil } = limiter.recordFailure(ip);
+      if (blockedUntil > 0) {
+        const retryAfterMs = Math.max(0, blockedUntil - Date.now());
+        if (retryAfterMs > 0) {
+          res.set?.('Retry-After', String(Math.max(1, Math.ceil(retryAfterMs / 1000))));
+        }
+      }
       res.status(401).json({ ok: false });
       return;
     }

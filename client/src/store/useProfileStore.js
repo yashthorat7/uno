@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  AVATAR_VERSION,
   DEFAULT_ROOM_SETTINGS,
   GRAPHICS_MODES,
   createRandomAvatarConfig,
@@ -43,6 +44,7 @@ function createFreshProfile() {
     sessionToken: null,
     isFirstUser: true,
     name: pickRandomAnimalName(),
+    avatarVersion: AVATAR_VERSION,
     avatarConfig: createRandomAvatarConfig(),
     settings: { ...DEFAULT_SETTINGS },
     roomPrefs: sanitizeRoomPrefs()
@@ -54,6 +56,7 @@ function persist(state) {
     sessionToken: state.sessionToken,
     isFirstUser: state.isFirstUser,
     name: state.name,
+    avatarVersion: AVATAR_VERSION,
     avatarConfig: state.avatarConfig,
     settings: state.settings,
     roomPrefs: state.roomPrefs
@@ -71,11 +74,15 @@ function loadInitialProfile() {
   }
 
   const rawSettings = saved.settings || {};
-  return {
+  const needsAvatarReset = saved.avatarVersion !== AVATAR_VERSION || !saved.avatarConfig;
+  const profile = {
     sessionToken: typeof saved.sessionToken === 'string' ? saved.sessionToken : null,
     isFirstUser: typeof saved.isFirstUser === 'boolean' ? saved.isFirstUser : false,
     name: sanitizePlayerName(saved.name, pickRandomAnimalName()),
-    avatarConfig: sanitizeAvatarConfig(saved.avatarConfig || createRandomAvatarConfig()),
+    avatarVersion: AVATAR_VERSION,
+    avatarConfig: needsAvatarReset
+      ? createRandomAvatarConfig()
+      : sanitizeAvatarConfig(saved.avatarConfig),
     settings: {
       gyro: rawSettings.gyro === undefined ? DEFAULT_SETTINGS.gyro : Boolean(rawSettings.gyro),
       sfx: rawSettings.sfx === undefined ? DEFAULT_SETTINGS.sfx : Boolean(rawSettings.sfx),
@@ -85,6 +92,8 @@ function loadInitialProfile() {
     },
     roomPrefs: sanitizeRoomPrefs(saved.roomPrefs)
   };
+  if (needsAvatarReset) persist(profile);
+  return profile;
 }
 
 export const useProfileStore = create((set, get) => ({

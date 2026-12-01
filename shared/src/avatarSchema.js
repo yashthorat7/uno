@@ -1,6 +1,8 @@
 import animalNames from './data/animalNames.json' with { type: 'json' };
 import catalog from './data/avatarCatalog.json' with { type: 'json' };
 
+export const AVATAR_VERSION = 2;
+
 const P = catalog.palettes;
 const freezeList = (list) => Object.freeze([...list]);
 const mergePalettes = (...keys) => Object.freeze([...new Set(keys.flatMap((k) => P[k]))]);

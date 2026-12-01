@@ -4,9 +4,13 @@ import { createPasscodeLimiter, registerAuthRoutes, verifyPasscode } from '../se
 function createMockApp() {
   const routes = new Map();
   const makeRes = () => {
-    const out = { statusCode: 200, body: null };
+    const out = { statusCode: 200, body: null, headers: {} };
     return {
       out,
+      set(name, value) {
+        out.headers[name.toLowerCase()] = value;
+        return this;
+      },
       status(code) {
         out.statusCode = code;
         return this;
@@ -28,6 +32,12 @@ function createMockApp() {
       const res = makeRes();
       const handler = routes.get(`POST ${path}`);
       handler({ body, ip, socket: { remoteAddress: ip } }, res);
+      return res.out;
+    },
+    invokeGet(path, { ip = '1.2.3.4' } = {}) {
+      const res = makeRes();
+      const handler = routes.get(`GET ${path}`);
+      handler({ ip, socket: { remoteAddress: ip } }, res);
       return res.out;
     }
   };
@@ -84,10 +94,16 @@ describe('passcode rate limiter', () => {
       expect(res.body).toEqual({ ok: false });
     }
     expect(verifyCalls).toBe(4);
+    expect(app.invokeGet('/api/passcode/status').body).toEqual({
+      ok: true,
+      blocked: true,
+      retryAfterMs: 10_000
+    });
 
     const lockedEvenIfCorrect = app.invokePost('/api/passcode', { body: { passcode: 'TESTCODE' } });
     expect(lockedEvenIfCorrect.statusCode).toBe(429);
     expect(lockedEvenIfCorrect.body).toEqual({ ok: false });
+    expect(lockedEvenIfCorrect.headers['retry-after']).toBe('10');
     expect(verifyCalls).toBe(4);
 
     const otherIp = app.invokePost('/api/passcode', {
@@ -98,6 +114,11 @@ describe('passcode rate limiter', () => {
     expect(verifyCalls).toBe(5);
 
     now += 10_000;
+    expect(app.invokeGet('/api/passcode/status').body).toEqual({
+      ok: true,
+      blocked: false,
+      retryAfterMs: 0
+    });
     const unlocked = app.invokePost('/api/passcode', { body: { passcode: 'TESTCODE' } });
     expect(unlocked.statusCode).toBe(200);
     expect(unlocked.body.ok).toBe(true);

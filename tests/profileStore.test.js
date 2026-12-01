@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MISTAKE_MODES } from '@uno/shared';
+import {
+  AVATAR_CATEGORIES,
+  AVATAR_VERSION,
+  MISTAKE_MODES,
+  sanitizeAvatarConfig
+} from '@uno/shared';
 
 function setupStorageGlobals(initial = {}) {
   const store = new Map(Object.entries(initial));
@@ -74,5 +79,40 @@ describe('profile & settings persistence', () => {
       turnTimeout: 30,
       voiceCall: true
     });
+  });
+
+  it('randomizes legacy unversioned avatarConfig once and preserves current-version avatars', async () => {
+    const legacyAvatar = sanitizeAvatarConfig({ head: { s: 1, c: '#1B1D26' }, top: { s: 1, c: '#EF4444' } });
+    const raw = setupStorageGlobals({
+      'uno:v1:profile': JSON.stringify({
+        sessionToken: 'tok_123',
+        isFirstUser: false,
+        name: 'Panda',
+        avatarConfig: legacyAvatar,
+        settings: { gyro: false, sfx: true, graphics: 'high' }
+      })
+    });
+
+    const { useProfileStore } = await import('../client/src/store/useProfileStore.js');
+    const upgraded = useProfileStore.getState();
+
+    expect(upgraded.sessionToken).toBe('tok_123');
+    expect(upgraded.name).toBe('Panda');
+    expect(upgraded.avatarVersion).toBe(AVATAR_VERSION);
+    for (const cat of AVATAR_CATEGORIES) {
+      expect(upgraded.avatarConfig[cat.id]).toBeDefined();
+      expect(typeof upgraded.avatarConfig[cat.id].s).toBe('number');
+      expect(typeof upgraded.avatarConfig[cat.id].c).toBe('string');
+    }
+    expect(JSON.parse(raw.get('uno:v1:profile')).avatarVersion).toBe(AVATAR_VERSION);
+
+    const customAvatar = sanitizeAvatarConfig({ head: { s: 2, c: '#1B1D26' }, top: { s: 3, c: '#3B82F6' } });
+    useProfileStore.getState().updateAvatar(customAvatar);
+    const savedAvatar = useProfileStore.getState().avatarConfig;
+
+    vi.resetModules();
+    const { useProfileStore: reloaded } = await import('../client/src/store/useProfileStore.js');
+    expect(reloaded.getState().avatarVersion).toBe(AVATAR_VERSION);
+    expect(reloaded.getState().avatarConfig).toEqual(savedAvatar);
   });
 });

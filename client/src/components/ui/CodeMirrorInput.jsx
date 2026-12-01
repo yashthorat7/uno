@@ -11,6 +11,7 @@ export function CodeMirrorInput({
   autoComplete = 'off',
   maxLength,
   readOnly = false,
+  locked = false,
   trackingClass = 'tracking-[0.14em]',
   indentInputClass = '',
   indentMirrorClass = '',
@@ -23,16 +24,22 @@ export function CodeMirrorInput({
   const [focused, setFocused] = useState(false);
 
   useEffect(() => {
+    if (locked) {
+      setFocused(false);
+      if (document.activeElement === inputRef?.current) inputRef.current.blur();
+      return;
+    }
     setFocused(document.activeElement === inputRef?.current);
-  }, [inputRef]);
+  }, [inputRef, locked]);
 
   const syncCaret = useCallback(() => {
+    if (locked) return;
     const el = inputRef?.current;
     if (!el) return;
     const start = el.selectionStart ?? el.value.length;
     const end = el.selectionEnd ?? start;
     onCaretChange?.(start === end ? start : null);
-  }, [inputRef, onCaretChange]);
+  }, [inputRef, locked, onCaretChange]);
 
   const cursorIndex = caretPos ?? code.length;
 
@@ -48,12 +55,24 @@ export function CodeMirrorInput({
         autoCorrect="off"
         autoCapitalize="characters"
         spellCheck={false}
-        autoFocus
-        readOnly={readOnly}
+        autoFocus={!locked}
+        readOnly={readOnly || locked}
+        tabIndex={locked ? -1 : undefined}
         aria-label={ariaLabel}
         value={code}
-        onChange={onChange}
-        onFocus={() => {
+        onChange={(e) => {
+          if (locked) return;
+          onChange?.(e);
+        }}
+        onMouseDown={(e) => {
+          if (locked) e.preventDefault();
+        }}
+        onFocus={(e) => {
+          if (locked) {
+            e.target.blur();
+            setFocused(false);
+            return;
+          }
           setFocused(true);
           syncCaret();
         }}
@@ -61,10 +80,14 @@ export function CodeMirrorInput({
         onSelect={syncCaret}
         onKeyUp={syncCaret}
         onClick={(e) => {
+          if (locked) {
+            e.preventDefault();
+            return;
+          }
           e.stopPropagation();
           syncCaret();
         }}
-        className={`w-full h-16 rounded-[18px] border-2 ${inputBoxClassName} outline-none no-underline text-center font-medium text-[26px] sm:text-[28px] leading-none ${trackingClass} ${indentInputClass} uppercase text-transparent caret-transparent cursor-default select-text`}
+        className={`w-full h-16 rounded-[18px] border-2 ${inputBoxClassName} outline-none no-underline text-center font-medium text-[26px] sm:text-[28px] leading-none ${trackingClass} ${indentInputClass} uppercase text-transparent caret-transparent cursor-default ${locked ? 'pointer-events-none select-none' : 'select-text'}`}
       />
 
       <div
@@ -75,7 +98,7 @@ export function CodeMirrorInput({
           className={`relative inline-flex items-center font-medium text-[26px] sm:text-[28px] leading-none ${trackingClass} ${indentMirrorClass} uppercase whitespace-pre ${mirrorTextColor}`}
         >
           <span>{code.slice(0, cursorIndex)}</span>
-          {focused && caretPos !== null && (
+          {!locked && focused && caretPos !== null && (
             <span className="relative flex items-center w-0 h-[1.08em]">
               <span
                 className={`absolute -left-[0.75px] w-[1.5px] h-full rounded-full ${caretBgClass}`}
