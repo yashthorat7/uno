@@ -29,9 +29,14 @@ export function GamePage() {
   useEffect(() => {
     const room = useRoomStore.getState().currentRoom;
     const game = useGameStore.getState();
-    if (room && !room.isBotMatch && game.hand.length === 0 && !game.over) {
-      emitSocket(EVENTS.GAME_SYNC);
-    }
+    if (!room || room.isBotMatch || game.hand.length > 0 || game.over) return undefined;
+    const timer = setTimeout(() => {
+      const g = useGameStore.getState();
+      if (g.hand.length === 0 && g.opponents.length === 0 && !g.over) {
+        emitSocket(EVENTS.GAME_SYNC);
+      }
+    }, 250);
+    return () => clearTimeout(timer);
   }, []);
 
   useEffect(() => {
@@ -69,6 +74,7 @@ export function GamePage() {
   useEffect(() => {
     let unoT = null;
     let caughtT = null;
+    let popupSeq = 0;
     const unsubSnap = eventBus.on('game:snapshot', () => {
       clearTimeout(unoT);
       clearTimeout(caughtT);
@@ -79,7 +85,7 @@ export function GamePage() {
       clearTimeout(unoT);
       clearTimeout(caughtT);
       setCaughtPopup(null);
-      setUnoPopup({ playerName: payload?.playerName || 'Player', key: Date.now() });
+      setUnoPopup({ playerName: payload?.playerName || 'Player', key: ++popupSeq });
       unoT = setTimeout(() => setUnoPopup(null), 1400);
     });
     const unsubCaught = eventBus.on('game:caught', (payload) => {
@@ -89,7 +95,7 @@ export function GamePage() {
       setCaughtPopup({
         catcherName: payload?.catcherName || 'Player',
         targetName: payload?.targetName || 'Player',
-        key: Date.now()
+        key: ++popupSeq
       });
       caughtT = setTimeout(() => setCaughtPopup(null), 2000);
     });
@@ -103,10 +109,11 @@ export function GamePage() {
   }, []);
 
   function handleCatch() {
-    const { opponents, history, catchUno } = useGameStore.getState();
+    const { opponents, history, unoVulnerableId, catchUno } = useGameStore.getState();
+    const myId = useRoomStore.getState().myId;
     const room = useRoomStore.getState().currentRoom;
     const mode = room?.settings?.mistakeMode;
-    if (mode !== MISTAKE_MODES.FULL_FREEDOM) {
+    if (mode !== MISTAKE_MODES.FULL_FREEDOM || (unoVulnerableId && unoVulnerableId !== myId)) {
       catchUno();
       return;
     }

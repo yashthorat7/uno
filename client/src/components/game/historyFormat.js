@@ -63,22 +63,17 @@ function expandItemRows(item) {
   }
   if (item.action === 'wrong') {
     const wrongPrefix = item.twinCount > 1 ? 'Threw twin' : 'Threw';
-    const penText =
-      item.stackPenalty > 0
-        ? item.reason === 'failed_uno'
-          ? 'Stack + wrong + failed UNO'
-          : 'Stack + wrong penalty'
-        : item.reason === 'failed_uno'
-          ? 'Wrong card + failed UNO'
-          : 'Wrong card penalty';
+    const tags = [];
+    if (item.stackPenalty > 0) tags.push(`+${item.stackPenalty} stack`);
+    if (item.reason === 'failed_uno') tags.push('UNO');
+    const suffix = tags.length ? ` · ${tags.join(' · ')}` : '';
     const penVal = formatPenalty(item.penalty);
     return [
-      { id: `${item.id}_throw`, kind: 'wrong', text: `${wrongPrefix} ${cardText}`, item },
       {
-        id: `${item.id}_pen`,
-        kind: 'penalty',
-        text: penText,
-        item: { id: `${item.id}_pen`, action: 'penalty', color: null, value: penVal }
+        id: item.id,
+        kind: 'wrong',
+        text: `${wrongPrefix} ${cardText}${suffix}`,
+        item: { ...item, penalty: penVal }
       }
     ];
   }

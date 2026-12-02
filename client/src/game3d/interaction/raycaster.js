@@ -24,7 +24,6 @@ export function createRaycaster({
   let dragging = false;
   let moved = false;
   let startedOnCard = false;
-  let dragPointerIsTouch = false;
   let draggedSlotKey = null;
   let activePointerId = null;
   let sx = 0;
@@ -138,7 +137,7 @@ export function createRaycaster({
     }
   }
 
-  function handleTap(e, isTouch = false) {
+  function handleTap(e) {
     if (!updateNDC(e)) return;
     const hit = pickScene();
 
@@ -170,12 +169,12 @@ export function createRaycaster({
     dragging = true;
     moved = false;
     activePointerId = e.pointerId;
+    gazeController.setTouchActive?.(true);
     gazeController.camCtrl.velYaw = 0;
     gazeController.camCtrl.velPitch = 0;
     sx = downX = e.clientX;
     sy = downY = e.clientY;
     const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
-    dragPointerIsTouch = isTouch;
     const hit = updateNDC(e) ? pickScene() : null;
     startedOnCard = hit?.type === 'slot';
     if (startedOnCard) {
@@ -241,8 +240,8 @@ export function createRaycaster({
     startedOnCard = false;
     draggedSlotKey = null;
     prevSelectedSlotKey = null;
-    dragPointerIsTouch = false;
     activePointerId = null;
+    gazeController.setTouchActive?.(false);
     cardSystem.setDraggedSlot?.(null);
 
     if (activeDragSlot) {
@@ -264,7 +263,7 @@ export function createRaycaster({
     if (!moved && totalTravel < dragThreshold) {
       gazeController.camCtrl.velYaw = 0;
       gazeController.camCtrl.velPitch = 0;
-      handleTap(e, isTouch);
+      handleTap(e);
     }
     if (e.pointerType === 'mouse' && updateNDC(e)) checkHover();
   }
@@ -276,9 +275,9 @@ export function createRaycaster({
       startedOnCard = false;
       draggedSlotKey = null;
       prevSelectedSlotKey = null;
-      dragPointerIsTouch = false;
       selectedTouchSlotKey = null;
       activePointerId = null;
+      gazeController.setTouchActive?.(false);
       cardSystem.setDraggedSlot?.(null);
     }
   }
@@ -314,6 +313,7 @@ export function createRaycaster({
       keys
     }),
     dispose() {
+      gazeController.setTouchActive?.(false);
       dom.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);

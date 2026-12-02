@@ -43,7 +43,9 @@ export function getThumbCameraFraming(catId, styleIdx) {
     return FRAMING.body;
   }
   if (catId === 'wrist') {
-    return styleIdx === 6 || styleIdx === 7 || styleIdx === 10 ? FRAMING.wristDual : FRAMING.wristDefault;
+    return styleIdx === 6 || styleIdx === 7 || styleIdx === 10
+      ? FRAMING.wristDual
+      : FRAMING.wristDefault;
   }
   return FRAMING.legs;
 }
@@ -51,18 +53,18 @@ export function getThumbCameraFraming(catId, styleIdx) {
 function getThumbViewDir(catId, styleIdx) {
   if (catId === 'head') {
     if (styleIdx === 6 || styleIdx === 10) return [0.84, 0.24, -0.44];
-    if (styleIdx === 25) return [0.76, 0.20, 0.60];
+    if (styleIdx === 25) return [0.76, 0.2, 0.6];
     if (styleIdx === 8 || styleIdx === 29 || styleIdx === 31) return [0.72, 0.22, 0.66];
     if (styleIdx === 21) return [0.82, 0.24, -0.45];
     if (styleIdx === 16 || styleIdx === 17) return [0.76, 0.26, 0.56];
     if (styleIdx === 13 || styleIdx === 14) return [0.54, 0.22, 0.82];
     if (styleIdx === 26 || styleIdx === 27 || styleIdx === 30) return [0.34, 0.18, 0.92];
-    return [0.36, 0.22, 0.90];
+    return [0.36, 0.22, 0.9];
   }
   if (catId === 'face') {
     if (styleIdx === 11) return [0.56, 0.12, 0.82];
-    if (styleIdx === 13) return [0.32, 0.10, 0.94];
-    return [0.26, 0.10, 0.96];
+    if (styleIdx === 13) return [0.32, 0.1, 0.94];
+    return [0.26, 0.1, 0.96];
   }
   if (catId === 'body') {
     if (styleIdx === 14) return [-0.82, 0.24, 0.52];
@@ -72,7 +74,7 @@ function getThumbViewDir(catId, styleIdx) {
     const dual = styleIdx === 6 || styleIdx === 7 || styleIdx === 10;
     return dual ? [0, 0.34, 0.94] : [0.58, 0.34, 0.74];
   }
-  return [0.20, 0.60, 0.78];
+  return [0.2, 0.6, 0.78];
 }
 
 function resolveThumbColor(catId, styleIdx, preferredColor) {
@@ -165,6 +167,12 @@ export function createThumbnailRenderer() {
 
   const sharedSet = buildSharedGeoSet(getAvatarSharedSet());
   let disposed = false;
+
+  function getCachedPreset(catId, styleIdx, preferredColor = null) {
+    if (disposed) return '';
+    const effectiveColor = resolveThumbColor(catId, styleIdx, preferredColor);
+    return THUMB_CACHE.get(`${catId}|${styleIdx}|${effectiveColor}`) || '';
+  }
 
   function renderPreset(catId, styleIdx, preferredColor = null) {
     if (disposed) return '';
@@ -279,5 +287,5 @@ export function createThumbnailRenderer() {
     renderer.dispose();
   }
 
-  return { renderPreset, dispose };
+  return { getCachedPreset, renderPreset, dispose };
 }

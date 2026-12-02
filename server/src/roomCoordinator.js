@@ -89,11 +89,6 @@ export function createRoomCoordinator({ io, roomManager, voiceRegistry, getVoteM
 
   function finalizeDeparture(res) {
     if (!res) return;
-    if (res.hostDeferred) {
-      syncVoiceLeave(res.room.code, res.playerId);
-      broadcastRoomState(res.room);
-      return;
-    }
     if (res.empty) {
       if (!res.retained) cleanupRoomResources(res.room);
       else syncVoiceLeave(res.room.code, res.playerId);

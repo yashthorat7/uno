@@ -2,23 +2,45 @@ import { LIMITS, SINGLE_TAB_LOCK, normalizeRoomCode } from '@uno/shared';
 
 const STORAGE_PREFIX = 'uno:v1:';
 const TAB_ID_KEY = 'uno:tabId';
+const CLIENT_ID_KEY = 'clientId';
 const PENDING_ROOM_KEY = 'uno:pendingRoom';
 const LAST_ROOM_KEY = 'lastRoom';
 const SESSION_LAST_ROOM_KEY = `${STORAGE_PREFIX}${LAST_ROOM_KEY}`;
 let cachedClientId = null;
 
+function createClientId() {
+  return `u_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
+}
+
 export function getClientId() {
   if (cachedClientId) return cachedClientId;
+  if (SINGLE_TAB_LOCK) {
+    const saved = readStorage(CLIENT_ID_KEY, '');
+    if (typeof saved === 'string' && saved) {
+      cachedClientId = saved;
+      return saved;
+    }
+    let legacy = '';
+    try {
+      legacy = window.sessionStorage.getItem(TAB_ID_KEY) || '';
+    } catch {
+      legacy = '';
+    }
+    const id = legacy || createClientId();
+    writeStorage(CLIENT_ID_KEY, id);
+    cachedClientId = id;
+    return id;
+  }
   try {
     let id = window.sessionStorage.getItem(TAB_ID_KEY);
     if (!id) {
-      id = `u_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
+      id = createClientId();
       window.sessionStorage.setItem(TAB_ID_KEY, id);
     }
     cachedClientId = id;
     return id;
   } catch {
-    cachedClientId = `u_${Math.random().toString(36).slice(2, 10)}`;
+    cachedClientId = createClientId();
     return cachedClientId;
   }
 }
@@ -61,6 +83,7 @@ export function writeLastRoom(data) {
   try {
     window.sessionStorage.setItem(SESSION_LAST_ROOM_KEY, JSON.stringify(payload));
   } catch {
+    return;
   }
 }
 
@@ -76,6 +99,7 @@ export function clearLastRoom(expectedCode = '') {
   try {
     window.sessionStorage.removeItem(SESSION_LAST_ROOM_KEY);
   } catch {
+    return;
   }
 }
 
@@ -106,6 +130,7 @@ export function writePendingRoom(code) {
     if (clean) window.sessionStorage.setItem(PENDING_ROOM_KEY, clean);
     else window.sessionStorage.removeItem(PENDING_ROOM_KEY);
   } catch {
+    return;
   }
 }
 
@@ -120,6 +145,7 @@ export function syncLobbyUrl(code, { push = false } = {}) {
     if (push) window.history.pushState(null, '', target);
     else window.history.replaceState(null, '', target);
   } catch {
+    return;
   }
 }
 
@@ -131,6 +157,7 @@ export function syncGameUrl({ push = false } = {}) {
     if (push) window.history.pushState(null, '', target);
     else window.history.replaceState(null, '', target);
   } catch {
+    return;
   }
 }
 
@@ -147,6 +174,7 @@ export function writeStorage(key, value) {
   try {
     window.localStorage.setItem(`${STORAGE_PREFIX}${key}`, JSON.stringify(value));
   } catch {
+    return;
   }
 }
 
@@ -154,17 +182,21 @@ export function removeStorage(key) {
   try {
     window.localStorage.removeItem(`${STORAGE_PREFIX}${key}`);
   } catch {
+    return;
   }
 }
 
 export async function clearAllStorage() {
+  cachedClientId = null;
   try {
     window.localStorage.clear();
   } catch {
+    /* ignore unavailable storage */
   }
   try {
     window.sessionStorage.clear();
   } catch {
+    /* ignore unavailable storage */
   }
   try {
     if ('caches' in window) {
@@ -172,5 +204,6 @@ export async function clearAllStorage() {
       await Promise.all(keys.map((k) => window.caches.delete(k)));
     }
   } catch {
+    return;
   }
 }

@@ -47,10 +47,9 @@ describe('roomManager', () => {
     expect(room.settings.roomSize).toBe(2);
   });
 
-  it('supports manual reordering, ready gate, and keeps host across leave grace until timeout', () => {
+  it('supports manual reordering, ready gate, keeps host on disconnect, and transfers host on explicit leave', () => {
     vi.useFakeTimers();
-    const timedOut = [];
-    const rm = createRoomManager({ onHostTimeout: (r) => timedOut.push(r.code) });
+    const rm = createRoomManager();
     const room = rm.createRoom(
       's1',
       { id: 'u1', name: 'Host' },
@@ -70,20 +69,26 @@ describe('roomManager', () => {
     rm.toggleReady('s3');
     expect(rm.startMatch('s1').room.status).toBe('playing');
 
-    const left = rm.leaveRoom('s1');
-    expect(left.empty).toBe(false);
-    expect(left.hostDeferred).toBe(true);
-    expect(room.hostId).toBe('u1');
-    expect(room.seats.find((s) => s.id === 'u2')?.isHost).toBe(false);
-    expect(room.seats.find((s) => s.id === 'u3')?.isHost).toBe(false);
-
-    vi.advanceTimersByTime(59_999);
+    const disc = rm.disconnectPlayer('s1');
+    expect(disc.hostDeferred).toBe(true);
+    vi.advanceTimersByTime(120_000);
     expect(rm.rooms.has(room.code)).toBe(true);
-    vi.advanceTimersByTime(1);
-    expect(timedOut).toEqual([room.code]);
+    expect(room.hostId).toBe('u1');
+    expect(room.seats.find((s) => s.id === 'u3')?.isHost).toBe(false);
+    expect(room.seats.find((s) => s.id === 'u2')?.isHost).toBe(false);
+
+    const rejoined = rm.joinRoom('s1_back', { id: 'u1', name: 'Host' }, room.code);
+    expect(rejoined.reconnected).toBe(true);
+    expect(room.hostId).toBe('u1');
+
+    const left = rm.leaveRoom('s1_back');
+    expect(left.empty).toBe(false);
+    expect(room.hostId).toBe('u3');
+    expect(room.seats.find((s) => s.id === 'u3')?.isHost).toBe(true);
+    expect(room.seats.find((s) => s.id === 'u1')).toBeUndefined();
   });
 
-  it('retains lobby and host across leave/disconnect grace and creator rejoin via hostKey', () => {
+  it('retains lobby and host across disconnect and creator rejoin via hostKey', () => {
     const rm = createRoomManager();
     const room = rm.createRoom(
       's1',
@@ -101,11 +106,7 @@ describe('roomManager', () => {
     expect(room.hostId).toBe('u1');
     expect(room.seats[0].isHost).toBe(true);
 
-    const leftEmpty = rm.leaveRoom('s1_new');
-    expect(leftEmpty.empty).toBe(true);
-    expect(leftEmpty.hostDeferred).toBe(true);
-    expect(rm.rooms.has(room.code)).toBe(true);
-
+    rm.disconnectPlayer('s1_new');
     rm.joinRoom('s2', { id: 'u2', name: 'Guest' }, room.code);
     expect(room.hostId).toBe('u1');
     expect(room.seats.find((s) => s.id === 'u2')?.isHost).toBe(false);
@@ -139,13 +140,13 @@ describe('roomManager', () => {
     expect(rm.kickPlayer('s2', 'u1')).toBeNull();
   });
 
-  it('deletes an empty lobby after 20 seconds unless host rejoins in time', () => {
+  it('deletes an empty lobby after 20 seconds unless someone rejoins in time', () => {
     vi.useFakeTimers();
     const expired = [];
     const rm = createRoomManager({ onRoomExpired: (room) => expired.push(room.code) });
     const room = rm.createRoom('s1', { id: 'u1', name: 'Host' }, { roomSize: 4 });
 
-    rm.leaveRoom('s1');
+    rm.leaveRoom('s1', { keepEmptyLobby: true });
     expect(rm.rooms.has(room.code)).toBe(true);
 
     vi.advanceTimersByTime(19_000);
@@ -156,7 +157,7 @@ describe('roomManager', () => {
     expect(rm.rooms.has(room.code)).toBe(true);
     expect(expired).toEqual([]);
 
-    rm.leaveRoom('s1_back');
+    rm.leaveRoom('s1_back', { keepEmptyLobby: true });
     vi.advanceTimersByTime(19_999);
     expect(rm.rooms.has(room.code)).toBe(true);
     vi.advanceTimersByTime(1);
@@ -184,7 +185,6 @@ describe('roomManager', () => {
     const outsider = rm.joinRoom('s3', { id: 'u3', name: 'Stranger' }, room.code);
     expect(outsider.error).toBe('Match in progress');
 
-    // u1 grace fires before 20s room expiry
     vi.advanceTimersByTime(9_999);
     expect(rm.rooms.has(room.code)).toBe(true);
     vi.advanceTimersByTime(1);
@@ -192,25 +192,24 @@ describe('roomManager', () => {
     expect(expired).toEqual([room.code]);
   });
 
-  it('closes the room for remaining guests after host 60s grace expires', () => {
+  it('keeps lobby and host open indefinitely while guests remain connected after host disconnects', () => {
     vi.useFakeTimers();
-    const closedRooms = [];
-    const rm = createRoomManager({ onHostTimeout: (room) => {
-      closedRooms.push(room.code);
-      rm.disposeRoom(room);
-    } });
+    const rm = createRoomManager();
     const room = rm.createRoom('s1', { id: 'u1', name: 'Host' }, { roomSize: 4 });
 
     rm.disconnectPlayer('s1');
     vi.advanceTimersByTime(10_000);
     rm.joinRoom('s2', { id: 'u2', name: 'Guest' }, room.code);
 
-    vi.advanceTimersByTime(49_999);
+    vi.advanceTimersByTime(600_000);
     expect(rm.rooms.has(room.code)).toBe(true);
+    expect(room.hostId).toBe('u1');
+    expect(room.seats.find((s) => s.id === 'u2')?.isHost).toBe(false);
 
-    vi.advanceTimersByTime(1);
-    expect(closedRooms).toEqual([room.code]);
-    expect(rm.rooms.has(room.code)).toBe(false);
+    const hostBack = rm.joinRoom('s1_back', { id: 'u1', name: 'Host' }, room.code);
+    expect(hostBack.reconnected).toBe(true);
+    expect(room.hostId).toBe('u1');
+    expect(room.seats.find((s) => s.id === 'u1')?.isHost).toBe(true);
   });
 
   it('deletes lobby 20 seconds after last connected player leaves while another seat is offline', () => {
@@ -297,7 +296,7 @@ describe('roomManager', () => {
     expect(voiceRegistry.getPeers(room.code)).toEqual([]);
   });
 
-  it('closes room for all participants on host timeout, answers host check, and closes prior room on new create', () => {
+  it('answers ROOM_ACTIVE_CHECK for host and guest in lobby or active match and clears on explicit leave', () => {
     vi.useFakeTimers();
     let onConnection = null;
     const roomEvents = [];
@@ -357,41 +356,60 @@ describe('roomManager', () => {
     const [roomA] = rm.rooms.values();
     s2.trigger(EVENTS.ROOM_JOIN, { code: roomA.code, profile: { name: 'Guest' } });
 
-    s1.trigger(EVENTS.ROOM_LEAVE);
-    expect(rm.rooms.has(roomA.code)).toBe(true);
+    s1.trigger('disconnect');
+    s2.trigger('disconnect');
+    vi.advanceTimersByTime(10_000);
 
-    let checkRes = null;
-    s1.trigger(EVENTS.ROOM_HOST_CHECK, { code: roomA.code, hostKey: 'hk_1' }, (r) => {
-      checkRes = r;
-    });
-    expect(checkRes).toEqual({ exists: true, code: roomA.code, status: 'lobby' });
+    const s1Reopen = makeSocket('sock-h2', 'host1');
+    const s2Reopen = makeSocket('sock-g2', 'guest1');
+    onConnection(s1Reopen);
+    onConnection(s2Reopen);
 
-    s1.trigger(EVENTS.ROOM_CREATE, {
-      settings: { roomSize: 4 },
-      profile: { name: 'Host', hostKey: 'hk_1' }
+    let hostActive = null;
+    let guestActive = null;
+    s1Reopen.trigger(EVENTS.ROOM_ACTIVE_CHECK, {}, (r) => {
+      hostActive = r;
     });
+    s2Reopen.trigger(EVENTS.ROOM_ACTIVE_CHECK, {}, (r) => {
+      guestActive = r;
+    });
+    expect(hostActive).toEqual({ exists: true, code: roomA.code, status: 'lobby' });
+    expect(guestActive).toEqual({ exists: true, code: roomA.code, status: 'lobby' });
+
+    s1Reopen.trigger(EVENTS.ROOM_JOIN, { code: roomA.code, profile: { name: 'Host' } });
+    s2Reopen.trigger(EVENTS.ROOM_JOIN, { code: roomA.code, profile: { name: 'Guest' } });
+    expect(roomA.hostId).toBe('host1');
+
+    s2Reopen.trigger(EVENTS.ROOM_SET_READY);
+    s1Reopen.trigger(EVENTS.ROOM_START);
+
+    s2Reopen.trigger('disconnect');
+    vi.advanceTimersByTime(120_000);
+
+    const s2GameBack = makeSocket('sock-g3', 'guest1');
+    onConnection(s2GameBack);
+    let gameActive = null;
+    s2GameBack.trigger(EVENTS.ROOM_ACTIVE_CHECK, {}, (r) => {
+      gameActive = r;
+    });
+    expect(gameActive).toEqual({ exists: true, code: roomA.code, status: 'playing' });
+    s2GameBack.trigger(EVENTS.ROOM_JOIN, { code: roomA.code, profile: { name: 'Guest' } });
+    expect(roomA.seats.find((s) => s.id === 'guest1')?.connected).toBe(true);
+
+    s1Reopen.trigger(EVENTS.ROOM_LEAVE);
+    expect(roomA.hostId).toBe('guest1');
+    let afterHostExplicitLeave = null;
+    s1Reopen.trigger(EVENTS.ROOM_ACTIVE_CHECK, {}, (r) => {
+      afterHostExplicitLeave = r;
+    });
+    expect(afterHostExplicitLeave).toEqual({ exists: false });
+
+    s2GameBack.trigger(EVENTS.ROOM_LEAVE);
     expect(rm.rooms.has(roomA.code)).toBe(false);
-    expect(
-      roomEvents.some((e) => e.target === roomA.code && e.ev === EVENTS.ROOM_CLOSED)
-    ).toBe(true);
-
-    const [roomB] = rm.rooms.values();
-    s2.trigger(EVENTS.ROOM_JOIN, { code: roomB.code, profile: { name: 'Guest' } });
-    s1.trigger(EVENTS.ROOM_LEAVE);
-    vi.advanceTimersByTime(60_000);
-    expect(rm.rooms.has(roomB.code)).toBe(false);
-    expect(
-      roomEvents.some((e) => e.target === roomB.code && e.ev === EVENTS.ROOM_CLOSED)
-    ).toBe(true);
-
-    let afterClose = null;
-    s1.trigger(EVENTS.ROOM_HOST_CHECK, { code: roomB.code, hostKey: 'hk_1' }, (r) => {
-      afterClose = r;
-    });
-    expect(afterClose).toEqual({ exists: false });
+    expect(roomEvents.some((e) => e.ev === EVENTS.ROOM_CLOSED)).toBe(false);
   });
 
-  it('promotes next connected player as host during active match instead of closing room', () => {
+  it('keeps original host during active match across extended disconnect without promoting guests', () => {
     vi.useFakeTimers();
     let onConnection = null;
     const roomEvents = [];
@@ -450,12 +468,20 @@ describe('roomManager', () => {
     s2.trigger(EVENTS.ROOM_SET_READY);
     s1.trigger(EVENTS.ROOM_START);
 
+    const handBefore = [...room.match.getHand('host1')];
     s1.trigger('disconnect');
-    vi.advanceTimersByTime(60_000);
+    vi.advanceTimersByTime(600_000);
 
     expect(rm.rooms.has(room.code)).toBe(true);
-    expect(room.hostId).toBe('guest1');
+    expect(room.hostId).toBe('host1');
+    expect(room.seats.find((s) => s.id === 'guest1')?.isHost).toBe(false);
     expect(roomEvents.some((e) => e.ev === EVENTS.ROOM_CLOSED)).toBe(false);
+
+    const s1Back = makeSocket('sock-h2', 'host1');
+    onConnection(s1Back);
+    s1Back.trigger(EVENTS.ROOM_JOIN, { code: room.code, profile: { name: 'Host' } });
+    expect(room.hostId).toBe('host1');
+    expect(room.match.getHand('host1')).toEqual(handBefore);
     room.match?.dispose();
   });
 

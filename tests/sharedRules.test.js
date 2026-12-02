@@ -353,8 +353,82 @@ describe('shared playerStatus, cards, and botMatch modules', () => {
     });
     useGameStore.getState().toggleMergeTwins();
     expect(useGameStore.getState().mergeTwins).toBe(true);
+
+    // opponent play must not reset toggled mergeTwins
+    useRoomStore.setState({ myId: 'me' });
+    useGameStore.getState().applyDelta({
+      kind: 'play',
+      actorId: 'p2',
+      turnSeatId: 'p3',
+      postTurnUnoId: 'p2',
+      card: { id: 99, color: 'red', value: '9' },
+      activeColor: 'red',
+      counts: { p2: 4, p3: 5 }
+    });
+    expect(useGameStore.getState().mergeTwins).toBe(true);
+
     useGameStore.getState().toggleMergeTwins();
     expect(useGameStore.getState().mergeTwins).toBe(false);
+
+    // callUno only fires when hand has 2 cards and it is my turn or postTurnUnoId === myId
+    vi.useFakeTimers();
+    const unoEvents = [];
+    const unsubUno = eventBus.on('game:uno', (p) => unoEvents.push(p));
+    vi.spyOn(Math, 'random').mockReturnValue(0.1);
+    createBotMatch({
+      settings: {
+        ...DEFAULT_ROOM_SETTINGS,
+        roomSize: 2,
+        startingCards: 3,
+        mistakeMode: MISTAKE_MODES.FULL_FREEDOM,
+        turnTimeout: 0
+      },
+      playerId: 'me',
+      playerName: 'Me',
+      playerAvatar: {},
+      onSnapshot: (snap, seats) => {
+        useRoomStore.setState({
+          currentRoom: {
+            code: 'BOTS',
+            hostId: 'me',
+            status: 'playing',
+            isBotMatch: true,
+            settings: {
+              ...DEFAULT_ROOM_SETTINGS,
+              roomSize: 2,
+              startingCards: 3,
+              mistakeMode: MISTAKE_MODES.FULL_FREEDOM,
+              turnTimeout: 0
+            }
+          },
+          seats
+        });
+        useGameStore.getState().applySnapshot(snap);
+      },
+      onDelta: (delta) => useGameStore.getState().applyDelta(delta),
+      onRejected: vi.fn()
+    });
+
+    while (useGameStore.getState().turnSeatId !== 'me') {
+      vi.advanceTimersByTime(500);
+    }
+
+    // 3 cards: disallowed
+    useGameStore.getState().callUno();
+    expect(unoEvents).toHaveLength(0);
+
+    // play 1 card -> 2 cards, bot hasn't played yet -> postTurnUnoId === 'me' -> allowed
+    const first = useGameStore.getState().hand[0];
+    useGameStore.getState().playCard(first.id);
+    if (first.color === 'wild') useGameStore.getState().pickWildColor('red');
+    expect(useGameStore.getState().hand).toHaveLength(2);
+    expect(useGameStore.getState().postTurnUnoId).toBe('me');
+    useGameStore.getState().callUno();
+    expect(unoEvents).toHaveLength(1);
+
+    vi.restoreAllMocks();
+    stopBotMatch();
+    unsubUno();
 
     useGameStore.getState().clearMatch();
   });

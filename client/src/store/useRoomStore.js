@@ -10,7 +10,7 @@ import {
   sanitizeRoomSettings
 } from '@uno/shared';
 import { createBotMatch, stopBotMatch } from '@/game/botMatch.js';
-import { emitSocket } from '@/net/socket.js';
+import { connectSocket, emitSocket, getSocket } from '@/net/socket.js';
 import { setVoiceMuted, syncSpeakerSuppression } from '@/net/voiceClient.js';
 import { useGameStore } from '@/store/useGameStore.js';
 import { useProfileStore } from '@/store/useProfileStore.js';
@@ -149,6 +149,55 @@ export const useRoomStore = create((set, get) => ({
     return emitSocket(EVENTS.ROOM_JOIN, { code, profile: { ...profile, hostKey } });
   },
 
+  checkActiveRoom() {
+    const lastRoom = readLastRoom();
+    return new Promise((resolve) => {
+      let settled = false;
+      let sock = getSocket();
+      if (!sock) {
+        const token = useProfileStore.getState().sessionToken;
+        if (token) sock = connectSocket(token);
+      }
+      if (!sock) {
+        resolve({ exists: false, failed: true });
+        return;
+      }
+      const finish = (res) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        sock.off('connect', sendCheck);
+        sock.off('connect_error', onConnectError);
+        resolve(res);
+      };
+      const sendCheck = () => {
+        sock.off('connect_error', onConnectError);
+        sock.emit(
+          EVENTS.ROOM_ACTIVE_CHECK,
+          {
+            code: lastRoom?.code || '',
+            hostKey: lastRoom?.hostKey || null
+          },
+          (res) =>
+            finish(
+              res?.exists && res.code
+                ? { exists: true, code: res.code, status: res.status }
+                : { exists: false }
+            )
+        );
+      };
+      const onConnectError = () => finish({ exists: false, failed: true });
+      const timer = setTimeout(() => finish({ exists: false, failed: true }), 2500);
+      if (sock.connected) {
+        sendCheck();
+      } else {
+        if (!sock.active) sock.connect();
+        sock.once('connect', sendCheck);
+        sock.once('connect_error', onConnectError);
+      }
+    });
+  },
+
   checkHostedRoom() {
     const lastRoom = readLastRoom();
     return new Promise((resolve) => {
@@ -174,9 +223,8 @@ export const useRoomStore = create((set, get) => ({
 
   leaveRoom({ keepLastRoom = false } = {}) {
     const room = get().currentRoom;
-    const isHost = room?.hostId === get().myId;
     if (!room?.isBotMatch) emitSocket(EVENTS.ROOM_LEAVE);
-    if (!keepLastRoom && !isHost && room?.code) clearLastRoom(room.code);
+    if (!keepLastRoom && room?.code) clearLastRoom(room.code);
     get().clearCurrentRoom({ keepLastRoom });
     useGameStore.getState().clearMatch();
   },

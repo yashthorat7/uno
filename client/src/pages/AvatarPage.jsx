@@ -23,9 +23,13 @@ function isDarkHex(hex) {
   return 0.299 * r + 0.587 * g + 0.114 * b < 72;
 }
 
-function ScrollRow({ className = '', children }) {
+function ScrollRow({ className = '', resetKey, children }) {
   const elRef = useRef(null);
   const dragRef = useRef({ down: false, moved: false, startX: 0, startLeft: 0 });
+
+  useEffect(() => {
+    if (resetKey !== undefined && elRef.current) elRef.current.scrollLeft = 0;
+  }, [resetKey]);
 
   useEffect(() => {
     const el = elRef.current;
@@ -94,7 +98,7 @@ export function AvatarPage({ onBack }) {
   const [activeCat, setActiveCat] = useState('skin');
   const [draftName, setDraftName] = useState(name);
   const [stageReady, setStageReady] = useState(false);
-  const [thumbs, setThumbs] = useState({});
+  const [thumbsByScope, setThumbsByScope] = useState({});
   const [activeEmote, setActiveEmote] = useState(null);
 
   const stageRef = useRef(null);
@@ -172,16 +176,67 @@ export function AvatarPage({ onBack }) {
 
   const availableColors = useMemo(() => getAvailableColors(cat.id, curSlot.s), [cat.id, curSlot.s]);
 
+  const thumbScope = `${cat.id}|${curSlot.c}`;
+  const activeThumbs = thumbsByScope[thumbScope] || {};
+
   useEffect(() => {
-    if (!stageReady || !thumbRendererRef.current || hidePresetsRow) return;
+    if (!stageReady || !thumbRendererRef.current || hidePresetsRow) return undefined;
     const renderer = thumbRendererRef.current;
-    const nextMap = {};
+    const cached = {};
+    const pending = [];
+
     for (const idx of styleIndices) {
       if (idx === 0) continue;
-      nextMap[idx] = renderer.renderPreset(cat.id, idx, curSlot.c);
+      const hit = renderer.getCachedPreset(cat.id, idx, curSlot.c);
+      if (hit) cached[idx] = hit;
+      else pending.push(idx);
     }
-    setThumbs(nextMap);
-  }, [stageReady, cat.id, hidePresetsRow, styleIndices, curSlot.c]);
+
+    if (Object.keys(cached).length > 0) {
+      setThumbsByScope((prev) => {
+        const cur = prev[thumbScope];
+        if (cur && Object.keys(cached).every((k) => cur[k])) return prev;
+        return { ...prev, [thumbScope]: { ...cur, ...cached } };
+      });
+    }
+
+    if (!pending.length) return undefined;
+
+    let cancelled = false;
+    let rafId = 0;
+    let timerId = 0;
+
+    const renderNextBatch = () => {
+      if (cancelled || !pending.length) return;
+      const batch = {};
+      const start = performance.now();
+      // yield every ~6ms so marquee switches and haptics stay instantaneous
+      while (pending.length) {
+        const idx = pending.shift();
+        batch[idx] = renderer.renderPreset(cat.id, idx, curSlot.c);
+        if (performance.now() - start >= 6) break;
+      }
+      setThumbsByScope((prev) => ({
+        ...prev,
+        [thumbScope]: { ...prev[thumbScope], ...batch }
+      }));
+      if (pending.length) {
+        rafId = requestAnimationFrame(renderNextBatch);
+      }
+    };
+
+    // defer past first paint so category switch and haptic register before webgl work
+    rafId = requestAnimationFrame(() => {
+      if (cancelled) return;
+      timerId = setTimeout(renderNextBatch, 0);
+    });
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+      clearTimeout(timerId);
+    };
+  }, [stageReady, cat.id, curSlot.c, thumbScope, hidePresetsRow, styleIndices]);
 
   function commitName() {
     const trimmed = draftName.trim();
@@ -301,7 +356,7 @@ export function AvatarPage({ onBack }) {
                   key={item.id}
                   type="button"
                   onClick={(e) => {
-                    tapHaptic(6);
+                    tapHaptic(8);
                     setActiveCat(item.id);
                     e.currentTarget.scrollIntoView({
                       behavior: 'smooth',
@@ -321,7 +376,7 @@ export function AvatarPage({ onBack }) {
             })}
           </ScrollRow>
 
-          <ScrollRow className="gap-2.5 min-h-[44px]">
+          <ScrollRow resetKey={activeCat} className="gap-2.5 min-h-[44px]">
             {availableColors.length === 0
               ? Array.from({ length: 10 }, (_, idx) => (
                   <div
@@ -343,7 +398,7 @@ export function AvatarPage({ onBack }) {
                       type="button"
                       aria-label={`Color ${hex}`}
                       onClick={() => {
-                        tapHaptic(6);
+                        tapHaptic(8);
                         updateAvatar({ [cat.id]: { c: hex } });
                       }}
                       style={{ backgroundColor: hex }}
@@ -353,7 +408,7 @@ export function AvatarPage({ onBack }) {
                 })}
           </ScrollRow>
 
-          <ScrollRow className="gap-2.5 min-h-[94px] sm:min-h-[100px]">
+          <ScrollRow resetKey={activeCat} className="gap-2.5 min-h-[94px] sm:min-h-[100px]">
             {hidePresetsRow
               ? Array.from({ length: 8 }, (_, idx) => (
                   <div
@@ -364,8 +419,10 @@ export function AvatarPage({ onBack }) {
                 ))
               : styleIndices.map((idx) => {
                   const on = curSlot.s === idx;
-                  const border = on ? 'border-[2.5px] border-[#1E202B]' : 'border-2 border-[#E3E7F0]';
-                  const imgSrc = thumbs[idx];
+                  const border = on
+                    ? 'border-[2.5px] border-[#1E202B]'
+                    : 'border-2 border-[#E3E7F0]';
+                  const imgSrc = activeThumbs[idx];
                   return (
                     <button
                       key={idx}
@@ -373,7 +430,7 @@ export function AvatarPage({ onBack }) {
                       aria-label={idx === 0 ? 'None' : `${cat.label} style ${idx}`}
                       onClick={() => handleSelectStyle(idx)}
                       className={`jelly shrink-0 w-[90px] h-[90px] sm:w-[96px] sm:h-[96px] rounded-[20px] p-0.5 overflow-hidden flex items-center justify-center cursor-pointer ${
-                        idx === 0 ? 'bg-white' : 'bg-[#E8ECF4]'
+                        idx === 0 || !imgSrc ? 'bg-white' : 'bg-[#E8ECF4]'
                       } ${border}`}
                     >
                       {idx === 0 ? (

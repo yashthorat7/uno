@@ -112,9 +112,10 @@ export function LobbyPage() {
   const isHost = currentRoom?.hostId === myId;
   const mySeat = seats.find((s) => s.id === myId);
   const needPlayers = seats.length < LIMITS.MIN_PLAYERS;
-  const allReady = seats.every((s) => s.isHost || s.ready);
+  const allConnected = seats.every((s) => s.connected !== false);
+  const allReady = seats.every((s) => s.connected !== false && (s.isHost || s.ready));
   const canStart = !needPlayers && allReady;
-  const waitingLabel = needPlayers ? 'Waiting for players' : 'Waiting for ready';
+  const waitingLabel = needPlayers || !allConnected ? 'Waiting for players' : 'Waiting for ready';
   const canManualDrag = Boolean(isHost && settings?.seatingMode === SEATING_MODES.MANUAL);
   const dots = useCyclingDots(isHost && !canStart);
 

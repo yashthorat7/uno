@@ -17,9 +17,6 @@ import {
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const EMPTY_ROOM_TTL_MS = 20_000;
-const HOST_REJOIN_GRACE_MS = 60_000;
-const LOBBY_DISCONNECT_GRACE_MS = 5 * 60_000;
-const GAME_DISCONNECT_GRACE_MS = 5 * 60_000;
 
 function sanitizeHostKey(raw) {
   return (
@@ -29,21 +26,13 @@ function sanitizeHostKey(raw) {
   );
 }
 
-export function createRoomManager({
-  onRoomExpired: initialOnRoomExpired,
-  onHostTimeout: initialOnHostTimeout
-} = {}) {
+export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) {
   const rooms = new Map();
   const socketIndex = new Map();
   let onRoomExpired = typeof initialOnRoomExpired === 'function' ? initialOnRoomExpired : null;
-  let onHostTimeout = typeof initialOnHostTimeout === 'function' ? initialOnHostTimeout : null;
 
   function setOnRoomExpired(fn) {
     onRoomExpired = typeof fn === 'function' ? fn : null;
-  }
-
-  function setOnHostTimeout(fn) {
-    onHostTimeout = typeof fn === 'function' ? fn : null;
   }
 
   function generateCode() {
@@ -86,28 +75,8 @@ export function createRoomManager({
     }
   }
 
-  function clearHostGraceTimer(room) {
-    if (room.hostGraceTimer) {
-      clearTimeout(room.hostGraceTimer);
-      room.hostGraceTimer = null;
-    }
-  }
-
-  function clearDisconnectTimer(room, playerId) {
-    const timer = room.disconnectTimers?.get(playerId);
-    if (timer) {
-      clearTimeout(timer);
-      room.disconnectTimers.delete(playerId);
-    }
-  }
-
   function disposeRoom(room) {
     clearEmptyTimer(room);
-    clearHostGraceTimer(room);
-    if (room.disconnectTimers) {
-      for (const t of room.disconnectTimers.values()) clearTimeout(t);
-      room.disconnectTimers.clear();
-    }
     for (const seat of room.seats) {
       if (seat.socketId) socketIndex.delete(seat.socketId);
     }
@@ -130,19 +99,6 @@ export function createRoomManager({
     room.emptyTimer.unref?.();
   }
 
-  function scheduleHostGrace(room) {
-    if (room.hostGraceTimer || !rooms.has(room.code)) return;
-    room.hostGraceTimer = setTimeout(() => {
-      room.hostGraceTimer = null;
-      if (!rooms.has(room.code)) return;
-      const hostSeat = room.seats.find((s) => s.id === room.hostId || s.id === room.creatorId);
-      if (hostSeat && hostSeat.connected !== false) return;
-      if (onHostTimeout) onHostTimeout(room);
-      else expireRoom(room);
-    }, HOST_REJOIN_GRACE_MS);
-    room.hostGraceTimer.unref?.();
-  }
-
   function isHostMatch(room, playerId, rawHostKey) {
     const hostKey = sanitizeHostKey(rawHostKey);
     return (
@@ -163,13 +119,22 @@ export function createRoomManager({
     return null;
   }
 
-  function findOtherHostedRooms(playerId, hostKey, excludeCode = null) {
-    const out = [];
+  function findActiveRoom({ playerId, code, hostKey } = {}) {
+    let lobbyMatch = null;
     for (const room of rooms.values()) {
-      if (excludeCode && room.code === excludeCode) continue;
-      if (isHostMatch(room, playerId, hostKey)) out.push(room);
+      if (playerId && room.seats.some((s) => s.id === playerId)) {
+        if (room.status === 'playing') return room;
+        if (!lobbyMatch) lobbyMatch = room;
+      }
     }
-    return out;
+    if (lobbyMatch) return lobbyMatch;
+    const clean = normalizeRoomCode(code);
+    const cleanHostKey = sanitizeHostKey(hostKey);
+    if (clean && cleanHostKey) {
+      const byCode = rooms.get(clean);
+      if (byCode && byCode.hostKey && byCode.hostKey === cleanHostKey) return byCode;
+    }
+    return null;
   }
 
   function restoreCreatorAsHost(room, playerId) {
@@ -181,19 +146,17 @@ export function createRoomManager({
     }
   }
 
-  function promoteNextHost(room) {
-    if (!room) return null;
-    const nextHost = findNextHostSeat(room.seats);
-    if (!nextHost || nextHost.connected === false) return null;
-    restoreCreatorAsHost(room, nextHost.id);
-    return nextHost;
-  }
-
   function createRoom(socketId, playerInfo, rawSettings = {}) {
     const playerId = playerInfo.id || socketId;
     const hostKey = sanitizeHostKey(playerInfo.hostKey);
-    for (const oldRoom of findOtherHostedRooms(playerId, hostKey)) {
-      expireRoom(oldRoom);
+    for (const oldRoom of [...rooms.values()]) {
+      if (
+        oldRoom.status === 'lobby' &&
+        (oldRoom.creatorId === playerId || (hostKey && oldRoom.hostKey === hostKey)) &&
+        !hasConnectedPlayers(oldRoom)
+      ) {
+        expireRoom(oldRoom);
+      }
     }
 
     const code = generateCode();
@@ -221,9 +184,7 @@ export function createRoomManager({
       settings,
       seats: [hostSeat],
       match: null,
-      emptyTimer: null,
-      hostGraceTimer: null,
-      disconnectTimers: new Map()
+      emptyTimer: null
     };
 
     rooms.set(code, room);
@@ -240,10 +201,9 @@ export function createRoomManager({
     const hostKey = sanitizeHostKey(playerInfo.hostKey);
 
     let existing = room.seats.find((s) => s.id === playerId);
-    if (!existing && room.status === 'lobby' && hostKey && room.hostKey && hostKey === room.hostKey) {
+    if (!existing && hostKey && room.hostKey && hostKey === room.hostKey) {
       const creatorSeat = room.seats.find((s) => s.id === room.creatorId);
       if (creatorSeat && creatorSeat.connected === false) {
-        clearDisconnectTimer(room, creatorSeat.id);
         if (creatorSeat.socketId) socketIndex.delete(creatorSeat.socketId);
         const oldCreatorId = creatorSeat.id;
         creatorSeat.id = playerId;
@@ -256,14 +216,18 @@ export function createRoomManager({
 
     if (existing) {
       clearEmptyTimer(room);
-      clearDisconnectTimer(room, existing.id);
       if (existing.socketId) socketIndex.delete(existing.socketId);
       existing.socketId = socketId;
       existing.connected = true;
-      existing.name = sanitizePlayerName(playerInfo.name);
-      existing.avatarConfig = sanitizeAvatarConfig(playerInfo.avatarConfig);
+      if (room.status === 'lobby') {
+        if (playerInfo.name !== undefined) {
+          existing.name = sanitizePlayerName(playerInfo.name, existing.name);
+        }
+        if (playerInfo.avatarConfig !== undefined) {
+          existing.avatarConfig = sanitizeAvatarConfig(playerInfo.avatarConfig);
+        }
+      }
       if (existing.id === room.creatorId || existing.id === room.hostId) {
-        clearHostGraceTimer(room);
         restoreCreatorAsHost(room, existing.id);
       }
       socketIndex.set(socketId, { code, playerId: existing.id });
@@ -292,7 +256,6 @@ export function createRoomManager({
     });
 
     if (isReturningCreator) {
-      clearHostGraceTimer(room);
       room.seats.push(nextSeat);
       restoreCreatorAsHost(room, playerId);
     } else {
@@ -300,6 +263,8 @@ export function createRoomManager({
         nextSeat.isHost = true;
         nextSeat.ready = true;
         room.hostId = playerId;
+        room.creatorId = playerId;
+        if (hostKey) room.hostKey = hostKey;
       }
       room.seats.push(nextSeat);
     }
@@ -310,7 +275,6 @@ export function createRoomManager({
   }
 
   function removePlayerFromRoom(room, playerId, { keepEmptyLobby = false } = {}) {
-    clearDisconnectTimer(room, playerId);
     const idx = room.seats.findIndex((s) => s.id === playerId);
     if (idx < 0) return { empty: room.seats.length === 0, retained: false };
     const [removed] = room.seats.splice(idx, 1);
@@ -318,6 +282,9 @@ export function createRoomManager({
 
     if (room.seats.length === 0) {
       if (keepEmptyLobby && room.status === 'lobby') {
+        room.hostId = null;
+        room.creatorId = null;
+        room.hostKey = null;
         scheduleEmptyRoomCleanup(room);
         return { empty: true, retained: true, removed };
       }
@@ -325,12 +292,11 @@ export function createRoomManager({
       return { empty: true, retained: false, removed };
     }
 
-    if (room.hostId === playerId) {
+    if (room.hostId === playerId || room.creatorId === playerId) {
       const nextHost = findNextHostSeat(room.seats);
       if (nextHost) {
-        room.hostId = nextHost.id;
-        nextHost.isHost = true;
-        nextHost.ready = true;
+        restoreCreatorAsHost(room, nextHost.id);
+        room.hostKey = null;
       }
     }
 
@@ -341,41 +307,29 @@ export function createRoomManager({
     return { empty: false, retained: false, removed };
   }
 
-  function leaveHostWithGrace(room, playerId) {
-    clearDisconnectTimer(room, playerId);
-    const seat = room.seats.find((s) => s.id === playerId);
-    if (seat) {
-      if (seat.socketId) socketIndex.delete(seat.socketId);
-      seat.socketId = null;
-      seat.connected = false;
-    }
-    scheduleHostGrace(room);
-    if (!hasConnectedPlayers(room)) {
-      scheduleEmptyRoomCleanup(room);
-    }
-    return {
-      room,
-      playerId,
-      hostDeferred: true,
-      empty: !hasConnectedPlayers(room),
-      retained: true
-    };
-  }
-
   function leaveRoom(socketId, options = {}) {
     const ref = socketIndex.get(socketId);
     if (!ref) return null;
     socketIndex.delete(socketId);
     const room = rooms.get(ref.code);
     if (!room) return null;
-    if (!options.forceRemove && (room.hostId === ref.playerId || room.creatorId === ref.playerId)) {
-      return leaveHostWithGrace(room, ref.playerId);
-    }
     const res = removePlayerFromRoom(room, ref.playerId, options);
     return { room, playerId: ref.playerId, ...res };
   }
 
-  function disconnectPlayer(socketId, onExpired) {
+  function leaveRoomByPlayerId(playerId, { excludeCode = null, keepEmptyLobby = false } = {}) {
+    if (!playerId) return [];
+    const results = [];
+    for (const room of [...rooms.values()]) {
+      if (excludeCode && room.code === excludeCode) continue;
+      if (!room.seats.some((s) => s.id === playerId)) continue;
+      const res = removePlayerFromRoom(room, playerId, { keepEmptyLobby });
+      results.push({ room, playerId, ...res });
+    }
+    return results;
+  }
+
+  function disconnectPlayer(socketId) {
     const ref = socketIndex.get(socketId);
     if (!ref) return null;
     socketIndex.delete(socketId);
@@ -386,32 +340,17 @@ export function createRoomManager({
 
     seat.socketId = null;
     seat.connected = false;
-    clearDisconnectTimer(room, ref.playerId);
 
     if (!hasConnectedPlayers(room)) {
       scheduleEmptyRoomCleanup(room);
     }
 
-    if (room.hostId === ref.playerId || room.creatorId === ref.playerId) {
-      scheduleHostGrace(room);
-      return { room, playerId: ref.playerId, deferred: true, hostDeferred: true };
-    }
-
-    const graceMs = room.status === 'lobby' ? LOBBY_DISCONNECT_GRACE_MS : GAME_DISCONNECT_GRACE_MS;
-    const timer = setTimeout(() => {
-      room.disconnectTimers.delete(ref.playerId);
-      if (!rooms.has(room.code)) return;
-      const curSeat = room.seats.find((s) => s.id === ref.playerId);
-      if (!curSeat || curSeat.connected !== false) return;
-      const res = removePlayerFromRoom(room, ref.playerId, {
-        keepEmptyLobby: room.status === 'lobby'
-      });
-      onExpired?.({ room, playerId: ref.playerId, ...res });
-    }, graceMs);
-    timer.unref?.();
-    room.disconnectTimers.set(ref.playerId, timer);
-
-    return { room, playerId: ref.playerId, deferred: true };
+    return {
+      room,
+      playerId: ref.playerId,
+      deferred: true,
+      hostDeferred: room.hostId === ref.playerId || room.creatorId === ref.playerId
+    };
   }
 
   function updateSettings(socketId, patch) {
@@ -490,18 +429,17 @@ export function createRoomManager({
   return {
     rooms,
     setOnRoomExpired,
-    setOnHostTimeout,
     serializeRoom,
     getRoomBySocket,
     findHostedRoom,
-    findOtherHostedRooms,
+    findActiveRoom,
     disposeRoom,
     createRoom,
     joinRoom,
     leaveRoom,
+    leaveRoomByPlayerId,
     disconnectPlayer,
     removePlayerFromRoom,
-    promoteNextHost,
     updateSettings,
     kickPlayer,
     reorderSeats,

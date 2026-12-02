@@ -28,7 +28,7 @@ describe('buildHistoryTurnGroups', () => {
     expect(groups[2].rows[0].text).toBe('Opened Red 3');
   });
 
-  it('expands wrong card + penalty into two clear rows and shows winnerRank finish row', () => {
+  it('logs wrong card throws in one compact row with revealed card and penalty', () => {
     const entries = [
       {
         id: 'w1',
@@ -60,11 +60,8 @@ describe('buildHistoryTurnGroups', () => {
     ]);
 
     expect(groups[1].isMe).toBe(false);
-    expect(groups[1].rows.map((r) => [r.kind, r.text])).toEqual([
-      ['wrong', 'Threw Red 6'],
-      ['penalty', 'Wrong card penalty']
-    ]);
-    expect(groups[1].rows[1].item.value).toBe('+2');
+    expect(groups[1].rows.map((r) => [r.kind, r.text])).toEqual([['wrong', 'Threw Red 6']]);
+    expect(groups[1].rows[0].item).toMatchObject({ color: 'red', value: '6', penalty: '+2' });
   });
 
   it('logs who got each penalty and why across all penalty reasons', () => {
@@ -73,22 +70,16 @@ describe('buildHistoryTurnGroups', () => {
       { id: 'p4', player: 'Fox', playerId: 'p4', turnSeq: null, action: 'caught', color: null, value: '+2', catcherName: 'Panda' },
       { id: 'p3', player: 'Otter', playerId: 'p3', turnSeq: null, action: 'penalty', color: null, value: '+4', reason: 'card_draw', byPlayer: 'Koala' },
       { id: 'p2', player: 'Bear', playerId: 'p2', turnSeq: 5, action: 'penalty', color: null, value: '+2', reason: 'failed_uno' },
-      { id: 'p1', player: 'Wolf', playerId: 'p1', turnSeq: 4, action: 'wrong', color: 'blue', value: '9', penalty: '+6', stackPenalty: 4, reason: 'failed_uno' }
+      { id: 'p1', player: 'Wolf', playerId: 'p1', turnSeq: 4, action: 'wrong', color: 'blue', value: '9', twinCount: 2, penalty: '+6', stackPenalty: 4, reason: 'failed_uno' }
     ];
 
     const groups = buildHistoryTurnGroups(entries, { myId: 'me', myName: 'Me' });
-    expect(groups.map((g) => [g.player, g.rows.map((r) => [r.text, r.item.value])])).toEqual([
-      ['Koala', [['Table vote penalty', '+2']]],
-      ['Fox', [['Caught by Panda', '+2']]],
-      ['Otter', [['Hit by Koala', '+4']]],
-      ['Bear', [['Failed UNO', '+2']]],
-      [
-        'Wolf',
-        [
-          ['Threw Blue 9', '9'],
-          ['Stack + wrong + failed UNO', '+6']
-        ]
-      ]
+    expect(groups.map((g) => [g.player, g.rows.map((r) => [r.text, r.item.value, r.item.penalty])])).toEqual([
+      ['Koala', [['Table vote penalty', '+2', undefined]]],
+      ['Fox', [['Caught by Panda', '+2', undefined]]],
+      ['Otter', [['Hit by Koala', '+4', undefined]]],
+      ['Bear', [['Failed UNO', '+2', undefined]]],
+      ['Wolf', [['Threw twin Blue 9 · +4 stack · UNO', '9', '+6']]]
     ]);
   });
 });

@@ -73,6 +73,7 @@ describe('raycaster mobile touch drag-and-drop and desktop click', () => {
 
     const setDraggedSlot = vi.fn();
     const applyDragDelta = vi.fn();
+    const setTouchActive = vi.fn();
     const onPlaySlot = vi.fn();
 
     const rc = createRaycaster({
@@ -93,7 +94,8 @@ describe('raycaster mobile touch drag-and-drop and desktop click', () => {
         camCtrl: { velYaw: 1, velPitch: 1 },
         recenter: vi.fn(),
         applyDragDelta,
-        applyMouseLook: vi.fn()
+        applyMouseLook: vi.fn(),
+        setTouchActive
       },
       getOpponentHitMeshes: () => [],
       canDraw: () => true,
@@ -107,7 +109,7 @@ describe('raycaster mobile touch drag-and-drop and desktop click', () => {
     const projected = slotHit.position.clone().project(camera);
     const cardX = ((projected.x + 1) / 2) * 400;
     const cardY = ((1 - projected.y) / 2) * 800;
-    return { dom, rc, setDraggedSlot, applyDragDelta, onPlaySlot, cardX, cardY };
+    return { dom, rc, setDraggedSlot, applyDragDelta, setTouchActive, onPlaySlot, cardX, cardY };
   }
 
   it('locks room look on touch card drag, snaps back under threshold, and throws above threshold', () => {
@@ -170,13 +172,15 @@ describe('raycaster mobile touch drag-and-drop and desktop click', () => {
   });
 
   it('pans room look on empty touch drag and requires drag-to-throw on desktop too while lifting on click', () => {
-    const { dom, rc, setDraggedSlot, applyDragDelta, onPlaySlot, cardX, cardY } = setupRig();
+    const { dom, rc, setDraggedSlot, applyDragDelta, setTouchActive, onPlaySlot, cardX, cardY } = setupRig();
 
     dom.emit('pointerdown', { pointerType: 'touch', pointerId: 4, clientX: 20, clientY: 20 });
+    expect(setTouchActive).toHaveBeenLastCalledWith(true);
     expect(rc.getState().draggedSlotKey).toBeNull();
     win.emit('pointermove', { pointerType: 'touch', pointerId: 4, clientX: 70, clientY: 25 });
     expect(applyDragDelta).toHaveBeenCalledTimes(1);
     win.emit('pointerup', { pointerType: 'touch', pointerId: 4, clientX: 70, clientY: 25 });
+    expect(setTouchActive).toHaveBeenLastCalledWith(false);
     expect(onPlaySlot).not.toHaveBeenCalled();
 
     // touch tap lifts card for inspection without playing, second tap lowers it

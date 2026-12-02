@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { EMOTE_DURATION_MS, FACE_EMOTES, LIMITS, MISTAKE_MODES, hasTwinPair } from '@uno/shared';
+import { FACE_EMOTES, LIMITS, MISTAKE_MODES, hasTwinPair } from '@uno/shared';
 import {
   CaughtSticker,
   ChevronDownIcon,
@@ -15,6 +15,7 @@ import {
 import { QuickSettings } from '@/components/ui/QuickSettings.jsx';
 import { useGameStore } from '@/store/useGameStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
+import { eventBus } from '@/utils/eventBus.js';
 import { tapHaptic } from '@/utils/haptics.js';
 
 const KICK_R = 10.5;
@@ -33,7 +34,7 @@ export function GameHud({ onCatch }) {
   const hasDrawn = useGameStore((s) => s.hasDrawn);
   const pendingDraw = useGameStore((s) => s.pendingDraw);
   const mergeTwins = useGameStore((s) => s.mergeTwins);
-  const unoCalled = useGameStore((s) => s.unoCalled);
+  const postTurnUnoId = useGameStore((s) => s.postTurnUnoId);
   const podium = useGameStore((s) => s.podium);
   const over = useGameStore((s) => s.over);
   const activeVote = useGameStore((s) => s.activeVote);
@@ -54,7 +55,7 @@ export function GameHud({ onCatch }) {
 
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [actOpen, setActOpen] = useState(false);
-  const [activeEmote, setActiveEmote] = useState(null);
+  const [activeFloat, setActiveFloat] = useState(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const voiceWrapRef = useRef(null);
@@ -67,7 +68,8 @@ export function GameHud({ onCatch }) {
   const isMyTurn = turnSeatId === myId && !over && podium.length === 0;
   const hasTurnTimer = turnLimit > 0 && Boolean(turnExpiresAt) && !over && podium.length === 0;
   const spectating = over || podium.length > 0 || hand.length === 0;
-  const canCallUno = hand.length === 2 && !unoCalled && !over;
+  const canCallUno =
+    !over && hand.length === 2 && (turnSeatId === myId || postTurnUnoId === myId);
   const canTwin = !over && hasTwinPair(hand);
 
   useEffect(() => {
@@ -83,14 +85,22 @@ export function GameHud({ onCatch }) {
     return () => clearTimeout(emoteTimerRef.current);
   }, []);
 
-  function spawnFloatingEmote(face) {
+  function spawnFloating(kind, glyph = null) {
     clearTimeout(emoteTimerRef.current);
     const uid = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setActiveEmote({ uid, glyph: face.glyph });
+    setActiveFloat({ uid, kind, glyph });
     emoteTimerRef.current = setTimeout(() => {
-      setActiveEmote((cur) => (cur?.uid === uid ? null : cur));
+      setActiveFloat((cur) => (cur?.uid === uid ? null : cur));
     }, FLOAT_EMOTE_MS);
   }
+
+  useEffect(() => {
+    return eventBus.on('game:uno', (payload) => {
+      if (payload?.playerId && payload.playerId === myId) {
+        spawnFloating('uno');
+      }
+    });
+  }, [myId]);
 
   useEffect(() => {
     const needVoteAnim = voiceOpen && activeVote?.expiresAt;
@@ -326,20 +336,24 @@ export function GameHud({ onCatch }) {
         </div>
       )}
 
-      {/* bottom-right floating active self-emote */}
-      {!spectating && activeEmote && (
+      {/* bottom-right floating active self-emote or UNO */}
+      {!spectating && activeFloat && (
         <div
           aria-hidden="true"
           className="pointer-events-none fixed right-[max(8px,calc(env(safe-area-inset-right)-4px))] bottom-[max(58px,calc(env(safe-area-inset-bottom)+46px))] sm:right-2.5 sm:bottom-[60px] z-30 w-[46px] flex justify-center"
         >
           <span
-            key={activeEmote.uid}
+            key={activeFloat.uid}
             style={{ animationDuration: `${FLOAT_EMOTE_MS}ms` }}
             className="animate-emote-rise absolute bottom-0 inline-flex items-center justify-center select-none"
           >
-            <span className="animate-emote-pop text-[36px] sm:text-[40px] leading-none">
-              {activeEmote.glyph}
-            </span>
+            {activeFloat.kind === 'uno' ? (
+              <UnoSticker className="animate-emote-pop w-[60px] h-[26px] sm:w-[66px] sm:h-[29px] shrink-0 drop-shadow-[0_4px_10px_rgba(0,0,0,0.45)]" />
+            ) : (
+              <span className="animate-emote-pop text-[36px] sm:text-[40px] leading-none">
+                {activeFloat.glyph}
+              </span>
+            )}
           </span>
         </div>
       )}
@@ -361,7 +375,7 @@ export function GameHud({ onCatch }) {
                     onClick={() => {
                       tapHaptic(6);
                       sendEmote({ type: 'face', id: face.id, glyph: face.glyph });
-                      spawnFloatingEmote(face);
+                      spawnFloating('emote', face.glyph);
                       setActOpen(false);
                     }}
                     className="h-7 rounded-[9px] bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-transform"
@@ -383,9 +397,7 @@ export function GameHud({ onCatch }) {
                     toggleMergeTwins();
                     setActOpen(false);
                   }}
-                  className={`sticker-btn w-full h-[39px] flex items-center justify-center cursor-pointer ${
-                    mergeTwins ? 'twin-active' : ''
-                  }`}
+                  className="sticker-btn w-full h-[39px] flex items-center justify-center cursor-pointer"
                 >
                   <TwinSticker />
                 </button>
@@ -426,9 +438,7 @@ export function GameHud({ onCatch }) {
                     tapHaptic(6);
                     setActOpen((v) => !v);
                   }}
-                  className={`w-9 h-9 shrink-0 rounded-full flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-transform ${
-                    mergeTwins && !actOpen ? 'text-[#FFE047]' : 'text-white/90'
-                  }`}
+                  className="w-9 h-9 shrink-0 rounded-full flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-transform text-white/90"
                 >
                   <EmoteTriggerIcon />
                 </button>

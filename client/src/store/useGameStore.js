@@ -15,6 +15,8 @@ import { eventBus } from '@/utils/eventBus.js';
 import { tapHaptic } from '@/utils/haptics.js';
 
 const DEFAULT_TOP_CARD = { id: 0, color: 'red', value: '0' };
+const UNO_REPEAT_COOLDOWN_MS = 2000;
+let lastUnoClickAt = 0;
 
 function computeSecondsLeft(expiresAt, fallback = 0) {
   return expiresAt ? Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000)) : fallback;
@@ -70,7 +72,12 @@ function emitDeltaEffects(delta, myId, newlyDrawn) {
   }
 
   if (delta.kind === 'bounce') {
-    eventBus.emit('game:play', { seatId: delta.actorId, cardObj: delta.card, illegal: true });
+    eventBus.emit('game:play', {
+      seatId: delta.actorId,
+      cardObj: delta.card,
+      cardObjs: delta.cards,
+      illegal: true
+    });
   } else if (delta.kind === 'uno_penalty') {
     if (delta.actorId === myId) eventBus.emit('game:penalty');
     if (delta.historyEntry?.action === 'caught') {
@@ -124,6 +131,7 @@ export const useGameStore = create((set, get) => ({
   pendingDraw: 0,
   mergeTwins: false,
   unoCalled: false,
+  postTurnUnoId: null,
   unoVulnerableId: null,
   pendingWildCardIds: null,
   activeVote: null,
@@ -132,6 +140,7 @@ export const useGameStore = create((set, get) => ({
   optimisticRollback: null,
 
   clearMatch() {
+    lastUnoClickAt = 0;
     set({
       hand: [],
       opponents: [],
@@ -146,6 +155,7 @@ export const useGameStore = create((set, get) => ({
       pendingDraw: 0,
       mergeTwins: false,
       unoCalled: false,
+      postTurnUnoId: null,
       unoVulnerableId: null,
       pendingWildCardIds: null,
       activeVote: null,
@@ -177,6 +187,7 @@ export const useGameStore = create((set, get) => ({
       pendingDraw: snapshot.pendingDraw || 0,
       mergeTwins: false,
       unoCalled: Boolean(snapshot.unoCalled),
+      postTurnUnoId: snapshot.postTurnUnoId || null,
       unoVulnerableId: snapshot.unoVulnerableId || null,
       pendingWildCardIds: null,
       podium: snapshot.podium || [],
@@ -205,8 +216,7 @@ export const useGameStore = create((set, get) => ({
     const newlyDrawn = delta.hand ? delta.hand.filter((c) => !prevHandIds.has(c.id)) : [];
     const nextTurnSeatId = delta.turnSeatId || state.turnSeatId;
     const shouldResetTwin =
-      delta.actorId === myId ||
-      (nextTurnSeatId && nextTurnSeatId !== myId) ||
+      (delta.actorId === myId && (delta.kind === 'play' || delta.kind === 'pass')) ||
       !hasTwinPair(nextHand);
 
     const turnExpiresAt =
@@ -252,6 +262,8 @@ export const useGameStore = create((set, get) => ({
       pendingDraw: delta.pendingDraw ?? state.pendingDraw,
       mergeTwins: shouldResetTwin ? false : state.mergeTwins,
       unoCalled: delta.unoCalled ?? state.unoCalled,
+      postTurnUnoId:
+        delta.postTurnUnoId !== undefined ? delta.postTurnUnoId : state.postTurnUnoId,
       unoVulnerableId:
         delta.unoVulnerableId !== undefined ? delta.unoVulnerableId : state.unoVulnerableId,
       podium: delta.podium || state.podium,
@@ -403,7 +415,15 @@ export const useGameStore = create((set, get) => ({
 
   callUno() {
     const state = get();
-    if (state.over || state.hand.length !== 2 || state.unoCalled) return;
+    const myId = useRoomStore.getState().myId;
+    const eligible =
+      !state.over &&
+      state.hand.length === 2 &&
+      (state.turnSeatId === myId || state.postTurnUnoId === myId);
+    if (!eligible) return;
+    const now = Date.now();
+    if (state.unoCalled && now - lastUnoClickAt < UNO_REPEAT_COOLDOWN_MS) return;
+    lastUnoClickAt = now;
     tapHaptic([14, 24, 18]);
     const bot = activeBot();
     if (bot) bot.callUno();

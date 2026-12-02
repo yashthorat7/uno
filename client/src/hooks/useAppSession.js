@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { EVENTS, LIMITS } from '@uno/shared';
+import { LIMITS } from '@uno/shared';
 import { resetPasscodeLengthCache, verifySessionStatus, wakeServer } from '@/net/api.js';
 import { connectSocket, disconnectSocket, getSocket, verifyAuthFast } from '@/net/socket.js';
 import { leaveVoiceRoom } from '@/net/voiceClient.js';
@@ -8,6 +8,7 @@ import { useProfileStore } from '@/store/useProfileStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
 import { eventBus } from '@/utils/eventBus.js';
 import {
+  clearLastRoom,
   readPendingRoom,
   readRoomFromUrl,
   syncGameUrl,
@@ -22,7 +23,7 @@ export function useAppSession() {
   const currentRoom = useRoomStore((s) => s.currentRoom);
   const roomError = useRoomStore((s) => s.roomError);
 
-  const [checking, setChecking] = useState(() => Boolean(useProfileStore.getState().sessionToken));
+  const [checkedToken, setCheckedToken] = useState(null);
   const [autoJoinCode, setAutoJoinCode] = useState(() => {
     const code = readRoomFromUrl(LIMITS.ROOM_CODE_LEN) || readPendingRoom(LIMITS.ROOM_CODE_LEN);
     if (code) writePendingRoom(code);
@@ -34,28 +35,66 @@ export function useAppSession() {
   const [tabDisplaced, setTabDisplaced] = useState(false);
 
   const autoJoinedRef = useRef('');
+  const autoJoinSourceRef = useRef(autoJoinCode ? 'url' : null);
+  const autoJoinCodeRef = useRef(autoJoinCode);
+  autoJoinCodeRef.current = autoJoinCode;
+  const activeCheckDoneRef = useRef(false);
+  const activeCheckPromiseRef = useRef(null);
   const screenRef = useRef(screen);
   screenRef.current = screen;
+
+  const checking = !tabDisplaced && Boolean(sessionToken) && checkedToken !== sessionToken;
 
   const invalidateToken = useCallback(() => {
     resetPasscodeLengthCache();
     clearSession();
   }, [clearSession]);
 
+  const syncActiveRoomIfIdle = useCallback(
+    ({ allowWithPendingUrl = false } = {}) => {
+      if (
+        tabDisplaced ||
+        !useProfileStore.getState().sessionToken ||
+        useRoomStore.getState().currentRoom ||
+        (!allowWithPendingUrl && autoJoinCodeRef.current)
+      ) {
+        return Promise.resolve();
+      }
+      if (activeCheckPromiseRef.current) return activeCheckPromiseRef.current;
+      const promise = (async () => {
+        const active = await useRoomStore.getState().checkActiveRoom();
+        if (!active.failed) activeCheckDoneRef.current = true;
+        if (useRoomStore.getState().currentRoom) return;
+        if (active.exists && active.code) {
+          autoJoinedRef.current = '';
+          autoJoinSourceRef.current = 'rejoin';
+          writePendingRoom('');
+          setAutoJoinCode(active.code);
+        } else if (!active.failed) {
+          clearLastRoom();
+        }
+      })().finally(() => {
+        if (activeCheckPromiseRef.current === promise) activeCheckPromiseRef.current = null;
+      });
+      activeCheckPromiseRef.current = promise;
+      return promise;
+    },
+    [tabDisplaced]
+  );
+
   useEffect(() => {
     const handleDisplaced = () => {
       leaveVoiceRoom({ immediate: true });
-      const room = useRoomStore.getState().currentRoom;
-      const sock = getSocket();
-      if (room && !room.isBotMatch && sock?.connected) {
-        sock.emit(EVENTS.ROOM_LEAVE);
-      }
       useRoomStore.getState().clearCurrentRoom({ keepLastRoom: true });
       useGameStore.getState().clearMatch();
       disconnectSocket();
+      activeCheckDoneRef.current = false;
+      activeCheckPromiseRef.current = null;
+      setCheckedToken(null);
       setScreen('home');
       setPendingScreen(null);
       setAutoJoinCode('');
+      autoJoinSourceRef.current = null;
       writePendingRoom('');
       autoJoinedRef.current = '';
       setTabDisplaced(true);
@@ -70,22 +109,45 @@ export function useAppSession() {
   }, []);
 
   useEffect(() => {
+    if (tabDisplaced) return undefined;
     let alive = true;
 
-    async function validateOnLaunch() {
-      const storedToken = useProfileStore.getState().sessionToken;
-      if (!storedToken) {
+    async function validateAndCheckActive() {
+      if (!sessionToken) {
+        activeCheckDoneRef.current = false;
+        setCheckedToken(null);
         wakeServer();
-        if (alive) setChecking(false);
         return;
       }
+
       await wakeServer();
-      const authRes = await verifySessionStatus(storedToken);
-      if (!alive) return;
-      if (authRes.unauthorized) invalidateToken();
-      else connectSocket(storedToken);
-      if (alive) setChecking(false);
+      if (!alive || useProfileStore.getState().sessionToken !== sessionToken) return;
+
+      const authRes = await verifySessionStatus(sessionToken);
+      if (!alive || useProfileStore.getState().sessionToken !== sessionToken) return;
+      if (authRes.unauthorized) {
+        invalidateToken();
+        return;
+      }
+
+      const sock = connectSocket(sessionToken);
+      if (authRes.ok && sock) {
+        await syncActiveRoomIfIdle({ allowWithPendingUrl: true });
+        if (!alive || useProfileStore.getState().sessionToken !== sessionToken) return;
+      }
+
+      if (alive) setCheckedToken(sessionToken);
     }
+
+    validateAndCheckActive();
+    return () => {
+      alive = false;
+    };
+  }, [sessionToken, tabDisplaced, invalidateToken, syncActiveRoomIfIdle]);
+
+  useEffect(() => {
+    if (!sessionToken || tabDisplaced) return undefined;
+    let alive = true;
 
     async function handleVisibility() {
       if (document.hidden || tabDisplaced) return;
@@ -93,29 +155,44 @@ export function useAppSession() {
       if (!storedToken) return;
       const authRes = await verifyAuthFast(storedToken);
       if (!alive || useProfileStore.getState().sessionToken !== storedToken) return;
-      if (authRes.unauthorized) invalidateToken();
-      else connectSocket(storedToken);
+      if (authRes.unauthorized) {
+        invalidateToken();
+        return;
+      }
+      const sock = connectSocket(storedToken);
+      if (sock?.disconnected) sock.connect();
+      syncActiveRoomIfIdle();
     }
 
-    validateOnLaunch();
+    const unsubConn = eventBus.on('socket:connected', () => {
+      if (!activeCheckDoneRef.current) {
+        syncActiveRoomIfIdle({ allowWithPendingUrl: true });
+      }
+    });
+
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       alive = false;
+      unsubConn();
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [invalidateToken, tabDisplaced]);
+  }, [sessionToken, tabDisplaced, invalidateToken, syncActiveRoomIfIdle]);
 
   useEffect(() => {
     function handlePopState() {
       const urlCode = readRoomFromUrl(LIMITS.ROOM_CODE_LEN);
       const room = useRoomStore.getState().currentRoom;
       const inGamePath = window.location.pathname === '/game';
-      if (room?.status === 'playing') {
-        if (!inGamePath) syncGameUrl({ push: false });
+      if (room && !room.isBotMatch) {
+        if (room.status === 'playing') {
+          if (!inGamePath) syncGameUrl({ push: false });
+        } else if (urlCode !== room.code) {
+          syncLobbyUrl(room.code, { push: false });
+        }
         return;
       }
-      if (room && !urlCode && !inGamePath) {
-        useRoomStore.getState().leaveRoom();
+      if (room?.isBotMatch) {
+        if (!inGamePath) syncGameUrl({ push: false });
         return;
       }
       if (!room && inGamePath) {
@@ -124,6 +201,7 @@ export function useAppSession() {
       }
       if (urlCode && !room) {
         autoJoinedRef.current = '';
+        autoJoinSourceRef.current = 'url';
         writePendingRoom(urlCode);
         setAutoJoinCode(urlCode);
       }
@@ -137,6 +215,7 @@ export function useAppSession() {
       setScreen('home');
       setPendingScreen(null);
       setAutoJoinCode('');
+      autoJoinSourceRef.current = null;
       writePendingRoom('');
       autoJoinedRef.current = '';
     }
@@ -167,15 +246,29 @@ export function useAppSession() {
   useEffect(() => {
     if (checking || tabDisplaced || !sessionToken || !autoJoinCode || currentRoom) return undefined;
     let alive = true;
+    let joinedSockId = null;
 
     const dispatchJoin = () => {
       if (!alive || useRoomStore.getState().currentRoom) return;
+      const curSock = getSocket();
+      if (curSock?.id && joinedSockId === curSock.id) return;
+      joinedSockId = curSock?.id || 'pending';
       autoJoinedRef.current = autoJoinCode;
       const { name, avatarConfig } = useProfileStore.getState();
       useRoomStore.getState().joinRoom(autoJoinCode, { name, avatarConfig });
     };
 
-    const unsubConn = eventBus.on('socket:connected', dispatchJoin);
+    const handleConnect = () => {
+      if (!activeCheckDoneRef.current && autoJoinSourceRef.current !== 'rejoin') {
+        syncActiveRoomIfIdle({ allowWithPendingUrl: true }).then(() => {
+          if (alive && autoJoinCodeRef.current === autoJoinCode) dispatchJoin();
+        });
+        return;
+      }
+      dispatchJoin();
+    };
+
+    const unsubConn = eventBus.on('socket:connected', handleConnect);
 
     (async () => {
       const sock = getSocket();
@@ -187,24 +280,35 @@ export function useAppSession() {
         invalidateToken();
         return;
       }
-      connectSocket(sessionToken);
-      dispatchJoin();
+      const nextSock = connectSocket(sessionToken);
+      if (nextSock?.connected) handleConnect();
     })();
 
     return () => {
       alive = false;
       unsubConn();
     };
-  }, [checking, tabDisplaced, sessionToken, autoJoinCode, currentRoom, invalidateToken]);
+  }, [
+    checking,
+    tabDisplaced,
+    sessionToken,
+    autoJoinCode,
+    currentRoom,
+    invalidateToken,
+    syncActiveRoomIfIdle
+  ]);
 
   useEffect(() => {
     if (!autoJoinCode || !roomError || roomError === 'Connection failed') return;
-    setJoinInitialCode(autoJoinCode);
+    const source = autoJoinSourceRef.current;
+    if (source === 'rejoin') clearLastRoom(autoJoinCode);
+    setJoinInitialCode(source === 'rejoin' ? '' : autoJoinCode);
     setAutoJoinCode('');
+    autoJoinSourceRef.current = null;
     writePendingRoom('');
     autoJoinedRef.current = '';
     syncLobbyUrl('');
-    setScreen('join');
+    setScreen(source === 'rejoin' ? 'home' : 'join');
   }, [autoJoinCode, roomError]);
 
   const openProtectedScreen = useCallback(
@@ -223,16 +327,21 @@ export function useAppSession() {
         }
         return;
       }
+      if (!activeCheckDoneRef.current) {
+        await syncActiveRoomIfIdle();
+        if (autoJoinCodeRef.current || useRoomStore.getState().currentRoom) return;
+      }
       setScreen(nextScreen);
     },
-    [invalidateToken]
+    [invalidateToken, syncActiveRoomIfIdle]
   );
 
   const reclaimTab = useCallback(() => {
     reclaimActiveTab();
+    activeCheckDoneRef.current = false;
+    activeCheckPromiseRef.current = null;
+    setCheckedToken(null);
     setTabDisplaced(false);
-    const token = useProfileStore.getState().sessionToken;
-    if (token) connectSocket(token);
   }, []);
 
   return {

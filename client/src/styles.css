@@ -557,11 +557,6 @@ body,
   transform: scale(0.91);
 }
 
-.sticker-btn.twin-active {
-  filter: drop-shadow(0 0 8px rgba(255, 224, 71, 0.9));
-  transform: scale(1.06);
-}
-
 .seg-thumb {
   transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;

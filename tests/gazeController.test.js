@@ -55,10 +55,12 @@ describe('gazeController gyro', () => {
     expect(ctrl.camCtrl.gyroPitch).toBeCloseTo(DEFAULT_PITCH, 5);
 
     emitOrientation(35, 45, 0);
-    expect(ctrl.camCtrl.gyroYaw).toBeGreaterThan(0.4);
+    expect(ctrl.camCtrl.gyroYaw).toBeGreaterThan(0.32);
+    expect(ctrl.camCtrl.gyroYaw).toBeLessThan(0.45);
 
     emitOrientation(10, 65, 0);
-    expect(ctrl.camCtrl.gyroPitch).toBeGreaterThan(DEFAULT_PITCH + 0.3);
+    expect(ctrl.camCtrl.gyroPitch).toBeGreaterThan(DEFAULT_PITCH + 0.2);
+    expect(ctrl.camCtrl.gyroPitch).toBeLessThan(DEFAULT_PITCH + 0.32);
 
     ctrl.dispose();
   });
@@ -75,7 +77,7 @@ describe('gazeController gyro', () => {
 
     emitOrientation(0, 95, 0);
     expect(Math.abs(ctrl.camCtrl.gyroYaw)).toBeLessThan(0.05);
-    expect(ctrl.camCtrl.gyroPitch).toBeGreaterThan(DEFAULT_PITCH + 0.15);
+    expect(ctrl.camCtrl.gyroPitch).toBeGreaterThan(DEFAULT_PITCH + 0.1);
 
     ctrl.dispose();
   });
@@ -170,7 +172,7 @@ describe('gazeController gyro', () => {
     expect(ctrl.camCtrl.gyroYaw).toBeCloseTo(0, 5);
     emitOrientation(null, 55, -20);
     expect(ctrl.camCtrl.gyroYaw).toBeGreaterThan(0.2);
-    expect(ctrl.camCtrl.gyroPitch).toBeGreaterThan(DEFAULT_PITCH + 0.15);
+    expect(ctrl.camCtrl.gyroPitch).toBeGreaterThan(DEFAULT_PITCH + 0.1);
 
     const absFns = listeners.get('deviceorientationabsolute');
     expect(absFns?.size).toBe(1);
@@ -233,7 +235,8 @@ describe('gazeController gyro', () => {
     const qMoved = qYaw.multiply(qBase);
     sensorInstance.quaternion = [qMoved.x, qMoved.y, qMoved.z, qMoved.w];
     readingCb();
-    expect(ctrl.camCtrl.gyroYaw).toBeGreaterThan(0.4);
+    expect(ctrl.camCtrl.gyroYaw).toBeGreaterThan(0.25);
+    expect(ctrl.camCtrl.gyroYaw).toBeLessThan(0.35);
 
     ctrl.dispose();
     expect(stopSpy).toHaveBeenCalled();
@@ -385,6 +388,141 @@ describe('gazeController gyro', () => {
     expect(av.headGrp.rotation.y).toBeLessThan(-0.85);
     expect(av.headGrp.rotation.x).toBeLessThan(-0.27);
     expect(av.headGrp.rotation.z).toBeLessThan(-0.08);
+    ctrl.dispose();
+  });
+
+  it('stabilizes rapid gyro hand-shake jitter while smoothly tracking intentional turns', async () => {
+    const cam = new THREE.PerspectiveCamera();
+    const ctrl = createGazeController(cam);
+    await ctrl.setGyroEnabled(true);
+
+    emitOrientation(0, 60, 0);
+
+    let maxShakeYaw = 0;
+    for (let i = 1; i <= 30; i++) {
+      const sign = i % 2 === 0 ? 1 : -1;
+      emitOrientation(sign * 1.5, 60 + sign * 1.2, 0);
+      ctrl.update(0.016, i * 0.016, {
+        dragging: false,
+        avatars: [],
+        focusSeatIdx: -1,
+        keys: new Set()
+      });
+      maxShakeYaw = Math.max(maxShakeYaw, Math.abs(ctrl.camCtrl.yaw));
+    }
+    expect(maxShakeYaw).toBeLessThan(0.006);
+
+    emitOrientation(40, 60, 0);
+    for (let i = 0; i < 20; i++) {
+      ctrl.update(0.02, 0.5 + i * 0.02, {
+        dragging: false,
+        avatars: [],
+        focusSeatIdx: -1,
+        keys: new Set()
+      });
+    }
+    expect(ctrl.camCtrl.yaw).toBeGreaterThan(0.45);
+    expect(ctrl.camCtrl.yaw).toBeLessThanOrEqual(ctrl.camCtrl.gyroYaw + 0.001);
+    ctrl.dispose();
+  });
+
+  it('averages multi-sample gyro bursts within each frame interval cleanly', async () => {
+    const cam = new THREE.PerspectiveCamera();
+    const ctrl = createGazeController(cam);
+    await ctrl.setGyroEnabled(true);
+
+    emitOrientation(0, 60, 0);
+    emitOrientation(12, 60, 0);
+    emitOrientation(0, 60, 0);
+    ctrl.update(0.016, 0.016, {
+      dragging: false,
+      avatars: [],
+      focusSeatIdx: -1,
+      keys: new Set()
+    });
+    const afterBurst = ctrl.camCtrl.yaw;
+
+    ctrl.recenter();
+    emitOrientation(0, 60, 0);
+    emitOrientation(6, 60, 0);
+    ctrl.update(0.016, 0.032, {
+      dragging: false,
+      avatars: [],
+      focusSeatIdx: -1,
+      keys: new Set()
+    });
+    expect(afterBurst).toBeCloseTo(ctrl.camCtrl.yaw, 2);
+    ctrl.dispose();
+  });
+
+  it('pauses gyro during touch including 180deg turns and resumes from touch release pose', async () => {
+    const cam = new THREE.PerspectiveCamera();
+    const ctrl = createGazeController(cam);
+    await ctrl.setGyroEnabled(true);
+
+    emitOrientation(0, 60, 0);
+    emitOrientation(25, 60, 0);
+    for (let i = 0; i < 30; i++) {
+      ctrl.update(0.02, i * 0.02, {
+        dragging: false,
+        avatars: [],
+        focusSeatIdx: -1,
+        keys: new Set()
+      });
+    }
+    const yawBeforeTouch = ctrl.camCtrl.yaw;
+    expect(yawBeforeTouch).toBeGreaterThan(0.3);
+
+    ctrl.setTouchActive(true);
+    // 180deg physical turn while finger is held must not move the camera
+    emitOrientation(205, 60, 0);
+    for (let i = 0; i < 10; i++) {
+      ctrl.update(0.02, 1 + i * 0.02, {
+        dragging: true,
+        avatars: [],
+        focusSeatIdx: -1,
+        keys: new Set()
+      });
+    }
+    expect(ctrl.camCtrl.yaw).toBeCloseTo(yawBeforeTouch, 2);
+
+    // finger swipe takes priority and sets final resting angle
+    ctrl.applyDragDelta(-60, 0, true);
+    for (let i = 0; i < 25; i++) {
+      ctrl.update(0.02, 2 + i * 0.02, {
+        dragging: true,
+        avatars: [],
+        focusSeatIdx: -1,
+        keys: new Set()
+      });
+    }
+    const yawAfterSwipe = ctrl.camCtrl.yaw;
+    expect(yawAfterSwipe).toBeLessThan(yawBeforeTouch - 0.25);
+
+    // releasing finger re-anchors gyro to the new 180deg pose without jumping back
+    ctrl.setTouchActive(false);
+    emitOrientation(205, 60, 0);
+    for (let i = 0; i < 10; i++) {
+      ctrl.update(0.02, 3 + i * 0.02, {
+        dragging: false,
+        avatars: [],
+        focusSeatIdx: -1,
+        keys: new Set()
+      });
+    }
+    expect(ctrl.camCtrl.yaw).toBeCloseTo(yawAfterSwipe, 2);
+
+    // subsequent gyro motion moves relative to the released pose
+    emitOrientation(225, 60, 0);
+    for (let i = 0; i < 25; i++) {
+      ctrl.update(0.02, 4 + i * 0.02, {
+        dragging: false,
+        avatars: [],
+        focusSeatIdx: -1,
+        keys: new Set()
+      });
+    }
+    expect(ctrl.camCtrl.yaw).toBeGreaterThan(yawAfterSwipe + 0.22);
     ctrl.dispose();
   });
 });

@@ -612,7 +612,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
         toPos: tmpV2,
         toQuat: tmpQ2,
         arcHeight: 0.28 + delayIdx * 0.04,
-        dur: 0.36,
+        dur: 0.468,
         flipMidAir: true,
         onDone: () => commitDiscardMesh(card, pose.ox, pose.oz, pose.rotZ)
       });
@@ -621,20 +621,45 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     scheduleDelayed(launch, delayIdx * 75);
   }
 
-  function animateOpponentPlay(avatar, card, bounceIllegal = false, onMidPoint = null, meta = null) {
-    const pose = resolveDiscardPose(card, undefined, undefined, undefined, meta, 0);
-    if (!avatar) {
-      if (!bounceIllegal) commitDiscardMesh(card, pose.ox, pose.oz, pose.rotZ);
-      else onMidPoint?.();
-      return;
-    }
-    avatar.cardFanGrp.updateMatrixWorld(true);
-    avatar.cardFanGrp.getWorldPosition(tmpV3);
-    avatar.cardFanGrp.getWorldQuaternion(tmpQ1);
+  function animateOpponentPlay(
+    avatar,
+    card,
+    bounceIllegal = false,
+    onMidPoint = null,
+    meta = null,
+    delayIdx = 0
+  ) {
+    const launch = () => {
+      const pose = resolveDiscardPose(card, undefined, undefined, undefined, meta, delayIdx);
+      if (!avatar) {
+        if (!bounceIllegal) commitDiscardMesh(card, pose.ox, pose.oz, pose.rotZ);
+        else onMidPoint?.();
+        return;
+      }
+      avatar.cardFanGrp.updateMatrixWorld(true);
+      avatar.cardFanGrp.getWorldPosition(tmpV3);
+      avatar.cardFanGrp.getWorldQuaternion(tmpQ1);
 
-    getDiscardNextTransform(pose.ox, pose.oz, pose.rotZ, tmpV2, tmpQ2);
+      getDiscardNextTransform(pose.ox, pose.oz, pose.rotZ, tmpV2, tmpQ2);
 
-    if (bounceIllegal) {
+      if (bounceIllegal) {
+        spawnTween({
+          card,
+          fromScale: scaleOppVec,
+          toScale: scaleTableVec,
+          showFront: true,
+          fromPos: tmpV3,
+          fromQuat: tmpQ1,
+          toPos: tmpV2,
+          toQuat: tmpQ2,
+          arcHeight: 0.34 + delayIdx * 0.04,
+          dur: 1.22,
+          bounceIllegal: true,
+          onMidPoint
+        });
+        return;
+      }
+
       spawnTween({
         card,
         fromScale: scaleOppVec,
@@ -644,28 +669,14 @@ export function createCardSystem(scene, cardAtlas, camPos) {
         fromQuat: tmpQ1,
         toPos: tmpV2,
         toQuat: tmpQ2,
-        arcHeight: 0.34,
-        dur: 1.22,
-        bounceIllegal: true,
-        onMidPoint
+        arcHeight: 0.34 + delayIdx * 0.04,
+        dur: 0.52,
+        flipMidAir: true,
+        onDone: () => commitDiscardMesh(card, pose.ox, pose.oz, pose.rotZ)
       });
-      return;
-    }
+    };
 
-    spawnTween({
-      card,
-      fromScale: scaleOppVec,
-      toScale: scaleTableVec,
-      showFront: true,
-      fromPos: tmpV3,
-      fromQuat: tmpQ1,
-      toPos: tmpV2,
-      toQuat: tmpQ2,
-      arcHeight: 0.34,
-      dur: 0.4,
-      flipMidAir: true,
-      onDone: () => commitDiscardMesh(card, pose.ox, pose.oz, pose.rotZ)
-    });
+    scheduleDelayed(launch, delayIdx * 75);
   }
 
   function animateDrawToPlayer(card, delayIdx = 0) {
@@ -690,7 +701,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
         toQuat: tmpQ2,
         targetCardId: card.id,
         arcHeight: 0.3,
-        dur: 0.48,
+        dur: 0.624,
         onDone: () => {
           hiddenFlyingIds.delete(card.id);
           const m = playerCardMeshes.get(card.id);
@@ -720,7 +731,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
           toPos: tmpV2,
           toQuat: tmpQ2,
           arcHeight: 0.28,
-          dur: 0.36
+          dur: 0.468
         });
       }, i * 110);
     }

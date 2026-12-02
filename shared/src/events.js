@@ -8,6 +8,7 @@ export const CLIENT = Object.freeze({
   ROOM_SET_READY: 'room:set_ready',
   ROOM_START: 'room:start',
   ROOM_HOST_CHECK: 'room:host_check',
+  ROOM_ACTIVE_CHECK: 'room:active_check',
   GAME_PLAY: 'game:play',
   GAME_DRAW: 'game:draw',
   GAME_PASS: 'game:pass',

@@ -24,20 +24,6 @@ export function registerSocketHandlers(
   roomManager.setOnRoomExpired?.((room) => {
     coordinator.cleanupRoomResources(room);
   });
-  roomManager.setOnHostTimeout?.((room) => {
-    if (room.status === 'playing' && roomManager.promoteNextHost?.(room)) {
-      coordinator.broadcastRoomState(room);
-      return;
-    }
-    coordinator.closeRoom(room, 'Host left the room');
-  });
-
-  function closeHostedRooms(playerId, hostKey, excludeCode = null) {
-    const stale = roomManager.findOtherHostedRooms?.(playerId, hostKey, excludeCode) || [];
-    for (const oldRoom of stale) {
-      coordinator.closeRoom(oldRoom, 'Host left the room');
-    }
-  }
 
   function startRoomMatch(room) {
     room.match = createUnoMatch(room.seats, room.settings, {
@@ -62,9 +48,10 @@ export function registerSocketHandlers(
     if (SINGLE_TAB_LOCK) {
       const prevSocket = activeSocketsByClient.get(clientId);
       if (prevSocket && prevSocket.id !== socket.id) {
-        const disc = roomManager.disconnectPlayer(prevSocket.id, coordinator.finalizeDeparture);
+        const disc = roomManager.disconnectPlayer(prevSocket.id);
         if (disc) {
           prevSocket.leave(disc.room.code);
+          coordinator.syncVoiceLeave(disc.room.code, disc.playerId);
           coordinator.broadcastRoomState(disc.room);
         }
         prevSocket.emit(EVENTS.TAB_REPLACED);
@@ -99,11 +86,13 @@ export function registerSocketHandlers(
     });
 
     socket.on(EVENTS.ROOM_CREATE, ({ settings, profile } = {}) => {
-      closeHostedRooms(clientId, profile?.hostKey);
-      const prev = roomManager.leaveRoom(socket.id, { forceRemove: true });
+      const prev = roomManager.leaveRoom(socket.id, { keepEmptyLobby: true });
       if (prev) {
         socket.leave(prev.room.code);
         coordinator.finalizeDeparture(prev);
+      }
+      for (const old of roomManager.leaveRoomByPlayerId?.(clientId, { keepEmptyLobby: true }) || []) {
+        coordinator.finalizeDeparture(old);
       }
 
       const room = roomManager.createRoom(socket.id, { id: clientId, ...profile }, settings);
@@ -114,13 +103,8 @@ export function registerSocketHandlers(
     socket.on(EVENTS.ROOM_JOIN, ({ code, profile } = {}) => {
       const cleanCode = normalizeRoomCode(code);
       const current = roomManager.getRoomBySocket(socket.id);
-      if (
-        current &&
-        current.room.code !== cleanCode &&
-        current.room.hostId !== clientId &&
-        current.room.creatorId !== clientId
-      ) {
-        const prev = roomManager.leaveRoom(socket.id, { forceRemove: true, keepEmptyLobby: true });
+      if (current && current.room.code !== cleanCode) {
+        const prev = roomManager.leaveRoom(socket.id, { keepEmptyLobby: true });
         if (prev) {
           socket.leave(prev.room.code);
           coordinator.finalizeDeparture(prev);
@@ -133,10 +117,25 @@ export function registerSocketHandlers(
         return;
       }
 
-      closeHostedRooms(clientId, profile?.hostKey, res.room.code);
+      for (const old of roomManager.leaveRoomByPlayerId?.(clientId, {
+        excludeCode: res.room.code,
+        keepEmptyLobby: true
+      }) || []) {
+        coordinator.finalizeDeparture(old);
+      }
       socket.join(res.room.code);
       coordinator.broadcastRoomState(res.room);
       coordinator.syncActiveMatchToSocket(socket, res.room, clientId);
+    });
+
+    socket.on(EVENTS.ROOM_ACTIVE_CHECK, (payload, ack) => {
+      if (typeof ack !== 'function') return;
+      const room = roomManager.findActiveRoom?.({
+        code: payload?.code,
+        playerId: clientId,
+        hostKey: payload?.hostKey
+      });
+      ack(room ? { exists: true, code: room.code, status: room.status } : { exists: false });
     });
 
     socket.on(EVENTS.ROOM_HOST_CHECK, (payload, ack) => {
@@ -344,8 +343,8 @@ export function registerSocketHandlers(
       if (SINGLE_TAB_LOCK && activeSocketsByClient.get(clientId) === socket) {
         activeSocketsByClient.delete(clientId);
       }
-      const disc = roomManager.disconnectPlayer(socket.id, coordinator.finalizeDeparture);
-      if (disc?.hostDeferred) {
+      const disc = roomManager.disconnectPlayer(socket.id);
+      if (disc) {
         coordinator.syncVoiceLeave(disc.room.code, disc.playerId);
         coordinator.broadcastRoomState(disc.room);
       }

@@ -311,6 +311,42 @@ describe('unoEngine & shoe rules', () => {
       penalty: '+4'
     });
     expect(match.getHand('p2')).toHaveLength(6);
+
+    const p3Hand = match.getHand('p3');
+    p3Hand.length = 0;
+    p3Hand.push(
+      { id: 810, color: 'wild', value: 'wild4' },
+      { id: 811, color: 'red', value: '1' }
+    );
+    const p1NextHand = match.getHand('p1');
+    p1NextHand.length = 0;
+    p1NextHand.push(
+      { id: 812, color: 'blue', value: '5' },
+      { id: 813, color: 'blue', value: '5' },
+      { id: 814, color: 'green', value: '9' }
+    );
+
+    const p3Play = match.playCards('p3', { cardIds: [810], wildColor: 'blue' });
+    expect(p3Play.status).toBe('ok');
+    expect(p3Play.pendingDraw).toBe(4);
+    expect(p3Play.turnSeatId).toBe('p1');
+
+    // twin on +4 stack bounces both cards and logs revealed twin +6
+    const p1Bounce = match.playCards('p1', { cardIds: [812, 813] });
+    expect(p1Bounce.status).toBe('bounce');
+    expect(p1Bounce.drawnCount).toBe(6);
+    expect(p1Bounce.cards).toEqual([
+      { id: 812, color: 'blue', value: '5' },
+      { id: 813, color: 'blue', value: '5' }
+    ]);
+    expect(p1Bounce.historyEntry).toMatchObject({
+      action: 'wrong',
+      color: 'blue',
+      value: '5',
+      twinCount: 2,
+      stackPenalty: 4,
+      penalty: '+6'
+    });
     match.dispose();
   });
 
@@ -648,5 +684,129 @@ describe('unoEngine & shoe rules', () => {
     expect(nsRes.victimDrawnCount).toBe(4);
     expect(nsRes.turnSeatId).toBe('p3');
     noStack.dispose();
+  });
+
+  it('allows repeat UNO call at 2 cards after cooldown and blocks after catch or play', () => {
+    vi.useFakeTimers();
+    const match = createUnoMatch(
+      SEATS.slice(0, 2),
+      { ...DEFAULT_ROOM_SETTINGS, mistakeMode: MISTAKE_MODES.FULL_FREEDOM, startingCards: 2, turnTimeout: 0 },
+      { startSeatId: 'p1' }
+    );
+
+    expect(match.callUno('p1')?.kind).toBe('uno');
+    // rapid repeat is rate-limited
+    expect(match.callUno('p1')).toBeNull();
+
+    vi.advanceTimersByTime(2100);
+    expect(match.callUno('p1')?.kind).toBe('uno');
+
+    const card = match.getHand('p1')[0];
+    match.playCards('p1', { cardIds: [card.id], wildColor: 'red' });
+    expect(match.getHand('p1')).toHaveLength(1);
+    expect(match.callUno('p1')).toBeNull();
+
+    match.dispose();
+    vi.useRealTimers();
+  });
+
+  it('restricts UNO calls to own turn or before next player throws or passes and keeps catch alive across 1-card draw', () => {
+    const match = createUnoMatch(
+      SEATS,
+      { ...DEFAULT_ROOM_SETTINGS, mistakeMode: MISTAKE_MODES.FULL_FREEDOM, startingCards: 3, turnTimeout: 0 },
+      { startSeatId: 'p1' }
+    );
+
+    const p1Hand = match.getHand('p1');
+    const p2Hand = match.getHand('p2');
+    const p3Hand = match.getHand('p3');
+    p1Hand.length = 0;
+    p1Hand.push(
+      { id: 981, color: 'red', value: '1' },
+      { id: 982, color: 'red', value: '2' },
+      { id: 983, color: 'red', value: '3' }
+    );
+    p2Hand.length = 0;
+    p2Hand.push(
+      { id: 984, color: 'blue', value: '4' },
+      { id: 985, color: 'blue', value: '5' }
+    );
+    p3Hand.length = 0;
+    p3Hand.push(
+      { id: 986, color: 'green', value: '6' },
+      { id: 987, color: 'green', value: '7' }
+    );
+
+    expect(match.callUno('p1')).toBeNull();
+    expect(match.callUno('p2')).toBeNull();
+    expect(match.callUno('p3')).toBeNull();
+
+    const play1 = match.playCards('p1', { cardIds: [981] });
+    expect(play1.turnSeatId).toBe('p2');
+    expect(play1.postTurnUnoId).toBe('p1');
+    expect(match.getHand('p1')).toHaveLength(2);
+
+    // p3 cannot call UNO while p2 is on turn right after p1
+    expect(match.callUno('p3')).toBeNull();
+
+    // p2 draws 1 normal card without playing/passing yet -> p1 stays eligible
+    const p2Draw = match.draw('p2');
+    expect(p2Draw.postTurnUnoId).toBe('p1');
+    expect(match.callUno('p1')?.kind).toBe('uno');
+
+    // once p2 passes, p1 loses post-turn window and p3 still has 2 cards on own turn
+    const p2Pass = match.pass('p2');
+    expect(p2Pass.turnSeatId).toBe('p3');
+    expect(p2Pass.postTurnUnoId).toBe('p2');
+    expect(match.callUno('p1')).toBeNull();
+
+    // p3 plays down to 1 card without calling UNO -> remains catchable even if p1 draws 1 normal card
+    match.playCards('p3', { cardIds: [986] });
+    expect(match.getUnoVulnerableId()).toBe('p3');
+    match.draw('p1');
+    expect(match.getUnoVulnerableId()).toBe('p3');
+
+    const caughtP3 = match.catchUno('p2');
+    expect(caughtP3?.kind).toBe('uno_penalty');
+    expect(caughtP3?.actorId).toBe('p3');
+    expect(match.getHand('p3')).toHaveLength(3);
+
+    match.dispose();
+  });
+
+  it('adds +2 false UNO penalty on top of +4 stack when bouncing in Free-Form', () => {
+    const match = createUnoMatch(
+      SEATS.slice(0, 2),
+      { ...DEFAULT_ROOM_SETTINGS, mistakeMode: MISTAKE_MODES.FREE_FORM, startingCards: 3, turnTimeout: 0 },
+      { startSeatId: 'p1' }
+    );
+    const p1Hand = match.getHand('p1');
+    p1Hand.length = 0;
+    p1Hand.push(
+      { id: 991, color: 'wild', value: 'wild4' },
+      { id: 992, color: 'red', value: '3' }
+    );
+    const p2Hand = match.getHand('p2');
+    p2Hand.length = 0;
+    p2Hand.push(
+      { id: 993, color: 'blue', value: '5' },
+      { id: 994, color: 'green', value: '7' }
+    );
+
+    match.playCards('p1', { cardIds: [991], wildColor: 'red' });
+    expect(match.callUno('p2')?.kind).toBe('uno');
+
+    const bounceRes = match.playCards('p2', { cardIds: [993] });
+    expect(bounceRes.status).toBe('bounce');
+    expect(bounceRes.drawnCount).toBe(8);
+    expect(match.getHand('p2')).toHaveLength(10);
+    expect(bounceRes.historyEntry).toMatchObject({
+      action: 'wrong',
+      penalty: '+8',
+      stackPenalty: 4,
+      reason: 'failed_uno'
+    });
+
+    match.dispose();
   });
 });

@@ -421,10 +421,45 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
     }
   }
 
+  function clearAvatarCap(av) {
+    av.hasCap = false;
+    av.capPop = 0;
+    av.capMount.visible = false;
+    while (av.capMount.children.length) {
+      const oldCap = av.capMount.children[0];
+      av.capMount.remove(oldCap);
+      disposeSceneObject(oldCap, sharedGeoSet);
+    }
+  }
+
+  function applyAvatarCap(av, rank, immediate = false) {
+    const cap = av ? createPaperCap(rank) : null;
+    if (!cap) return false;
+    clearAvatarCap(av);
+    av.capMount.add(cap);
+    av.capMount.visible = true;
+    av.capPop = immediate ? 1 : 0.001;
+    av.hasCap = true;
+    return true;
+  }
+
+  function syncWinnerCaps(opponents = []) {
+    const rankById = new Map(opponents.map((o) => [o.id, o.rank]));
+    for (const av of avatars) {
+      const rank = rankById.get(av.id);
+      if (rank >= 1 && rank <= 3) {
+        if (!av.hasCap) applyAvatarCap(av, rank, true);
+      } else {
+        clearAvatarCap(av);
+      }
+    }
+  }
+
   applyQuality();
   applyResponsiveFraming(true);
   restoreDiscardPile(initialGame);
   cardSystem.updateOpponentFans(avatars, initialGame.opponents, true);
+  syncWinnerCaps(initialGame.opponents);
   {
     const mySeat0 = seatLayouts.find((s) => s.id === myId) || seatLayouts[0];
     const activeSeat0 = seatLayouts.find((s) => s.id === initialGame.turnSeatId) || mySeat0;
@@ -530,39 +565,40 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
         clearTimeout(readyFallbackTimer);
         scheduleReadyPaint();
       }
-      for (const av of avatars) {
-        av.hasCap = false;
-        av.capPop = 0;
-        av.capMount.visible = false;
-        while (av.capMount.children.length) {
-          const oldCap = av.capMount.children[0];
-          av.capMount.remove(oldCap);
-          disposeSceneObject(oldCap, sharedGeoSet);
-        }
-      }
+      syncWinnerCaps(snap.opponents || []);
     }),
     eventBus.on('game:play', (payload) => {
       if (!payload) return;
       if (payload.illegal) {
         indicators.triggerRedFlash();
-        if (payload.seatId === myId && payload.cardObj) {
+        const bounceCards = payload.cardObjs?.length
+          ? payload.cardObjs
+          : payload.cardObj
+            ? [payload.cardObj]
+            : [];
+        if (payload.seatId === myId && bounceCards.length) {
           const mySeat = seatLayouts.find((s) => s.id === myId) || seatLayouts[0];
-          cardSystem.animatePlayerPlay(
-            payload.cardObj,
-            true,
-            () => playSound('bad'),
-            0,
-            { ...payload, seatAngle: mySeat?.ringAngle ?? 0 }
+          bounceCards.forEach((c, idx) =>
+            cardSystem.animatePlayerPlay(
+              c,
+              true,
+              idx === 0 ? () => playSound('bad') : null,
+              idx,
+              { ...payload, seatAngle: mySeat?.ringAngle ?? 0 }
+            )
           );
-        } else if (payload.seatId && payload.cardObj) {
+        } else if (payload.seatId && bounceCards.length) {
           const av = avatars.find((a) => a.id === payload.seatId);
           if (av) av.lean = 1;
-          cardSystem.animateOpponentPlay(
-            av,
-            payload.cardObj,
-            true,
-            () => playSound('bad'),
-            { ...payload, seatAngle: av?.ringAngle ?? 0 }
+          bounceCards.forEach((c, idx) =>
+            cardSystem.animateOpponentPlay(
+              av,
+              c,
+              true,
+              idx === 0 ? () => playSound('bad') : null,
+              { ...payload, seatAngle: av?.ringAngle ?? 0 },
+              idx
+            )
           );
         } else {
           playSound('bad');
@@ -654,18 +690,8 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
     eventBus.on('game:win', (payload) => {
       if (!payload?.playerId) return;
       const av = avatars.find((a) => a.id === payload.playerId);
-      const cap = av && !av.hasCap ? createPaperCap(payload.rank) : null;
-      if (cap) {
+      if (av && !av.hasCap && applyAvatarCap(av, payload.rank)) {
         playSound('cap');
-        while (av.capMount.children.length) {
-          const oldCap = av.capMount.children[0];
-          av.capMount.remove(oldCap);
-          disposeSceneObject(oldCap, sharedGeoSet);
-        }
-        av.capMount.add(cap);
-        av.capMount.visible = true;
-        av.capPop = 0.001;
-        av.hasCap = true;
       } else if (payload.playerId === myId) {
         playSound('win');
       }

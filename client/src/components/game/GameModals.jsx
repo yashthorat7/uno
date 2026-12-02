@@ -208,22 +208,29 @@ export function PodiumModal() {
             );
           })}
         </ul>
-        <div className="grid grid-cols-2 gap-2 p-3 border-t border-white/[0.12]">
+        <div
+          className={`p-3 border-t border-white/[0.12] ${
+            isHost ? 'grid grid-cols-2 gap-2' : 'flex justify-center'
+          }`}
+        >
           <button
             type="button"
             onClick={leaveRoom}
-            className="h-10 rounded-[12px] bg-white/10 text-white/90 text-[14px] font-medium cursor-pointer outline-none active:scale-95 transition-transform"
+            className={`h-10 rounded-[12px] bg-white/10 text-white/90 text-[14px] font-medium cursor-pointer outline-none active:scale-95 transition-transform ${
+              isHost ? '' : 'w-1/2'
+            }`}
           >
             Leave
           </button>
-          <button
-            type="button"
-            disabled={!isHost}
-            onClick={startMatch}
-            className="h-10 rounded-[12px] bg-[#F7B500] text-[#1E202B] text-[14px] font-medium cursor-pointer outline-none active:scale-95 transition-transform disabled:opacity-45"
-          >
-            Again
-          </button>
+          {isHost && (
+            <button
+              type="button"
+              onClick={startMatch}
+              className="h-10 rounded-[12px] bg-[#F7B500] text-[#1E202B] text-[14px] font-medium cursor-pointer outline-none active:scale-95 transition-transform"
+            >
+              Again
+            </button>
+          )}
         </div>
       </div>
     </GlassModal>

@@ -128,6 +128,18 @@ describe('cardSystem hand spacing, discard sync, bounce & draw arrival', () => {
         hoveringDraw: false
       });
     }
+    expect(sys.hiddenFlyingIds.has(11)).toBe(true);
+
+    sys.update(0.05, 0.6, {
+      camPos,
+      baseYaw: 0,
+      camYaw: 0,
+      prevCamYaw: 0,
+      camPitch: -0.34,
+      hoveredSlotKey: null,
+      selectedTouchSlotKey: null,
+      hoveringDraw: false
+    });
     expect(sys.hiddenFlyingIds.has(11)).toBe(false);
     expect(drawnMesh.visible).toBe(true);
 

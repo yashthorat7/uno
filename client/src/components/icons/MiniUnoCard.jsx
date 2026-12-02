@@ -272,8 +272,15 @@ export function MiniUnoCard({ item }) {
   }
 
   if (action === 'wrong') {
+    const rawPen = item?.penalty != null && item.penalty !== '' ? String(item.penalty) : '';
+    const pen = rawPen ? (rawPen.startsWith('+') ? rawPen : `+${rawPen}`) : null;
     return (
       <div className="flex items-end gap-1.5 shrink-0">
+        {pen && (
+          <span className="pb-1 text-[13px] font-semibold tabular-nums leading-none text-[#FF6B6B]">
+            {pen}
+          </span>
+        )}
         {item?.twinCount > 1 && (
           <span className="pb-1 text-[12px] font-bold text-white/75 tabular-nums leading-none">
             ×{item.twinCount}

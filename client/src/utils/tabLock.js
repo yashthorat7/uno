@@ -24,10 +24,12 @@ function broadcastClaim() {
   try {
     window.localStorage.setItem(ACTIVE_TAB_KEY, JSON.stringify(payload));
   } catch {
+    /* ignore unavailable storage */
   }
   try {
     ensureChannel()?.postMessage({ type: 'claim', id: TAB_INSTANCE_ID });
   } catch {
+    return;
   }
 }
 
@@ -50,6 +52,7 @@ export function claimActiveTab(onDisplaced) {
         displacedHandler?.();
       }
     } catch {
+      return;
     }
   };
 
