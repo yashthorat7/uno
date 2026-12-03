@@ -386,8 +386,16 @@ describe('unoEngine & shoe rules', () => {
     );
     const snap0 = match.getSnapshotFor('p1');
     expect(snap0.discardAngle).toBe(0);
+    expect(snap0.circleRotation).toBeCloseTo(0.75 * Math.PI * 2, 5);
     expect(snap0.discardVisuals).toHaveLength(1);
     expect(snap0.hand).not.toBe(match.getHand('p1'));
+
+    const wrapDiff = (a, b) => {
+      let d = a - b;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      return d;
+    };
 
     const minRad = (1 * Math.PI) / 180;
     const maxRad = (5 * Math.PI) / 180;
@@ -395,8 +403,9 @@ describe('unoEngine & shoe rules', () => {
     match.getHand('p1').push(c1);
     const r1 = match.playCards('p1', { cardIds: [c1.id] });
     expect(r1.status).toBe('ok');
-    expect(Math.abs(r1.discardAngle)).toBeGreaterThanOrEqual(minRad - 1e-6);
-    expect(Math.abs(r1.discardAngle)).toBeLessThanOrEqual(maxRad + 1e-6);
+    const p1Diff = wrapDiff(r1.discardAngle, snap0.circleRotation);
+    expect(Math.abs(p1Diff)).toBeGreaterThanOrEqual(minRad - 1e-6);
+    expect(Math.abs(p1Diff)).toBeLessThanOrEqual(maxRad + 1e-6);
     expect(Math.abs(r1.discardOx)).toBeLessThanOrEqual(0.018);
     expect(Math.abs(r1.discardOz)).toBeLessThanOrEqual(0.018);
 
@@ -404,10 +413,8 @@ describe('unoEngine & shoe rules', () => {
     match.getHand('p2').push(c2);
     const r2 = match.playCards('p2', { cardIds: [c2.id] });
     expect(r2.status).toBe('ok');
-    const p2SeatAngle = -(1 / SEATS.length) * Math.PI * 2;
-    let p2Diff = r2.discardAngle - p2SeatAngle;
-    while (p2Diff > Math.PI) p2Diff -= Math.PI * 2;
-    while (p2Diff < -Math.PI) p2Diff += Math.PI * 2;
+    const p2SeatAngle = snap0.circleRotation - (1 / SEATS.length) * Math.PI * 2;
+    const p2Diff = wrapDiff(r2.discardAngle, p2SeatAngle);
     expect(Math.abs(p2Diff)).toBeGreaterThanOrEqual(minRad - 1e-6);
     expect(Math.abs(p2Diff)).toBeLessThanOrEqual(maxRad + 1e-6);
 

@@ -169,7 +169,23 @@ describe('5-player multiplayer simulation', () => {
     const lobbyAfterRejoin = await rejoinedLobby;
     expect(lobbyAfterRejoin.hostId).toBe(host.id);
 
-    // Non-host players mark ready, then host starts 5-player match
+    // Test lobby profile edit (name + clothes) broadcasts to all 5 players
+    const profileUpdated = waitForEvent(
+      host.socket,
+      EVENTS.ROOM_STATE,
+      (r) => r.seats.find((s) => s.id === clients[1].id)?.name === 'Mango'
+    );
+    clients[1].socket.emit(EVENTS.ROOM_UPDATE_PROFILE, {
+      name: 'Mango',
+      avatarConfig: { body: { s: 5, c: '#1F355E' } }
+    });
+    const updatedLobby = await profileUpdated;
+    expect(updatedLobby.seats.find((s) => s.id === clients[1].id)?.avatarConfig.body).toEqual({
+      s: 5,
+      c: '#1F355E'
+    });
+
+    // Non-host players mark ready (one-way lock), then host starts 5-player match
     for (let i = 1; i < 5; i++) {
       const readyP = waitForEvent(
         host.socket,
@@ -178,7 +194,10 @@ describe('5-player multiplayer simulation', () => {
       );
       clients[i].socket.emit(EVENTS.ROOM_SET_READY);
       await readyP;
+      clients[i].socket.emit(EVENTS.ROOM_SET_READY);
     }
+    await new Promise((r) => setTimeout(r, 30));
+    expect(host.roomState.seats.filter((s) => !s.isHost).every((s) => s.ready)).toBe(true);
 
     const startedPromises = clients.map((c) => waitForEvent(c.socket, EVENTS.GAME_SNAPSHOT));
     host.socket.emit(EVENTS.ROOM_START);
@@ -187,6 +206,9 @@ describe('5-player multiplayer simulation', () => {
     for (const c of clients) {
       expect(c.gameState.hand).toHaveLength(7);
       expect(c.gameState.opponents).toHaveLength(4);
+      expect(c.gameState.circleRotation).toBeGreaterThanOrEqual(0);
+      expect(c.gameState.circleRotation).toBeLessThan(Math.PI * 2);
+      expect(c.gameState.circleRotation).toBe(clients[0].gameState.circleRotation);
     }
 
     // Accidental disconnect by p3 mid-game -> ROOM_ACTIVE_CHECK & seamless rejoin
@@ -334,6 +356,7 @@ describe('5-player multiplayer simulation', () => {
       const h = matchState.getHand(c.id);
       h.splice(0, h.length, { id: 9300 + clients.indexOf(c), color: 'wild', value: 'wild' });
     }
+    let firstWinner = null;
     for (let step = 0; step < 4; step++) {
       const actor = clients.find((c) => c.id === curTurnId);
       const h = matchState.getHand(actor.id);
@@ -345,6 +368,17 @@ describe('5-player multiplayer simulation', () => {
       );
       actor.socket.emit(EVENTS.GAME_PLAY, { cardIds: [9400 + step], wildColor: 'red' });
       const d = await nextDelta;
+      if (step === 0) {
+        firstWinner = actor;
+        const emoteRecipient = clients.find((c) => c.id !== firstWinner.id);
+        const emoteP = waitForEvent(
+          emoteRecipient.socket,
+          EVENTS.AVATAR_EMOTE,
+          (e) => e.playerId === firstWinner.id && e.id === 'laugh'
+        );
+        firstWinner.socket.emit(EVENTS.AVATAR_EMOTE, { type: 'face', id: 'laugh', glyph: '😂' });
+        await emoteP;
+      }
       if (d.over) {
         expect(d.podium).toHaveLength(5);
         break;

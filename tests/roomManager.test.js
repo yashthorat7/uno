@@ -545,4 +545,28 @@ describe('roomManager', () => {
     expect(room.match.getHand('guest1')).toEqual(handBefore);
     room.match?.dispose();
   });
+
+  it('updates lobby player profile via ROOM_UPDATE_PROFILE and locks ready once set', () => {
+    const rm = createRoomManager();
+    const room = rm.createRoom('s1', { id: 'u1', name: 'Host' }, { roomSize: 4 });
+    rm.joinRoom('s2', { id: 'u2', name: 'Guest' }, room.code);
+
+    const firstReady = rm.toggleReady('s2');
+    expect(firstReady?.seats.find((s) => s.id === 'u2')?.ready).toBe(true);
+    const secondReady = rm.toggleReady('s2');
+    expect(secondReady).toBeNull();
+    expect(room.seats.find((s) => s.id === 'u2')?.ready).toBe(true);
+
+    const updated = rm.updateProfile('s2', {
+      name: 'Fox',
+      avatarConfig: { body: { s: 1, c: '#226CE0' } }
+    });
+    const u2 = updated?.seats.find((s) => s.id === 'u2');
+    expect(u2?.name).toBe('Fox');
+    expect(u2?.avatarConfig.body).toEqual({ s: 1, c: '#226CE0' });
+
+    rm.startMatch('s1');
+    expect(rm.updateProfile('s2', { name: 'Wolf' })).toBeNull();
+    expect(room.seats.find((s) => s.id === 'u2')?.name).toBe('Fox');
+  });
 });

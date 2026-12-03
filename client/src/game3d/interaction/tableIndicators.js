@@ -12,16 +12,15 @@ const TURN_HOLD_SEC = 0.24;
 const TURN_SMOOTH_RATE = 7.5;
 const TURN_MAX_RAD_PER_SEC = 4.2;
 const POINTER_THRESHOLD = 0.005;
-const HEAD_BADGE_DURATION_SEC = 10;
-const TRANSIENT_BADGE_DURATION_SEC = 5;
+const CHEST_BADGE_DURATION_SEC = 5;
 const UNO_POPUP_DELAY_SEC = 1.4;
 const BADGE_DURATION_BY_KIND = Object.freeze({
-  uno: HEAD_BADGE_DURATION_SEC,
-  wild: HEAD_BADGE_DURATION_SEC,
-  caught: TRANSIENT_BADGE_DURATION_SEC,
-  twin: TRANSIENT_BADGE_DURATION_SEC,
-  quad: TRANSIENT_BADGE_DURATION_SEC,
-  name: TRANSIENT_BADGE_DURATION_SEC
+  uno: CHEST_BADGE_DURATION_SEC,
+  wild: CHEST_BADGE_DURATION_SEC,
+  caught: CHEST_BADGE_DURATION_SEC,
+  twin: CHEST_BADGE_DURATION_SEC,
+  quad: CHEST_BADGE_DURATION_SEC,
+  name: CHEST_BADGE_DURATION_SEC
 });
 
 const texCache = new Map();
@@ -268,18 +267,18 @@ function getNameBadgeTexture(name = 'Player') {
   const key = `name_badge_${clean}`;
   if (texCache.has(key)) return texCache.get(key);
   const tex = createStickerCanvas((ctx) => {
-    drawRoundedRectPath(ctx, 10, 9, 92, 32, 15);
+    drawRoundedRectPath(ctx, 6, 7, 100, 36, 17);
     ctx.lineJoin = 'round';
     ctx.lineWidth = 5.5;
     ctx.strokeStyle = '#FFFFFF';
     ctx.stroke();
-    ctx.fillStyle = makeVerticalGrad(ctx, 9, 41, '#2B2F42', '#171923');
+    ctx.fillStyle = makeVerticalGrad(ctx, 7, 43, '#2B2F42', '#171923');
     ctx.fill();
     ctx.lineWidth = 2.3;
     ctx.strokeStyle = '#1E202B';
     ctx.stroke();
 
-    ctx.font = '700 13.5px "Fredoka", "Archivo", sans-serif';
+    ctx.font = '700 15px "Fredoka", "Archivo", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#FFFFFF';
@@ -487,17 +486,40 @@ export function createTableIndicators(scene, wildGlowLight) {
     }
   }
 
+  function clearStickerBadge(av) {
+    av.unoDelaySec = 0;
+    av.unoTimerSec = 0;
+    av.unoAlpha = 0;
+    if (av.unoBadge) {
+      av.unoBadge.visible = false;
+      av.unoBadge.material.opacity = 0;
+      av.unoBadge.position.x = 0;
+    }
+  }
+
+  function clearAllChestBadges(av) {
+    const hadVisible = Boolean(
+      (av.wildOrb?.visible && (av.wildAlpha || 0) > 0.01) ||
+        (av.unoBadge?.visible && (av.unoAlpha || 0) > 0.01)
+    );
+    clearWildOrb(av);
+    clearStickerBadge(av);
+    av.pendingBadge = null;
+    av.pendingBadgeDelaySec = 0;
+    return hadVisible;
+  }
+
   function setStickerBadge(av, tex, durationSec, delaySec = 0, immediate = false) {
     if (!av.unoBadge) return;
     av.unoBadge.material.map = tex;
     av.unoBadge.material.needsUpdate = true;
     av.unoDelaySec = delaySec;
     av.unoTimerSec = durationSec;
+    av.unoBadge.position.x = 0;
     if (immediate) {
       av.unoAlpha = 1;
       av.unoBadge.visible = true;
       av.unoBadge.material.opacity = 1;
-      av.unoBadge.position.x = 0;
     }
   }
 
@@ -508,9 +530,13 @@ export function createTableIndicators(scene, wildGlowLight) {
       wildOwnerId = null;
       return;
     }
+    clearStickerBadge(target);
+    target.pendingBadge = null;
+    target.pendingBadgeDelaySec = 0;
     target.wildOrb.material.map = getWildCircleTexture(color);
     target.wildOrb.material.needsUpdate = true;
     target.wildOrb.visible = true;
+    target.wildOrb.position.x = 0;
     target.wildTimerSec = BADGE_DURATION_BY_KIND.wild;
     target.wildTargetAlpha = 1;
     wildOwnerId = playerId;
@@ -520,37 +546,31 @@ export function createTableIndicators(scene, wildGlowLight) {
   function clearWildOrbs(avatars) {
     wildOwnerId = null;
     if (wildGlowLight) wildGlowLight.intensity = 0;
-    for (const av of avatars) {
-      clearWildOrb(av);
-      av.unoDelaySec = 0;
-      av.unoTimerSec = 0;
-      av.unoAlpha = 0;
-      if (av.unoBadge) {
-        av.unoBadge.visible = false;
-        av.unoBadge.material.opacity = 0;
-        av.unoBadge.position.x = 0;
-      }
-    }
+    for (const av of avatars) clearAllChestBadges(av);
   }
 
   function showUnoBadge(avatars, playerId, badgeType = 'uno', delaySec = UNO_POPUP_DELAY_SEC) {
     const target = avatars.find((a) => a.id === playerId);
     if (!target) return;
-    const duration = BADGE_DURATION_BY_KIND[badgeType] ?? TRANSIENT_BADGE_DURATION_SEC;
+    target.pendingBadge = null;
+    target.pendingBadgeDelaySec = 0;
+    if (delaySec <= 0) clearWildOrb(target);
+    const duration = BADGE_DURATION_BY_KIND[badgeType] ?? CHEST_BADGE_DURATION_SEC;
     setStickerBadge(target, getStickerTexture(badgeType), duration, delaySec, false);
   }
 
   function showNameBadge(avatars, playerId, name, durationSec = BADGE_DURATION_BY_KIND.name) {
     const target = avatars.find((a) => a.id === playerId);
     if (!target) return;
-    clearWildOrb(target);
-    setStickerBadge(
-      target,
-      getNameBadgeTexture(name || target.name || 'Player'),
-      durationSec,
-      0,
-      true
-    );
+    const hadVisible = clearAllChestBadges(target);
+    const tex = getNameBadgeTexture(name || target.name || 'Player');
+    if (hadVisible) {
+      // remove existing chest ui first, then pop name on next beat
+      target.pendingBadge = { tex, durationSec };
+      target.pendingBadgeDelaySec = 0.08;
+      return;
+    }
+    setStickerBadge(target, tex, durationSec, 0, true);
   }
 
   function update(
@@ -626,30 +646,38 @@ export function createTableIndicators(scene, wildGlowLight) {
     let activeWildAlpha = 0;
     let wildOwner = null;
     for (const av of avatars) {
+      let promotedNow = false;
+      if (av.pendingBadge) {
+        av.pendingBadgeDelaySec = Math.max(0, (av.pendingBadgeDelaySec || 0) - dt);
+        if (av.pendingBadgeDelaySec === 0) {
+          const next = av.pendingBadge;
+          av.pendingBadge = null;
+          clearWildOrb(av);
+          setStickerBadge(av, next.tex, next.durationSec, 0, true);
+          promotedNow = true;
+        }
+      }
+
       if ((av.wildTimerSec || 0) > 0) av.wildTimerSec = Math.max(0, av.wildTimerSec - dt);
       av.wildTargetAlpha = av.wildTimerSec > 0 ? 1 : 0;
       av.wildAlpha = THREE.MathUtils.lerp(av.wildAlpha || 0, av.wildTargetAlpha, smoothBadge);
 
       if ((av.unoDelaySec || 0) > 0) {
         av.unoDelaySec = Math.max(0, av.unoDelaySec - dt);
-      } else if ((av.unoTimerSec || 0) > 0) {
+        if (av.unoDelaySec === 0 && (av.unoTimerSec || 0) > 0) clearWildOrb(av);
+      } else if (!promotedNow && (av.unoTimerSec || 0) > 0) {
         av.unoTimerSec = Math.max(0, av.unoTimerSec - dt);
       }
       const unoTarget = av.unoDelaySec === 0 && av.unoTimerSec > 0 ? 1 : 0;
       av.unoAlpha = THREE.MathUtils.lerp(av.unoAlpha || 0, unoTarget, smoothBadge);
 
-      const badgeBaseY = (av.headBadgeY ?? 0.36) + (av.hasCap ? 0.095 : 0);
-      const bothActive = av.wildAlpha > 0.02 && av.unoAlpha > 0.02;
+      const badgeBaseY = av.chestBadgeY ?? 0.32;
 
       if (av.wildOrb) {
         if (av.wildAlpha > 0.01) {
           av.wildOrb.visible = true;
           av.wildOrb.material.opacity = av.wildAlpha;
-          av.wildOrb.position.x = THREE.MathUtils.lerp(
-            av.wildOrb.position.x,
-            bothActive ? 0.115 : 0,
-            smoothBadge
-          );
+          av.wildOrb.position.x = 0;
           av.wildOrb.position.y = badgeBaseY + Math.sin(sec * 3.2 + av.phase) * 0.015;
           const s = 0.2 + av.wildAlpha * 0.03;
           av.wildOrb.scale.set(s, s, 1);
@@ -668,11 +696,7 @@ export function createTableIndicators(scene, wildGlowLight) {
         if (av.unoAlpha > 0.01) {
           av.unoBadge.visible = true;
           av.unoBadge.material.opacity = av.unoAlpha;
-          av.unoBadge.position.x = THREE.MathUtils.lerp(
-            av.unoBadge.position.x,
-            bothActive ? -0.115 : 0,
-            smoothBadge
-          );
+          av.unoBadge.position.x = 0;
           av.unoBadge.position.y = badgeBaseY + Math.sin(sec * 3.6 + av.phase) * 0.015;
           const us = 0.24 + av.unoAlpha * 0.04;
           av.unoBadge.scale.set(us * 1.82, us * 0.91, 1);
@@ -686,7 +710,7 @@ export function createTableIndicators(scene, wildGlowLight) {
 
     if (wildGlowLight) {
       if (wildOwner && activeWildAlpha > 0.01) {
-        wildGlowLight.position.set(wildOwner.root.position.x, 1.15, wildOwner.root.position.z);
+        wildGlowLight.position.set(wildOwner.root.position.x, 0.72, wildOwner.root.position.z);
         wildGlowLight.intensity = activeWildAlpha * 2.4;
       } else {
         wildGlowLight.intensity = 0;

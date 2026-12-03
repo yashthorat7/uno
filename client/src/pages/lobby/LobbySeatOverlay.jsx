@@ -1,4 +1,4 @@
-import { CloseIcon, MicIcon, SoundIcon } from '@/components/icons/index.js';
+import { CloseIcon, ClothesIcon, MicIcon, SoundIcon } from '@/components/icons/index.js';
 import { tapHaptic } from '@/utils/haptics.js';
 
 export function LobbySeatOverlay({
@@ -17,7 +17,8 @@ export function LobbySeatOverlay({
   ptrSessionRef,
   toggleMute,
   togglePeerMute,
-  kickPlayer
+  kickPlayer,
+  onOpenClothes
 }) {
   function startPointerSession(e, seatId, fromIndex) {
     if (e.button !== undefined && e.button !== 0) return;
@@ -159,7 +160,7 @@ export function LobbySeatOverlay({
               </button>
             )}
 
-            {isSelected && (voiceCall || (isHost && !isMe)) && (
+            {isSelected && (isMe || voiceCall || (isHost && !isMe)) && (
               <div
                 data-seat-actions={seat.id}
                 style={{ left: `${popX}px`, top: `${popY}px` }}
@@ -191,6 +192,21 @@ export function LobbySeatOverlay({
                     ) : (
                       <SoundIcon muted={muted} className="w-[18px] h-[18px]" />
                     )}
+                  </button>
+                )}
+
+                {isMe && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      tapHaptic(6);
+                      setSelectedId(null);
+                      onOpenClothes?.();
+                    }}
+                    aria-label="Clothes"
+                    className="w-9 h-9 rounded-full flex items-center justify-center bg-[#F2F4F9] text-[#1E202B] cursor-pointer outline-none active:scale-90 transition-colors"
+                  >
+                    <ClothesIcon className="w-[18px] h-[18px]" />
                   </button>
                 )}
 

@@ -107,4 +107,32 @@ describe('computeSeatingLayout & responsive sizing', () => {
       expect(sAfter.ringAngle).toBeCloseTo(sBefore.ringAngle, 5);
     }
   });
+
+  it('rotates the entire circle rigidly by any continuous circleRotation while keeping neighbor arrangement', () => {
+    const cfg = getResponsiveConfig(1920 / 1080);
+    const seats = [
+      { id: 'p0', name: 'P0', slot: 0 },
+      { id: 'p1', name: 'P1', slot: 1 },
+      { id: 'p2', name: 'P2', slot: 2 },
+      { id: 'p3', name: 'P3', slot: 3 },
+      { id: 'p4', name: 'P4', slot: 4 }
+    ];
+    const base = computeSeatingLayout(seats, 'p0', cfg, 5, 0);
+    const rot = 1.73;
+    const rotated = computeSeatingLayout(seats, 'p0', cfg, 5, rot);
+
+    expect(rotated[0].x).not.toBeCloseTo(0, 2);
+    for (let i = 0; i < 5; i++) {
+      const next = (i + 1) % 5;
+      const baseChord = Math.hypot(base[i].x - base[next].x, base[i].z - base[next].z);
+      const rotChord = Math.hypot(rotated[i].x - rotated[next].x, rotated[i].z - rotated[next].z);
+      expect(rotChord).toBeCloseTo(baseChord, 5);
+
+      const diff = Math.atan2(
+        Math.sin(rotated[i].ringAngle - base[i].ringAngle),
+        Math.cos(rotated[i].ringAngle - base[i].ringAngle)
+      );
+      expect(diff).toBeCloseTo(rot, 5);
+    }
+  });
 });

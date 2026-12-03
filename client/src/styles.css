@@ -514,7 +514,13 @@ body,
 
 .act-shell.open {
   width: 104px;
-  height: 272px;
+  height: 278px;
+  border-radius: 18px;
+}
+
+.act-shell.emote-only.open {
+  width: 104px;
+  height: 146px;
   border-radius: 18px;
 }
 

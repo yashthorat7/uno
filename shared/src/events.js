@@ -3,6 +3,7 @@ export const CLIENT = Object.freeze({
   ROOM_JOIN: 'room:join',
   ROOM_LEAVE: 'room:leave',
   ROOM_UPDATE_SETTINGS: 'room:update_settings',
+  ROOM_UPDATE_PROFILE: 'room:update_profile',
   ROOM_REORDER_SEATS: 'room:reorder_seats',
   ROOM_KICK: 'room:kick',
   ROOM_SET_READY: 'room:set_ready',

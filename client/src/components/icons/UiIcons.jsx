@@ -43,6 +43,7 @@ export const InfoIcon = makeIcon('icons/information-circle.svg', 'w-6 h-6', 'Inf
 export const ShareIcon = makeIcon('icons/share.svg', 'w-[18px] h-[18px]', 'ShareIcon');
 export const CheckIcon = makeIcon('icons/check.svg', 'w-[18px] h-[18px]', 'CheckIcon');
 export const CloseIcon = makeIcon('icons/x-mark.svg', 'w-4 h-4', 'CloseIcon');
+export const ClothesIcon = makeIcon('icons/shirt.svg', 'w-[18px] h-[18px]', 'ClothesIcon');
 export const LockIcon = makeIcon('icons/lock-closed.svg', 'w-4 h-4', 'LockIcon');
 export const RecenterIcon = makeIcon('icons/viewfinder-circle.svg', 'w-4 h-4', 'RecenterIcon');
 export const LeaveIcon = makeIcon(

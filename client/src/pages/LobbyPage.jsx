@@ -12,7 +12,7 @@ import { getLobbyLayout, pickLobbyTheme } from './lobby/lobbyLayout.js';
 import { LobbySeatOverlay } from './lobby/LobbySeatOverlay.jsx';
 import { LobbySettingsModal } from './lobby/LobbySettingsModal.jsx';
 
-export function LobbyPage() {
+export function LobbyPage({ onOpenClothes, initialTheme }) {
   const currentRoom = useRoomStore((s) => s.currentRoom);
   const seats = useRoomStore((s) => s.seats);
   const myId = useRoomStore((s) => s.myId);
@@ -26,7 +26,7 @@ export function LobbyPage() {
   const toggleMute = useRoomStore((s) => s.toggleMute);
   const togglePeerMute = useRoomStore((s) => s.togglePeerMute);
 
-  const [theme] = useState(() => pickLobbyTheme());
+  const [theme] = useState(() => initialTheme || pickLobbyTheme());
   const [modalOpen, setModalOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
@@ -328,6 +328,7 @@ export function LobbyPage() {
             toggleMute={toggleMute}
             togglePeerMute={togglePeerMute}
             kickPlayer={kickPlayer}
+            onOpenClothes={onOpenClothes}
           />
         </section>
 
@@ -354,11 +355,13 @@ export function LobbyPage() {
             </PushButton>
           ) : (
             <PushButton
-              color={mySeat?.ready ? 'yellow' : 'green'}
+              color={mySeat?.ready ? 'gray' : 'green'}
+              disabled={Boolean(mySeat?.ready)}
+              keepOpacity
               shadowClass="bg-[rgba(15,20,48,0.22)]"
               onClick={toggleReady}
             >
-              {mySeat?.ready ? 'Ready' : 'Tap Ready'}
+              Ready
             </PushButton>
           )}
         </div>

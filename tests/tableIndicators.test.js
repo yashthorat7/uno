@@ -133,22 +133,27 @@ describe('tableIndicators ring redesign & head badge timings', () => {
     indicators.dispose();
   });
 
-  it('positions wild and UNO badges above head for 10s (after UNO popup) without overlap', () => {
+  it('shows only one chest badge at a time ahead of cards for max 5s', () => {
     installMockCanvasDocument();
     const scene = new THREE.Scene();
     const glow = new THREE.PointLight(0xffffff, 0, 2.6, 1.3);
     const indicators = createTableIndicators(scene, glow);
     const av = createFriendAvatar({ id: 'p2', name: 'Otter', seatIndex: 1 }, { withGameAttachments: true });
 
+    expect(av.wildOrb.parent).toBe(av.upper);
+    expect(av.unoBadge.parent).toBe(av.upper);
+    expect(av.wildOrb.material.depthTest).toBe(false);
+    expect(av.unoBadge.material.depthTest).toBe(false);
     expect(av.wildOrb.position.x).toBe(0);
     expect(av.unoBadge.position.x).toBe(0);
-    expect(av.headBadgeY).toBeGreaterThanOrEqual(0.35);
+    expect(av.wildOrb.position.z).toBeGreaterThanOrEqual(0.29);
+    expect(av.chestBadgeY).toBeCloseTo(0.32, 2);
     if (av.turnArrow) expect(av.turnArrow.visible).toBe(false);
 
     indicators.showWildOrb([av], 'p2', 'yellow');
     indicators.showUnoBadge([av], 'p2');
 
-    // UNO badge waits during center pop-up
+    // UNO badge waits during center pop-up while wild orb shows alone
     indicators.update(0.5, 0.5, {
       activeColor: 'yellow',
       direction: 1,
@@ -160,8 +165,9 @@ describe('tableIndicators ring redesign & head badge timings', () => {
     if (av.turnArrow) expect(av.turnArrow.visible).toBe(false);
     expect(av.wildOrb.visible).toBe(true);
     expect(av.unoBadge.visible).toBe(false);
+    expect(av.wildOrb.scale.x).toBeGreaterThanOrEqual(0.2);
 
-    // UNO joins wild badge above head
+    // UNO replaces wild orb so only one chest badge is shown at a time
     indicators.update(1.0, 1.5, {
       activeColor: 'yellow',
       direction: 1,
@@ -171,28 +177,15 @@ describe('tableIndicators ring redesign & head badge timings', () => {
       avatars: [av]
     });
     expect(av.unoBadge.visible).toBe(true);
-    expect(av.wildOrb.visible).toBe(true);
-    expect(av.wildOrb.position.y).toBeGreaterThanOrEqual(0.33);
-    expect(av.unoBadge.position.y).toBeGreaterThanOrEqual(0.33);
-    expect(Math.abs(av.wildOrb.position.x - av.unoBadge.position.x)).toBeGreaterThan(0.05);
+    expect(av.wildOrb.visible).toBe(false);
+    expect(av.unoBadge.position.x).toBe(0);
+    expect(av.unoBadge.position.y).toBeGreaterThanOrEqual(0.3);
+    expect(av.unoBadge.position.y).toBeLessThanOrEqual(0.35);
+    expect(av.unoBadge.scale.x).toBeGreaterThanOrEqual(0.43);
 
-    // wild stays visible within 10s
-    for (let i = 0; i < 15; i++) {
+    // past 5s chest badge expires
+    for (let i = 0; i < 12; i++) {
       indicators.update(0.5, 2.0 + i * 0.5, {
-        activeColor: 'yellow',
-        direction: 1,
-        targetAngle: 0,
-        activeSeatId: 'p1',
-        gameOver: false,
-        avatars: [av]
-      });
-    }
-    expect(av.wildTimerSec).toBeGreaterThan(0);
-    expect(av.unoTimerSec).toBeGreaterThan(0);
-
-    // past 10s both timers expire
-    for (let i = 0; i < 10; i++) {
-      indicators.update(0.5, 10 + i * 0.5, {
         activeColor: 'yellow',
         direction: 1,
         targetAngle: 0,
@@ -235,7 +228,7 @@ describe('tableIndicators ring redesign & head badge timings', () => {
     unsub();
   });
 
-  it('replaces any existing wild or sticker badge with tapped player name for 5s locally', () => {
+  it('removes existing chest badge first before showing tapped player name for 5s locally', () => {
     installMockCanvasDocument();
     const scene = new THREE.Scene();
     const glow = new THREE.PointLight(0xffffff, 0, 2.6, 1.3);
@@ -246,7 +239,6 @@ describe('tableIndicators ring redesign & head badge timings', () => {
     );
 
     indicators.showWildOrb([av], 'p2', 'blue');
-    indicators.showUnoBadge([av], 'p2', 'twin', 0);
     indicators.update(0.2, 0.2, {
       activeColor: 'blue',
       direction: 1,
@@ -256,14 +248,25 @@ describe('tableIndicators ring redesign & head badge timings', () => {
       avatars: [av]
     });
     expect(av.wildOrb.visible).toBe(true);
-    expect(av.unoBadge.visible).toBe(true);
+    expect(av.unoBadge.visible).toBe(false);
 
+    // existing wild orb clears immediately; name waits a beat before popping in
     indicators.showNameBadge([av], 'p2', 'Otter', 5);
     expect(av.wildOrb.visible).toBe(false);
     expect(av.wildTimerSec).toBe(0);
+    expect(av.unoBadge.visible).toBe(false);
+    expect(glow.intensity).toBe(0);
+
+    indicators.update(0.1, 0.3, {
+      activeColor: 'blue',
+      direction: 1,
+      targetAngle: 0,
+      activeSeatId: 'p1',
+      gameOver: false,
+      avatars: [av]
+    });
     expect(av.unoBadge.visible).toBe(true);
     expect(av.unoTimerSec).toBe(5);
-    expect(glow.intensity).toBe(0);
 
     for (let i = 0; i < 6; i++) {
       indicators.update(0.5, 1 + i * 0.5, {

@@ -363,6 +363,22 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
     return room;
   }
 
+  function updateProfile(socketId, profile = {}) {
+    const found = getRoomBySocket(socketId);
+    if (!found) return null;
+    const { room, playerId } = found;
+    if (room.status !== 'lobby') return null;
+    const seat = room.seats.find((s) => s.id === playerId);
+    if (!seat) return null;
+    if (profile?.name !== undefined) {
+      seat.name = sanitizePlayerName(profile.name, seat.name);
+    }
+    if (profile?.avatarConfig !== undefined) {
+      seat.avatarConfig = sanitizeAvatarConfig(profile.avatarConfig);
+    }
+    return room;
+  }
+
   function kickPlayer(socketId, targetId) {
     const found = getRoomBySocket(socketId);
     if (!found) return null;
@@ -398,8 +414,8 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
     const { room, playerId } = found;
     if (room.status !== 'lobby') return null;
     const seat = room.seats.find((s) => s.id === playerId);
-    if (!seat || seat.isHost) return null;
-    seat.ready = !seat.ready;
+    if (!seat || seat.isHost || seat.ready) return null;
+    seat.ready = true;
     return room;
   }
 
@@ -441,6 +457,7 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
     disconnectPlayer,
     removePlayerFromRoom,
     updateSettings,
+    updateProfile,
     kickPlayer,
     reorderSeats,
     toggleReady,

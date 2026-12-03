@@ -165,6 +165,11 @@ export function registerSocketHandlers(
       coordinator.broadcastRoomState(room);
     });
 
+    socket.on(EVENTS.ROOM_UPDATE_PROFILE, (profile) => {
+      const room = roomManager.updateProfile(socket.id, profile || {});
+      if (room) coordinator.broadcastRoomState(room);
+    });
+
     socket.on(EVENTS.ROOM_REORDER_SEATS, (payload) => {
       const room = roomManager.reorderSeats(socket.id, payload || {});
       if (room) coordinator.broadcastRoomState(room);

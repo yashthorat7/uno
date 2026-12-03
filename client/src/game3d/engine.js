@@ -95,11 +95,12 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
       return {
         myId: id,
         players: [{ ...meSeat, slot: gs.mySlot }, ...gs.opponents],
-        totalSeats: gs.totalSeats
+        totalSeats: gs.totalSeats,
+        circleRotation: gs.circleRotation || 0
       };
     }
     if (rs.seats.length > 0 && rs.seats.some((s) => s.id === id)) {
-      return { myId: id, players: rs.seats, totalSeats: 0 };
+      return { myId: id, players: rs.seats, totalSeats: 0, circleRotation: gs.circleRotation || 0 };
     }
     if (gs.opponents.length > 0) {
       const me = rs.seats.find((s) => s.id === id) || {
@@ -107,13 +108,18 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
         name: ps.name,
         avatarConfig: ps.avatarConfig
       };
-      return { myId: id, players: [me, ...gs.opponents], totalSeats: gs.totalSeats || 0 };
+      return {
+        myId: id,
+        players: [me, ...gs.opponents],
+        totalSeats: gs.totalSeats || 0,
+        circleRotation: gs.circleRotation || 0
+      };
     }
-    return { myId: id, players: rs.seats, totalSeats: 0 };
+    return { myId: id, players: rs.seats, totalSeats: 0, circleRotation: gs.circleRotation || 0 };
   }
 
-  let { myId, players, totalSeats } = resolvePlayers();
-  let seatLayouts = computeSeatingLayout(players, myId, currentCfg, totalSeats);
+  let { myId, players, totalSeats, circleRotation } = resolvePlayers();
+  let seatLayouts = computeSeatingLayout(players, myId, currentCfg, totalSeats, circleRotation);
 
   const roomCtrl = buildCozyLivingRoom(scene);
   const { updateSeatShadows, updateDeckShadows } = buildPropsAndShadows(scene, seatLayouts, myId);
@@ -138,7 +144,13 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   function syncTableSeats() {
     const next = resolvePlayers();
     myId = next.myId;
-    const nextLayouts = computeSeatingLayout(next.players, myId, currentCfg, next.totalSeats);
+    const nextLayouts = computeSeatingLayout(
+      next.players,
+      myId,
+      currentCfg,
+      next.totalSeats,
+      next.circleRotation
+    );
     const nextOppIds = new Set(nextLayouts.filter((s) => s.id !== myId).map((s) => s.id));
     for (const av of avatars) {
       if (!nextOppIds.has(av.id) && av.cardFanGrp) {
@@ -470,6 +482,14 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
       targetAngle: activeSeat0?.ringAngle ?? 0,
       gameOver: initialGame.podium.length > 0,
       avatars
+    });
+    gazeController.update(0, 0, {
+      dragging: false,
+      avatars,
+      focusSeatIdx: activeSeat0?.seatIndex ?? 0,
+      focusSeat: activeSeat0,
+      keys: null,
+      headGazeReady: false
     });
   }
   triggerStarterSpinIfFresh(initialGame);

@@ -73,19 +73,28 @@ export function computeCircleRadius(playerCount, cfg = null) {
   return Math.max(0.76, baseR + resolved.radiusOffset);
 }
 
-export function computeSeatingLayout(players, localId = 'you', cfg = null, fixedTotalSeats = 0) {
+export function computeSeatingLayout(
+  players,
+  localId = 'you',
+  cfg = null,
+  fixedTotalSeats = 0,
+  circleRotation = 0
+) {
   const list = Array.isArray(players) ? players.filter(Boolean) : [];
+  const rotOffset = Number.isFinite(circleRotation) ? circleRotation : 0;
   if (list.length === 0) {
     const radius = computeCircleRadius(2, cfg);
+    const x = Math.sin(rotOffset) * radius;
+    const z = PILE_Z + Math.cos(rotOffset) * radius;
     return [
       {
         id: localId,
         name: 'You',
         seatIndex: 0,
-        x: 0,
-        z: PILE_Z + radius,
-        rotY: Math.PI,
-        ringAngle: 0,
+        x,
+        z,
+        rotY: Math.atan2(-x, PILE_Z - z),
+        ringAngle: Math.atan2(x, z - PILE_Z),
         scale: 1
       }
     ];
@@ -102,7 +111,7 @@ export function computeSeatingLayout(players, localId = 'you', cfg = null, fixed
 
   return list.slice(0, count).map((player, arrIdx) => {
     const idx = useExplicitSlots ? player.slot : arrIdx;
-    const angle = -(idx / count) * Math.PI * 2;
+    const angle = rotOffset - (idx / count) * Math.PI * 2;
     const x = Math.sin(angle) * radius;
     const z = PILE_Z + Math.cos(angle) * radius;
     const rotY = Math.atan2(-x, PILE_Z - z);

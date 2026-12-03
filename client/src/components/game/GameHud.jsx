@@ -67,7 +67,10 @@ export function GameHud({ onCatch }) {
   const fullFreedom = currentRoom?.settings?.mistakeMode === MISTAKE_MODES.FULL_FREEDOM;
   const isMyTurn = turnSeatId === myId && !over && podium.length === 0;
   const hasTurnTimer = turnLimit > 0 && Boolean(turnExpiresAt) && !over && podium.length === 0;
-  const spectating = over || podium.length > 0 || hand.length === 0;
+  const gameEnded = over || podium.length > 0;
+  const spectating = gameEnded || hand.length === 0;
+  const showStickers = !spectating;
+  const canEmote = !gameEnded && (hand.length > 0 || opponents.length > 0);
   const canCallUno =
     !over && hand.length === 2 && (turnSeatId === myId || postTurnUnoId === myId);
   const canTwin = !over && hasTwinPair(hand);
@@ -337,7 +340,7 @@ export function GameHud({ onCatch }) {
       )}
 
       {/* bottom-right floating active self-emote or UNO */}
-      {!spectating && activeFloat && (
+      {canEmote && activeFloat && (
         <div
           aria-hidden="true"
           className="pointer-events-none fixed right-[max(8px,calc(env(safe-area-inset-right)-4px))] bottom-[max(58px,calc(env(safe-area-inset-bottom)+46px))] sm:right-2.5 sm:bottom-[60px] z-30 w-[46px] flex justify-center"
@@ -359,14 +362,22 @@ export function GameHud({ onCatch }) {
       )}
 
       {/* bottom-right compact glass stickers + 2-column emojis */}
-      {!spectating && (
+      {canEmote && (
         <div
           ref={actWrapRef}
           className="pointer-events-auto fixed right-[max(12px,env(safe-area-inset-right))] bottom-[max(12px,env(safe-area-inset-bottom))] sm:right-3.5 sm:bottom-3.5 z-30 w-[38px] h-[38px]"
         >
-          <div className={`hud-glass act-shell ${actOpen ? 'open' : ''}`}>
-            <div className="absolute bottom-0 right-0 w-[102px] h-[270px] flex flex-col justify-between">
-              <div className="act-reveal grid grid-cols-2 gap-1 px-1 pt-1">
+          <div
+            className={`hud-glass act-shell ${showStickers ? '' : 'emote-only '}${
+              actOpen ? 'open' : ''
+            }`}
+          >
+            <div
+              className={`absolute bottom-0 right-0 w-[102px] ${
+                showStickers ? 'h-[276px]' : 'h-[144px]'
+              } flex flex-col justify-between`}
+            >
+              <div className="act-reveal grid grid-cols-2 gap-1 px-1.5 pt-2">
                 {FACE_EMOTES.map((face) => (
                   <button
                     key={face.id}
@@ -387,47 +398,49 @@ export function GameHud({ onCatch }) {
                 ))}
               </div>
 
-              <div className="act-reveal flex flex-col gap-1 px-1">
-                <button
-                  type="button"
-                  aria-label="Twin"
-                  aria-pressed={mergeTwins}
-                  onClick={() => {
-                    if (!canTwin && !mergeTwins) return;
-                    toggleMergeTwins();
-                    setActOpen(false);
-                  }}
-                  className="sticker-btn w-full h-[39px] flex items-center justify-center cursor-pointer"
-                >
-                  <TwinSticker />
-                </button>
+              {showStickers && (
+                <div className="act-reveal flex flex-col gap-1 px-1">
+                  <button
+                    type="button"
+                    aria-label="Twin"
+                    aria-pressed={mergeTwins}
+                    onClick={() => {
+                      if (!canTwin && !mergeTwins) return;
+                      toggleMergeTwins();
+                      setActOpen(false);
+                    }}
+                    className="sticker-btn w-full h-[39px] flex items-center justify-center cursor-pointer"
+                  >
+                    <TwinSticker />
+                  </button>
 
-                <button
-                  type="button"
-                  aria-label="Caught"
-                  onClick={() => {
-                    tapHaptic(8);
-                    setActOpen(false);
-                    onCatch?.();
-                  }}
-                  className="sticker-btn w-full h-[39px] flex items-center justify-center cursor-pointer"
-                >
-                  <CaughtSticker />
-                </button>
+                  <button
+                    type="button"
+                    aria-label="Caught"
+                    onClick={() => {
+                      tapHaptic(8);
+                      setActOpen(false);
+                      onCatch?.();
+                    }}
+                    className="sticker-btn w-full h-[39px] flex items-center justify-center cursor-pointer"
+                  >
+                    <CaughtSticker />
+                  </button>
 
-                <button
-                  type="button"
-                  aria-label="UNO"
-                  onClick={() => {
-                    if (!canCallUno) return;
-                    callUno();
-                    setActOpen(false);
-                  }}
-                  className="sticker-btn w-full h-[39px] flex items-center justify-center cursor-pointer"
-                >
-                  <UnoSticker />
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    aria-label="UNO"
+                    onClick={() => {
+                      if (!canCallUno) return;
+                      callUno();
+                      setActOpen(false);
+                    }}
+                    className="sticker-btn w-full h-[39px] flex items-center justify-center cursor-pointer"
+                  >
+                    <UnoSticker />
+                  </button>
+                </div>
+              )}
 
               <div className="flex items-center justify-end h-9 shrink-0">
                 <button

@@ -33,7 +33,8 @@ export function createFriendAvatar(seat, { withGameAttachments = true } = {}) {
   if (seat.scale) root.scale.setScalar(seat.scale);
 
   const capTopY = rig.capY - 0.155;
-  const headBadgeY = Math.max(0.35, capTopY + 0.095);
+  const chestBadgeY = 0.32;
+  const chestBadgeZ = 0.3;
 
   const capMount = new THREE.Group();
   capMount.position.set(0, Math.max(0.145, capTopY - 0.075), -0.008);
@@ -46,22 +47,32 @@ export function createFriendAvatar(seat, { withGameAttachments = true } = {}) {
   let unoBadge = null;
   if (withGameAttachments) {
     wildOrb = new THREE.Sprite(
-      new THREE.SpriteMaterial({ transparent: true, opacity: 0, depthTest: false })
+      new THREE.SpriteMaterial({
+        transparent: true,
+        opacity: 0,
+        depthTest: false,
+        depthWrite: false
+      })
     );
     wildOrb.scale.set(0.22, 0.22, 1);
-    wildOrb.position.set(0, headBadgeY, 0.03);
+    wildOrb.position.set(0, chestBadgeY, chestBadgeZ);
     wildOrb.visible = false;
     wildOrb.renderOrder = 60;
-    rig.headCenterGrp.add(wildOrb);
+    rig.upper.add(wildOrb);
 
     unoBadge = new THREE.Sprite(
-      new THREE.SpriteMaterial({ transparent: true, opacity: 0, depthTest: false })
+      new THREE.SpriteMaterial({
+        transparent: true,
+        opacity: 0,
+        depthTest: false,
+        depthWrite: false
+      })
     );
     unoBadge.scale.set(0.28, 0.28, 1);
-    unoBadge.position.set(0, headBadgeY, 0.03);
+    unoBadge.position.set(0, chestBadgeY, chestBadgeZ);
     unoBadge.visible = false;
     unoBadge.renderOrder = 62;
-    rig.headCenterGrp.add(unoBadge);
+    rig.upper.add(unoBadge);
   }
 
   const cardFanGrp = new THREE.Group();
@@ -95,7 +106,7 @@ export function createFriendAvatar(seat, { withGameAttachments = true } = {}) {
     capMount,
     wildOrb,
     unoBadge,
-    headBadgeY,
+    chestBadgeY,
     hitMesh,
     capPop: 0,
     hasCap: false,
@@ -105,6 +116,8 @@ export function createFriendAvatar(seat, { withGameAttachments = true } = {}) {
     unoDelaySec: 0,
     unoTimerSec: 0,
     unoAlpha: 0,
+    pendingBadge: null,
+    pendingBadgeDelaySec: 0,
     phase: (seat.seatIndex || 0) * 1.9,
     lean: 0,
     nextBlink: 1.5 + Math.random() * 3.0,

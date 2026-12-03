@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import compression from 'compression';
@@ -9,6 +9,7 @@ import { Server } from 'socket.io';
 import { EVENTS } from '@uno/shared';
 import { registerAuthRoutes, socketAuthMiddleware } from './auth.js';
 import { config } from './config.js';
+import { injectOpenGraphOrigin } from './htmlMeta.js';
 import { createRoomCoordinator } from './roomCoordinator.js';
 import { createRoomManager } from './roomManager.js';
 import { registerSocketHandlers } from './socketHandlers.js';
@@ -20,7 +21,7 @@ const clientDistDir = resolve(__dirname, '../../client/dist');
 
 const app = express();
 app.set('trust proxy', 1);
-app.use(helmet({ contentSecurityPolicy: false }));
+app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(compression());
 app.use(express.json());
 
@@ -58,6 +59,7 @@ if (process.env.NODE_ENV === 'production' && existsSync(clientDistDir)) {
   );
   app.use(
     express.static(clientDistDir, {
+      index: false,
       setHeaders: (res, filePath) => {
         if (filePath.endsWith('sw.js') || filePath.endsWith('index.html')) {
           res.setHeader('Cache-Control', 'no-cache');
@@ -65,9 +67,15 @@ if (process.env.NODE_ENV === 'production' && existsSync(clientDistDir)) {
       }
     })
   );
-  app.get('*', (_req, res) => {
+  const indexHtmlPath = resolve(clientDistDir, 'index.html');
+  const indexHtmlTemplate = existsSync(indexHtmlPath) ? readFileSync(indexHtmlPath, 'utf8') : '';
+  app.get('*', (req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
-    res.sendFile(resolve(clientDistDir, 'index.html'));
+    if (indexHtmlTemplate) {
+      res.type('html').send(injectOpenGraphOrigin(indexHtmlTemplate, req));
+      return;
+    }
+    res.sendFile(indexHtmlPath);
   });
 }
 

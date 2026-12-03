@@ -5,7 +5,8 @@ const PALETTES = {
   red: { base: 'bg-[#B71C1C]', top: 'bg-[#E53935] text-white' },
   blue: { base: 'bg-[#1565C0]', top: 'bg-[#1E88E5] text-white' },
   green: { base: 'bg-[#2E7D32]', top: 'bg-[#43A047] text-white' },
-  yellow: { base: 'bg-[#C68A00]', top: 'bg-[#F7B500] text-[#1E202B]' }
+  yellow: { base: 'bg-[#C68A00]', top: 'bg-[#F7B500] text-[#1E202B]' },
+  gray: { base: 'bg-[#AEB6C4]', top: 'bg-[#D0D6E0] text-[#1E202B]/55' }
 };
 
 export function PushButton({

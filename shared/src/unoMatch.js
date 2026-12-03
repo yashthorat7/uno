@@ -29,6 +29,7 @@ export function createUnoMatchState(
   const seatOrder = seats.map((s) => s.id);
   const initialSeatOrder = [...seatOrder];
   const totalSeats = initialSeatOrder.length;
+  const circleRotation = rng() * Math.PI * 2;
   const seatNames = new Map(seats.map((s) => [s.id, s.name]));
   const seatAvatars = new Map(seats.map((s) => [s.id, s.avatarConfig]));
   const hands = new Map();
@@ -313,7 +314,7 @@ export function createUnoMatchState(
     const lastCard = cards[cards.length - 1];
     const seatIdx = initialSeatOrder.indexOf(playerId);
     const seatAngle =
-      totalSeats > 0 && seatIdx >= 0 ? -(seatIdx / totalSeats) * Math.PI * 2 : 0;
+      circleRotation - (totalSeats > 0 && seatIdx >= 0 ? (seatIdx / totalSeats) * Math.PI * 2 : 0);
     const rawAngle =
       seatAngle + (rng() < 0.5 ? -1 : 1) * (((1 + rng() * 4) * Math.PI) / 180);
     discardAngle = Math.atan2(Math.sin(rawAngle), Math.cos(rawAngle));
@@ -709,6 +710,7 @@ export function createUnoMatchState(
       hand: over || isWinner ? [] : [...(hands.get(playerId) || [])],
       mySlot: initialSeatOrder.indexOf(playerId),
       totalSeats,
+      circleRotation,
       opponents: seatOrder
         .filter((id) => id !== playerId)
         .map((id) => ({

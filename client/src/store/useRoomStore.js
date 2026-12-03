@@ -7,6 +7,8 @@ import {
   normalizeRoomCode,
   normalizeSeatSlots,
   reorderSeatList,
+  sanitizeAvatarConfig,
+  sanitizePlayerName,
   sanitizeRoomSettings
 } from '@uno/shared';
 import { createBotMatch, stopBotMatch } from '@/game/botMatch.js';
@@ -252,6 +254,25 @@ export const useRoomStore = create((set, get) => ({
     });
     useProfileStore.getState().updateRoomPrefs({ ...patch, roomSize: nextRoomSize });
     emitSocket(EVENTS.ROOM_UPDATE_SETTINGS, patch);
+  },
+
+  updateLobbyProfile(profile) {
+    const room = get().currentRoom;
+    if (!room || room.status !== 'lobby' || !profile || typeof profile !== 'object') return;
+    const myId = get().myId;
+    const nextPatch = {};
+    if (profile.name !== undefined) {
+      const curName = get().seats.find((s) => s.id === myId)?.name || 'Player';
+      nextPatch.name = sanitizePlayerName(profile.name, curName);
+    }
+    if (profile.avatarConfig !== undefined) {
+      nextPatch.avatarConfig = sanitizeAvatarConfig(profile.avatarConfig);
+    }
+    if (Object.keys(nextPatch).length === 0) return;
+    set({
+      seats: get().seats.map((s) => (s.id === myId ? { ...s, ...nextPatch } : s))
+    });
+    emitSocket(EVENTS.ROOM_UPDATE_PROFILE, nextPatch);
   },
 
   kickPlayer(targetId) {
