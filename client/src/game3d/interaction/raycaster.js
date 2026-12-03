@@ -19,6 +19,7 @@ export function createRaycaster({
   const raycaster = new THREE.Raycaster();
   const ptr = new THREE.Vector2();
   const dom = renderer.domElement;
+  if (dom.style) dom.style.touchAction = 'none';
   const keys = new Set();
 
   let dragging = false;
@@ -169,6 +170,11 @@ export function createRaycaster({
     dragging = true;
     moved = false;
     activePointerId = e.pointerId;
+    try {
+      dom.setPointerCapture?.(e.pointerId);
+    } catch {
+      // ignore synthetic events without capture support
+    }
     gazeController.setTouchActive?.(true);
     gazeController.camCtrl.velYaw = 0;
     gazeController.camCtrl.velPitch = 0;
@@ -241,6 +247,11 @@ export function createRaycaster({
     draggedSlotKey = null;
     prevSelectedSlotKey = null;
     activePointerId = null;
+    try {
+      dom.releasePointerCapture?.(e.pointerId);
+    } catch {
+      // ignore synthetic events without capture support
+    }
     gazeController.setTouchActive?.(false);
     cardSystem.setDraggedSlot?.(null);
 
@@ -268,17 +279,28 @@ export function createRaycaster({
     if (e.pointerType === 'mouse' && updateNDC(e)) checkHover();
   }
 
+  function resetActivePointer() {
+    if (activePointerId === null) return;
+    const pid = activePointerId;
+    dragging = false;
+    moved = false;
+    startedOnCard = false;
+    draggedSlotKey = null;
+    prevSelectedSlotKey = null;
+    selectedTouchSlotKey = null;
+    activePointerId = null;
+    try {
+      dom.releasePointerCapture?.(pid);
+    } catch {
+      // ignore synthetic events without capture support
+    }
+    gazeController.setTouchActive?.(false);
+    cardSystem.setDraggedSlot?.(null);
+  }
+
   function onPointerCancel(e) {
     if (e.pointerId === activePointerId) {
-      dragging = false;
-      moved = false;
-      startedOnCard = false;
-      draggedSlotKey = null;
-      prevSelectedSlotKey = null;
-      selectedTouchSlotKey = null;
-      activePointerId = null;
-      gazeController.setTouchActive?.(false);
-      cardSystem.setDraggedSlot?.(null);
+      resetActivePointer();
     }
   }
 
@@ -300,6 +322,7 @@ export function createRaycaster({
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerUp);
   window.addEventListener('pointercancel', onPointerCancel);
+  window.addEventListener('blur', resetActivePointer);
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
 
@@ -318,6 +341,7 @@ export function createRaycaster({
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerCancel);
+      window.removeEventListener('blur', resetActivePointer);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     }

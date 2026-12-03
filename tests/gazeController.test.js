@@ -525,4 +525,59 @@ describe('gazeController gyro', () => {
     expect(ctrl.camCtrl.yaw).toBeGreaterThan(yawAfterSwipe + 0.22);
     ctrl.dispose();
   });
+
+  it('matches non-gyro touch swipe momentum in gyro mode and preserves dragged pose when gyro binds', async () => {
+    const camTouch = new THREE.PerspectiveCamera();
+    const ctrlTouch = createGazeController(camTouch);
+    ctrlTouch.setTouchActive(true);
+    ctrlTouch.applyDragDelta(45, 10, true);
+    ctrlTouch.update(0.016, 0.016, { dragging: true, avatars: [], focusSeatIdx: -1, keys: new Set() });
+    ctrlTouch.setTouchActive(false);
+    for (let i = 1; i <= 25; i++) {
+      ctrlTouch.update(0.016, i * 0.016, {
+        dragging: false,
+        avatars: [],
+        focusSeatIdx: -1,
+        keys: new Set()
+      });
+    }
+
+    const camGyro = new THREE.PerspectiveCamera();
+    const ctrlGyro = createGazeController(camGyro);
+    await ctrlGyro.setGyroEnabled(true);
+    emitOrientation(0, 60, 0);
+    ctrlGyro.setTouchActive(true);
+    ctrlGyro.applyDragDelta(45, 10, true);
+    ctrlGyro.update(0.016, 0.016, { dragging: true, avatars: [], focusSeatIdx: -1, keys: new Set() });
+    const yawAtRelease = ctrlGyro.camCtrl.yaw;
+    ctrlGyro.setTouchActive(false);
+    emitOrientation(0, 60, 0);
+    for (let i = 1; i <= 25; i++) {
+      ctrlGyro.update(0.016, i * 0.016, {
+        dragging: false,
+        avatars: [],
+        focusSeatIdx: -1,
+        keys: new Set()
+      });
+    }
+
+    // swipe inertia carries the camera further after release just like non-gyro mode
+    expect(ctrlGyro.camCtrl.yaw).toBeGreaterThan(yawAtRelease + 0.08);
+    expect(ctrlGyro.camCtrl.yaw).toBeCloseTo(ctrlTouch.camCtrl.yaw, 1);
+
+    // binding gyro after an initial touch drag must not reset the camera back to 0
+    const camLate = new THREE.PerspectiveCamera();
+    const ctrlLate = createGazeController(camLate);
+    ctrlLate.applyDragDelta(80, 0, true);
+    for (let i = 0; i < 15; i++) {
+      ctrlLate.update(0.016, i * 0.016, { dragging: true, avatars: [], focusSeatIdx: -1, keys: new Set() });
+    }
+    const draggedYaw = ctrlLate.camCtrl.targetYaw;
+    await ctrlLate.setGyroEnabled(true);
+    expect(ctrlLate.camCtrl.targetYaw).toBeCloseTo(draggedYaw, 5);
+
+    ctrlTouch.dispose();
+    ctrlGyro.dispose();
+    ctrlLate.dispose();
+  });
 });

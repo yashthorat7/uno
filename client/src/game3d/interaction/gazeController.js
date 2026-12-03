@@ -71,6 +71,7 @@ export function createGazeController(camera) {
   let gyroAccumCount = 0;
   let gyroListenerBound = false;
   let touchActive = false;
+  let dragSampledThisFrame = false;
   let sawRelativeOri = false;
   let sawSensorReading = false;
   let oriMode = null;
@@ -320,16 +321,8 @@ export function createGazeController(camera) {
     }
 
     camCtrl.gyroOn = true;
-    camCtrl.baseA = null;
-    camCtrl.baseB = null;
-    camCtrl.targetYaw = 0;
-    camCtrl.targetPitch = basePitch;
-    camCtrl.velYaw = 0;
-    camCtrl.velPitch = 0;
-    camCtrl.gyroYaw = 0;
-    camCtrl.gyroPitch = basePitch;
-    gyroDeltaPitch = 0;
-    resetGyroStabilizer();
+    clampCam();
+    resetGyroBaseline();
     sawRelativeOri = false;
     sawSensorReading = false;
     oriMode = null;
@@ -367,6 +360,7 @@ export function createGazeController(camera) {
     camCtrl.targetPitch += dpitch;
     camCtrl.velYaw = dyaw * 32;
     camCtrl.velPitch = dpitch * 32;
+    dragSampledThisFrame = true;
     clampCam();
   }
 
@@ -394,11 +388,13 @@ export function createGazeController(camera) {
   ) {
     applyKeyStep(keys, dt);
 
-    if (
-      !dragging &&
-      !camCtrl.gyroOn &&
-      (Math.abs(camCtrl.velYaw) > 0.0008 || Math.abs(camCtrl.velPitch) > 0.0008)
-    ) {
+    if (dragging) {
+      if (camCtrl.gyroOn && !dragSampledThisFrame && dt > 0) {
+        const holdDecay = Math.exp(-16 * dt);
+        camCtrl.velYaw *= holdDecay;
+        camCtrl.velPitch *= holdDecay;
+      }
+    } else if (Math.abs(camCtrl.velYaw) > 0.0008 || Math.abs(camCtrl.velPitch) > 0.0008) {
       camCtrl.targetYaw += camCtrl.velYaw * dt;
       camCtrl.targetPitch += camCtrl.velPitch * dt;
       const decay = Math.exp(-8.2 * dt);
@@ -406,6 +402,7 @@ export function createGazeController(camera) {
       camCtrl.velPitch *= decay;
       clampCam();
     }
+    dragSampledThisFrame = false;
 
     if (camCtrl.gyroOn && !touchActive && dt > 0) {
       const sampleYaw = gyroAccumCount > 0 ? gyroAccumYaw / gyroAccumCount : camCtrl.gyroYaw;
@@ -447,10 +444,15 @@ export function createGazeController(camera) {
 
     if (camCtrl.gyroOn) {
       const relPitch = camCtrl.pitch - basePitch;
+      const localX = -Math.sin(camCtrl.yaw) * HEAD_NECK_RADIUS;
+      const localY = Math.sin(relPitch) * (HEAD_NECK_RADIUS * 0.55);
+      const localZ = -(1 - Math.cos(camCtrl.yaw)) * (HEAD_NECK_RADIUS * 0.7);
+      const cosB = Math.cos(baseYaw);
+      const sinB = Math.sin(baseYaw);
       camera.position.set(
-        camPose.x - Math.sin(camCtrl.yaw) * HEAD_NECK_RADIUS,
-        camPose.y + Math.sin(relPitch) * (HEAD_NECK_RADIUS * 0.55),
-        camPose.z - (1 - Math.cos(camCtrl.yaw)) * (HEAD_NECK_RADIUS * 0.7)
+        camPose.x + localX * cosB + localZ * sinB,
+        camPose.y + localY,
+        camPose.z - localX * sinB + localZ * cosB
       );
     } else {
       camera.position.copy(camPose);
