@@ -12,8 +12,8 @@ export function SettingCard({
   return (
     <div
       aria-disabled={locked || undefined}
-      className={`flex flex-col gap-2 border-2 border-[#E3E7F0] ${
-        compact ? 'px-3.5 py-3 rounded-[16px]' : 'px-4 py-3.5 rounded-[18px]'
+      className={`flex flex-col gap-2 mland:gap-1.5 border-2 border-[#E3E7F0] ${
+        compact ? 'px-3.5 py-3 rounded-[16px]' : 'px-4 py-3.5 mland:px-3.5 mland:py-2.5 rounded-[18px]'
       } ${locked ? 'bg-[#F9FAFD] cursor-not-allowed' : 'bg-white'} ${className}`}
     >
       <div className="flex items-center justify-between gap-2">
@@ -204,7 +204,8 @@ export function ToggleSwitch({
   onChange,
   disabled = false,
   locked = false,
-  compact = false
+  compact = false,
+  className = ''
 }) {
   return (
     <button
@@ -214,12 +215,12 @@ export function ToggleSwitch({
       disabled={disabled}
       onClick={() => !disabled && onChange(!checked)}
       className={`flex items-center justify-between border-2 border-[#E3E7F0] text-left outline-none transition-transform ${
-        compact ? 'px-3.5 py-3 rounded-[16px]' : 'px-4 py-3.5 rounded-[18px]'
+        compact ? 'px-3.5 py-3 rounded-[16px]' : 'px-4 py-3.5 mland:px-3.5 mland:py-2.5 rounded-[18px]'
       } ${
         disabled
           ? 'bg-[#F9FAFD] opacity-75 cursor-not-allowed'
           : 'bg-white cursor-pointer active:scale-[0.99]'
-      }`}
+      } ${className}`}
     >
       <span
         className={`font-medium text-[16px] leading-snug ${

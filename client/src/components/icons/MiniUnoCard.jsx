@@ -8,7 +8,7 @@ function HalfCardFace({ color, value }) {
 
   if (val === 'wild' || val === 'wild4') {
     return (
-      <svg className="w-[34px] h-[24px] shrink-0 overflow-hidden" viewBox="0 0 36 25">
+      <svg className="w-[44px] h-[31px] shrink-0 overflow-hidden" viewBox="0 0 36 25">
         <defs>
           <clipPath id={`hwc_${uid}`}>
             <ellipse cx="18" cy="14.5" rx="9.5" ry="11" transform="rotate(20 18 14.5)" />
@@ -55,7 +55,7 @@ function HalfCardFace({ color, value }) {
   }
 
   return (
-    <svg className="w-[34px] h-[24px] shrink-0 overflow-hidden" viewBox="0 0 36 25">
+    <svg className="w-[44px] h-[31px] shrink-0 overflow-hidden" viewBox="0 0 36 25">
       <rect x="0.5" y="0.5" width="35" height="30" rx="6" fill="#FFFFFF" />
       <rect x="2.5" y="2.5" width="31" height="28" rx="4" fill={colorHex} />
       <ellipse
@@ -110,7 +110,7 @@ function HalfCardFace({ color, value }) {
 function HalfCardBack({ multi = false }) {
   if (!multi) {
     return (
-      <svg className="w-[34px] h-[24px] shrink-0 overflow-hidden" viewBox="0 0 36 25">
+      <svg className="w-[44px] h-[31px] shrink-0 overflow-hidden" viewBox="0 0 36 25">
         <rect x="0.5" y="0.5" width="35" height="30" rx="6" fill="#FFFFFF" />
         <rect x="2.5" y="2.5" width="31" height="28" rx="4" fill="#1B1D29" />
         <ellipse
@@ -144,7 +144,7 @@ function HalfCardBack({ multi = false }) {
   }
 
   return (
-    <svg className="w-[40px] h-[24px] shrink-0 overflow-hidden" viewBox="0 0 44 25">
+    <svg className="w-[54px] h-[31px] shrink-0 overflow-hidden" viewBox="0 0 44 25">
       <g transform="translate(1 2) rotate(-9 16 20)">
         <rect x="0.5" y="0.5" width="29" height="29" rx="5" fill="#FFFFFF" />
         <rect x="2.5" y="2.5" width="25" height="27" rx="3.5" fill="#1B1D29" />
@@ -210,10 +210,10 @@ function WrongSymbol() {
   );
 }
 
-const RANK_STYLE = {
-  1: 'bg-[#FFE047]/20 text-[#FFE047] border-[#FFE047]/40',
-  2: 'bg-white/15 text-white/90 border-white/30',
-  3: 'bg-[#F59E0B]/20 text-[#FBBF24] border-[#F59E0B]/35'
+const RANK_COLOR = {
+  1: 'text-[#FFE047]',
+  2: 'text-[#D4D9E2]',
+  3: 'text-[#D98A4E]'
 };
 
 export function MiniUnoCard({ item }) {
@@ -222,12 +222,10 @@ export function MiniUnoCard({ item }) {
 
   if (action === 'win') {
     const rank = item.rank || 1;
-    const tone = RANK_STYLE[rank] || 'bg-white/10 text-white/80 border-white/20';
+    const tone = RANK_COLOR[rank] || 'text-white/65';
     return (
-      <span
-        className={`mb-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[12px] font-bold tabular-nums shrink-0 ${tone}`}
-      >
-        <svg className="w-3 h-3" viewBox="0 0 16 16" fill="currentColor">
+      <span className={`mb-1.5 inline-flex items-center gap-1 text-[13px] font-semibold tabular-nums shrink-0 ${tone}`}>
+        <svg className="w-3.5 h-3.5" viewBox="0 0 16 16" fill="currentColor">
           <path d="M8 1.5l2.06 4.18 4.61.67-3.34 3.25.79 4.6L8 12.02l-4.12 2.18.79-4.6L1.33 6.35l4.61-.67L8 1.5Z" />
         </svg>
         #{rank}
@@ -257,10 +255,10 @@ export function MiniUnoCard({ item }) {
     return (
       <div className="flex items-end gap-1.5 shrink-0">
         {action === 'caught' && (
-          <span className="pb-1.5 text-[12px] font-bold text-[#FF6B6B] leading-none">!</span>
+          <span className="pb-2 text-[12px] font-bold text-[#FF6B6B] leading-none">!</span>
         )}
         <span
-          className={`pb-1 text-[13px] font-semibold tabular-nums leading-none ${
+          className={`pb-1.5 text-[13px] font-semibold tabular-nums leading-none ${
             isPenalty ? 'text-[#FF6B6B]' : count > 1 ? 'text-[#F7B500]' : 'text-white/80'
           }`}
         >
@@ -277,17 +275,17 @@ export function MiniUnoCard({ item }) {
     return (
       <div className="flex items-end gap-1.5 shrink-0">
         {pen && (
-          <span className="pb-1 text-[13px] font-semibold tabular-nums leading-none text-[#FF6B6B]">
+          <span className="pb-1.5 text-[13px] font-semibold tabular-nums leading-none text-[#FF6B6B]">
             {pen}
           </span>
         )}
         {item?.twinCount > 1 && (
-          <span className="pb-1 text-[12px] font-bold text-white/75 tabular-nums leading-none">
+          <span className="pb-1.5 text-[12px] font-bold text-white/75 tabular-nums leading-none">
             ×{item.twinCount}
           </span>
         )}
         <HalfCardFace color={item?.color} value={val} />
-        <div className="pb-1">
+        <div className="pb-1.5">
           <WrongSymbol />
         </div>
       </div>
@@ -300,12 +298,12 @@ export function MiniUnoCard({ item }) {
       <div className="flex items-end gap-1.5 shrink-0">
         <HalfCardFace color="wild" value={val} />
         {pickedHex && (
-          <div className="pb-0.5 flex items-center gap-1.5">
+          <div className="pb-1 flex items-center gap-1.5">
             <ArrowSymbol />
             <span
               aria-label={item.color}
               style={{ backgroundColor: pickedHex }}
-              className="w-[18px] h-[18px] rounded-full border-[1.5px] border-white/85 shrink-0"
+              className="w-[20px] h-[20px] rounded-full border-[1.5px] border-white/85 shrink-0"
             />
           </div>
         )}
@@ -316,7 +314,7 @@ export function MiniUnoCard({ item }) {
   if (action === 'twin' || item?.twinCount > 1) {
     return (
       <div className="flex items-end gap-1.5 shrink-0">
-        <span className="pb-1 text-[12px] font-bold text-white/75 tabular-nums leading-none">
+        <span className="pb-1.5 text-[12px] font-bold text-white/75 tabular-nums leading-none">
           ×{item?.twinCount || 2}
         </span>
         <HalfCardFace color={item?.color} value={val} />

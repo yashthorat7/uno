@@ -42,7 +42,19 @@ export const DESKTOP_CONFIG = Object.freeze({
   cardStep: 0.034
 });
 
-export function getResponsiveConfig(aspect) {
+export const SHORT_LANDSCAPE_CONFIG = Object.freeze({
+  ...DESKTOP_CONFIG,
+  fov: 53,
+  camDepth: 0.0,
+  deckScale: 0.82,
+  handScale: 1.38,
+  oppCardScale: 0.49,
+  handY: -0.285,
+  handDist: 0.54,
+  cardStep: 0.039
+});
+
+export function getResponsiveConfig(aspect, viewportHeight = null) {
   const safeAspect = Number.isFinite(aspect) && aspect > 0 ? aspect : 16 / 9;
   const t = THREE.MathUtils.clamp(
     Math.log(Math.max(0.35, safeAspect) / 0.5) / Math.log(1.65 / 0.5),
@@ -53,6 +65,17 @@ export function getResponsiveConfig(aspect) {
   const out = {};
   for (const k in MOBILE_CONFIG) {
     out[k] = THREE.MathUtils.lerp(MOBILE_CONFIG[k], DESKTOP_CONFIG[k], u);
+  }
+  if (
+    Number.isFinite(viewportHeight) &&
+    viewportHeight > 0 &&
+    viewportHeight < 520 &&
+    safeAspect > 1.15
+  ) {
+    const hBlend = THREE.MathUtils.clamp((520 - viewportHeight) / 140, 0, 1);
+    for (const k in SHORT_LANDSCAPE_CONFIG) {
+      out[k] = THREE.MathUtils.lerp(out[k], SHORT_LANDSCAPE_CONFIG[k], hBlend);
+    }
   }
   out.expandThreshold = Math.round(out.expandThreshold);
   return out;

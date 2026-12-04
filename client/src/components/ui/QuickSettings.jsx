@@ -78,7 +78,7 @@ export function QuickSettings({
       ref={wrapRef}
       className={
         isGlass
-          ? 'fixed top-[max(12px,env(safe-area-inset-top))] right-[max(12px,env(safe-area-inset-right))] sm:top-3.5 sm:right-3.5 z-30 w-[38px] h-[38px]'
+          ? 'fixed top-[max(12px,env(safe-area-inset-top))] right-[max(12px,env(safe-area-inset-right))] sm:top-[max(14px,env(safe-area-inset-top))] sm:right-[max(14px,env(safe-area-inset-right))] z-30 w-[38px] h-[38px]'
           : 'relative w-[46px] h-[46px] shrink-0'
       }
     >

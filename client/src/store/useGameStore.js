@@ -421,11 +421,19 @@ export const useGameStore = create((set, get) => ({
     const myId = useRoomStore.getState().myId;
     const eligible =
       !state.over &&
-      state.hand.length === 2 &&
-      (state.turnSeatId === myId || state.postTurnUnoId === myId);
+      ((state.hand.length === 2 && state.turnSeatId === myId) ||
+        (state.hand.length === 1 &&
+          state.postTurnUnoId === myId &&
+          state.unoVulnerableId === myId));
     if (!eligible) return;
     const now = Date.now();
-    if (state.unoCalled && now - lastUnoClickAt < UNO_REPEAT_COOLDOWN_MS) return;
+    if (
+      state.hand.length === 2 &&
+      state.unoCalled &&
+      now - lastUnoClickAt < UNO_REPEAT_COOLDOWN_MS
+    ) {
+      return;
+    }
     lastUnoClickAt = now;
     tapHaptic([14, 24, 18]);
     const bot = activeBot();
@@ -443,9 +451,11 @@ export const useGameStore = create((set, get) => ({
   markUnoCalled(payload) {
     const myId = useRoomStore.getState().myId;
     set((s) => ({
+      postTurnUnoId:
+        payload?.postTurnUnoId !== undefined ? payload.postTurnUnoId : s.postTurnUnoId,
       unoVulnerableId:
         payload?.unoVulnerableId !== undefined ? payload.unoVulnerableId : s.unoVulnerableId,
-      unoCalled: payload?.playerId === myId ? true : s.unoCalled
+      unoCalled: payload?.playerId === myId && s.hand.length === 2 ? true : s.unoCalled
     }));
   },
 

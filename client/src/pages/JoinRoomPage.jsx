@@ -158,7 +158,7 @@ export function JoinRoomPage({ initialCode = '', onBack }) {
           </form>
         </section>
 
-        <div className="h-[46px] shrink-0 flex items-center justify-center">
+        <div className="h-[46px] mland:h-9 shrink-0 flex items-center justify-center">
           {hostedCode && (
             <button
               type="button"

@@ -10,10 +10,10 @@ export function UnoLogoHero({ onClick }) {
       aria-label="Fullscreen"
       onClick={onClick}
       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onClick?.()}
-      className="relative z-10 flex-1 min-h-0 w-full overflow-visible flex items-center justify-center py-2 sm:py-4 cursor-pointer outline-none active:scale-[0.985] transition-transform duration-100"
+      className="relative z-10 flex-1 min-h-0 w-full overflow-visible flex items-center justify-center py-2 sm:py-4 mland:py-0 cursor-pointer outline-none active:scale-[0.985] transition-transform duration-100"
     >
       <svg
-        className="w-full h-full max-w-[420px] sm:max-w-[540px] md:max-w-[620px] max-h-[38dvh] sm:max-h-[45dvh] overflow-visible scale-[1.4]"
+        className="w-full h-full max-w-[420px] sm:max-w-[540px] md:max-w-[620px] max-h-[38dvh] sm:max-h-[45dvh] mland:max-w-[380px] mland:max-h-[64dvh] overflow-visible scale-[1.4] mland:scale-[1.34]"
         viewBox="0 0 460 284"
         preserveAspectRatio="xMidYMid meet"
         role="img"

@@ -333,7 +333,8 @@ export function createBotMatch({
       const payload = {
         playerId: banner.playerId,
         playerName: banner.playerName,
-        unoVulnerableId: banner.unoVulnerableId ?? null
+        unoVulnerableId: banner.unoVulnerableId ?? null,
+        postTurnUnoId: banner.postTurnUnoId ?? null
       };
       onUno?.(payload);
       eventBus.emit('game:uno', payload);

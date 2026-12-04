@@ -17,7 +17,7 @@ export function MoveHistoryModal({ open, onClose }) {
 
   return (
     <GlassModal open={open} onClose={onClose} ariaLabel="Move History">
-      <div className="max-h-[60dvh] overflow-y-auto no-scrollbar divide-y divide-white/[0.12]">
+      <div className="max-h-[60dvh] mland:max-h-[76dvh] overflow-y-auto no-scrollbar divide-y divide-white/[0.12]">
         {groups.map((group) => (
           <div
             key={group.id}
@@ -37,22 +37,34 @@ export function MoveHistoryModal({ open, onClose }) {
               {group.player}
             </span>
             <div className="mt-0.5 flex flex-col divide-y divide-white/[0.06]">
-              {group.rows.map((row) => (
-                <div key={row.id} className="px-4 pt-1 flex items-end justify-between gap-3">
-                  <span
-                    className={`min-w-0 flex-1 text-[13px] font-normal leading-tight pb-1.5 truncate ${
-                      row.kind === 'wrong' || row.kind === 'penalty' || row.kind === 'caught'
-                        ? 'text-[#FF8A8A]'
-                        : row.kind === 'win'
-                          ? 'text-[#FFE047]'
-                          : 'text-white/70'
+              {group.rows.map((row) =>
+                row.kind === 'win' ? (
+                  <div
+                    key={row.id}
+                    className={`px-4 py-2 flex items-center justify-center gap-1.5 text-[13px] ${
+                      PODIUM_TONE[row.rank] || 'text-white/65 font-medium'
                     }`}
                   >
-                    {row.unoSafe ? `${row.text} · UNO` : row.text}
-                  </span>
-                  <MiniUnoCard item={row.item} />
-                </div>
-              ))}
+                    <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 16 16" fill="currentColor">
+                      <path d="M8 1.5l2.06 4.18 4.61.67-3.34 3.25.79 4.6L8 12.02l-4.12 2.18.79-4.6L1.33 6.35l4.61-.67L8 1.5Z" />
+                    </svg>
+                    <span>{row.text}</span>
+                  </div>
+                ) : (
+                  <div key={row.id} className="px-4 pt-1 flex items-end justify-between gap-3">
+                    <span
+                      className={`min-w-0 flex-1 text-[13px] font-normal leading-tight pb-1.5 truncate ${
+                        row.kind === 'wrong' || row.kind === 'penalty' || row.kind === 'caught'
+                          ? 'text-[#FF8A8A]'
+                          : 'text-white/70'
+                      }`}
+                    >
+                      {row.unoSafe ? `${row.text} · UNO` : row.text}
+                    </span>
+                    <MiniUnoCard item={row.item} />
+                  </div>
+                )
+              )}
             </div>
           </div>
         ))}
@@ -74,7 +86,7 @@ export function WildColorPicker() {
       aria-modal="true"
       aria-label="Pick Wild Color"
       onClick={cancelWildPick}
-      className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/35 backdrop-blur-[2px]"
+      className="fixed inset-0 z-40 flex items-center justify-center pl-[max(16px,env(safe-area-inset-left))] pr-[max(16px,env(safe-area-inset-right))] pt-[max(12px,env(safe-area-inset-top))] pb-[max(12px,env(safe-area-inset-bottom))] bg-black/35 backdrop-blur-[2px]"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -194,7 +206,7 @@ export function PodiumModal() {
   return (
     <GlassModal open ariaLabel="Podium" maxWidth="w-[min(88vw,300px)]">
       <div className="flex flex-col">
-        <ul className="max-h-[55dvh] overflow-y-auto no-scrollbar divide-y divide-white/[0.12]">
+        <ul className="max-h-[55dvh] mland:max-h-[calc(100dvh-96px)] overflow-y-auto no-scrollbar divide-y divide-white/[0.12]">
           {podium.map((entry) => {
             const tone = PODIUM_TONE[entry.rank] || 'text-white/55 font-normal';
             return (

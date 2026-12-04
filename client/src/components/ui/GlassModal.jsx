@@ -28,10 +28,10 @@ export function GlassModal({
       onPointerDown={(e) => {
         if (wrapRef.current && !wrapRef.current.contains(e.target)) onClose?.();
       }}
-      className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/40 backdrop-blur-[3px]"
+      className="fixed inset-0 z-40 flex items-center justify-center pl-[max(16px,env(safe-area-inset-left))] pr-[max(16px,env(safe-area-inset-right))] pt-[max(12px,env(safe-area-inset-top))] pb-[max(12px,env(safe-area-inset-bottom))] bg-black/40 backdrop-blur-[3px]"
     >
-      <div ref={wrapRef} className={`${maxWidth} animate-comic-pop`}>
-        <div className="hud-glass w-full rounded-[18px] overflow-hidden">{children}</div>
+      <div ref={wrapRef} className={`${maxWidth} max-h-full animate-comic-pop`}>
+        <div className="hud-glass w-full max-h-full rounded-[18px] overflow-hidden">{children}</div>
       </div>
     </div>
   );

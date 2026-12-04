@@ -239,9 +239,12 @@ describe('unoEngine & shoe rules', () => {
     // cannot pass while facing +4 stack
     expect(match.pass('p2')).toBeNull();
 
-    // late UNO call at 1 card is disallowed; p1 stays vulnerable
-    expect(match.callUno('p1')).toBeNull();
-    expect(match.getUnoVulnerableId()).toBe('p1');
+    // post-throw UNO at 1 card makes p1 safe before another player throws
+    const lateUno = match.callUno('p1');
+    expect(lateUno?.kind).toBe('uno');
+    expect(match.getUnoVulnerableId()).toBeNull();
+    expect(match.getPostTurnUnoId()).toBeNull();
+    expect(match.catchUno('p2')).toBeNull();
 
     // p2 stacks +4 and forgets UNO
     const play2 = match.playCards('p2', { cardIds: [903], wildColor: 'blue' });
@@ -717,66 +720,133 @@ describe('unoEngine & shoe rules', () => {
     vi.useRealTimers();
   });
 
-  it('restricts UNO calls to own turn or before next player throws or passes and keeps catch alive across 1-card draw', () => {
+  it('keeps post-throw UNO and Caught active across draws, passes, timeouts, and stack draws until another card is thrown', () => {
+    vi.useFakeTimers();
+    const onTurnTimeout = vi.fn();
     const match = createUnoMatch(
       SEATS,
-      { ...DEFAULT_ROOM_SETTINGS, mistakeMode: MISTAKE_MODES.FULL_FREEDOM, startingCards: 3, turnTimeout: 0 },
-      { startSeatId: 'p1' }
+      { ...DEFAULT_ROOM_SETTINGS, mistakeMode: MISTAKE_MODES.FREE_FORM, startingCards: 3, turnTimeout: 15 },
+      { onTurnTimeout, startSeatId: 'p1' }
     );
+
+    const startColor = match.getSnapshotFor('p1').activeColor;
+    const altColor = startColor === 'red' ? 'blue' : 'red';
 
     const p1Hand = match.getHand('p1');
     const p2Hand = match.getHand('p2');
     const p3Hand = match.getHand('p3');
     p1Hand.length = 0;
     p1Hand.push(
-      { id: 981, color: 'red', value: '1' },
-      { id: 982, color: 'red', value: '2' },
-      { id: 983, color: 'red', value: '3' }
+      { id: 981, color: startColor, value: '1' },
+      { id: 982, color: startColor, value: '+2' }
     );
     p2Hand.length = 0;
     p2Hand.push(
-      { id: 984, color: 'blue', value: '4' },
-      { id: 985, color: 'blue', value: '5' }
+      { id: 983, color: altColor, value: '4' },
+      { id: 984, color: altColor, value: '5' }
     );
     p3Hand.length = 0;
     p3Hand.push(
-      { id: 986, color: 'green', value: '6' },
-      { id: 987, color: 'green', value: '7' }
+      { id: 985, color: 'green', value: '6' },
+      { id: 986, color: 'green', value: '7' },
+      { id: 987, color: startColor, value: '8' }
     );
 
-    expect(match.callUno('p1')).toBeNull();
+    // off-turn player cannot call UNO at 2 cards
     expect(match.callUno('p2')).toBeNull();
-    expect(match.callUno('p3')).toBeNull();
 
-    const play1 = match.playCards('p1', { cardIds: [981] });
+    // p1 plays +2 down to 1 card without pre-throw UNO
+    const play1 = match.playCards('p1', { cardIds: [982] });
+    expect(play1.status).toBe('ok');
     expect(play1.turnSeatId).toBe('p2');
+    expect(play1.pendingDraw).toBe(2);
     expect(play1.postTurnUnoId).toBe('p1');
-    expect(match.getHand('p1')).toHaveLength(2);
+    expect(play1.unoVulnerableId).toBe('p1');
 
-    // p3 cannot call UNO while p2 is on turn right after p1
+    // p2 draws the +2 stack without throwing -> p1 stays UNO-callable and catchable
+    const p2StackDraw = match.draw('p2');
+    expect(p2StackDraw.drawnCount).toBe(2);
+    expect(p2StackDraw.turnSeatId).toBe('p3');
+    expect(match.getPostTurnUnoId()).toBe('p1');
+    expect(match.getUnoVulnerableId()).toBe('p1');
+
+    // p3 draws 1 and passes without throwing -> p1 stays UNO-callable and catchable
+    const p3Draw = match.draw('p3');
+    expect(p3Draw.postTurnUnoId).toBe('p1');
+    expect(p3Draw.unoVulnerableId).toBe('p1');
+    const p3Pass = match.pass('p3');
+    expect(p3Pass.turnSeatId).toBe('p1');
+    expect(p3Pass.postTurnUnoId).toBe('p1');
+    expect(p3Pass.unoVulnerableId).toBe('p1');
+
+    // p1 draws 1 (now 2 cards) and passes -> p1 clears own 1-card vulnerability
+    match.draw('p1');
+    expect(match.getUnoVulnerableId()).toBeNull();
+    expect(match.getPostTurnUnoId()).toBeNull();
+    match.pass('p1');
+
+    // p2 draws+passes, then p3 plays down to 1 card without UNO
+    const p3Count = match.getHand('p3').length;
+    p3Hand.splice(
+      0,
+      p3Count,
+      { id: 988, color: startColor, value: '9' },
+      { id: 989, color: startColor, value: '2' }
+    );
+    p2Hand.splice(
+      0,
+      p2Hand.length,
+      { id: 990, color: altColor, value: '3' },
+      { id: 995, color: 'yellow', value: '7' }
+    );
+    match.draw('p2');
+    match.pass('p2');
+
+    const p3Play = match.playCards('p3', { cardIds: [988] });
+    expect(p3Play.postTurnUnoId).toBe('p3');
+    expect(p3Play.unoVulnerableId).toBe('p3');
+
+    // p1 times out -> no card thrown, so p3 stays UNO-callable and catchable
+    vi.advanceTimersByTime(15000);
+    expect(onTurnTimeout).toHaveBeenCalledTimes(1);
+    expect(match.getPostTurnUnoId()).toBe('p3');
+    expect(match.getUnoVulnerableId()).toBe('p3');
+
+    // p2 bounces illegally -> still no card thrown into center pile, so p3 stays active
+    const bounceRes = match.playCards('p2', { cardIds: [990] });
+    expect(bounceRes.status).toBe('bounce');
+    expect(match.getPostTurnUnoId()).toBe('p3');
+    expect(match.getUnoVulnerableId()).toBe('p3');
+
+    // p3 calls post-turn UNO -> becomes safe, cannot be caught or spammed again
+    expect(match.callUno('p3')?.kind).toBe('uno');
+    expect(match.getUnoVulnerableId()).toBeNull();
+    expect(match.getPostTurnUnoId()).toBeNull();
+    expect(match.catchUno('p1')).toBeNull();
     expect(match.callUno('p3')).toBeNull();
 
-    // p2 draws 1 normal card without playing/passing yet -> p1 stays eligible
-    const p2Draw = match.draw('p2');
-    expect(p2Draw.postTurnUnoId).toBe('p1');
-    expect(match.callUno('p1')?.kind).toBe('uno');
+    // p2 plays a card to 1 without UNO, then p1 actually throws a card -> clears p2's window
+    p2Hand.splice(
+      0,
+      p2Hand.length,
+      { id: 996, color: startColor, value: '4' },
+      { id: 997, color: altColor, value: '6' }
+    );
+    const p2Play = match.playCards('p2', { cardIds: [996] });
+    expect(p2Play.status).toBe('ok');
+    expect(p2Play.unoVulnerableId).toBe('p2');
+    expect(p2Play.postTurnUnoId).toBe('p2');
 
-    // once p2 passes, p1 loses post-turn window and p3 still has 2 cards on own turn
-    const p2Pass = match.pass('p2');
-    expect(p2Pass.turnSeatId).toBe('p3');
-    expect(p2Pass.postTurnUnoId).toBe('p2');
-    expect(match.callUno('p1')).toBeNull();
-
-    // p3 plays down to 1 card without calling UNO -> remains catchable even if p1 draws 1 normal card
-    match.playCards('p3', { cardIds: [986] });
-    expect(match.getUnoVulnerableId()).toBe('p3');
-    match.draw('p1');
-    expect(match.getUnoVulnerableId()).toBe('p3');
-
-    const caughtP3 = match.catchUno('p2');
-    expect(caughtP3?.kind).toBe('uno_penalty');
-    expect(caughtP3?.actorId).toBe('p3');
-    expect(match.getHand('p3')).toHaveLength(3);
+    // p3 draws & passes, then p1 throws a card into the center pile -> clears p2's Caught window
+    match.draw('p3');
+    match.pass('p3');
+    const p1PlayCard = { id: 998, color: startColor, value: '4' };
+    match.getHand('p1').push(p1PlayCard);
+    const p1Throw = match.playCards('p1', { cardIds: [p1PlayCard.id] });
+    expect(p1Throw.status).toBe('ok');
+    expect(match.getUnoVulnerableId()).toBeNull();
+    expect(match.getPostTurnUnoId()).toBeNull();
+    expect(match.catchUno('p3')).toBeNull();
 
     match.dispose();
   });

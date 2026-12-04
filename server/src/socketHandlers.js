@@ -256,7 +256,8 @@ export function registerSocketHandlers(
         io.to(found.room.code).emit(EVENTS.GAME_UNO_BANNER, {
           playerId: res.playerId,
           playerName: res.playerName,
-          unoVulnerableId: res.unoVulnerableId ?? null
+          unoVulnerableId: res.unoVulnerableId ?? null,
+          postTurnUnoId: res.postTurnUnoId ?? null
         });
         return;
       }

@@ -72,7 +72,7 @@ export function LobbySeatOverlay({
         const muted = isMe ? voice.muted : Boolean(voice.mutedPeers?.[seat.id]);
         const speaking = Boolean(voiceCall && voice.speakers[seat.id] && !muted);
         const isSelected = selectedId === seat.id && !dragState;
-        const inwardDist = Math.max(54, layout.r - layout.hitSize * 0.56 - 20);
+        const inwardDist = Math.max(42, layout.r - layout.hitSize * 0.56 - 18);
         const popX = Math.min(layout.w - 54, Math.max(54, layout.cx + inwardDist * pt.cos));
         const popY = Math.min(layout.h - 28, Math.max(28, layout.cy + inwardDist * pt.sin));
 
@@ -132,7 +132,7 @@ export function LobbySeatOverlay({
                   top: `${pt.ly}px`,
                   transform: 'translate(-50%,-50%)'
                 }}
-                className={`pointer-events-auto absolute z-30 flex items-center gap-1 whitespace-nowrap rounded-[10px] border-2 px-2.5 py-0.5 text-[14px] font-medium outline-none ${
+                className={`pointer-events-auto absolute z-30 flex items-center gap-1 whitespace-nowrap rounded-[10px] border-2 px-2.5 mland:px-2 py-0.5 text-[14px] mland:text-[12px] font-medium outline-none ${
                   canManualDrag ? 'touch-none cursor-grab active:cursor-grabbing' : 'cursor-pointer'
                 } ${
                   seat.isHost

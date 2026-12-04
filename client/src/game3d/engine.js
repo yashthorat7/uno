@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { EVENTS, LIMITS, MISTAKE_MODES } from '@uno/shared';
 import { emitVolatile } from '@/net/socket.js';
@@ -14,6 +15,7 @@ import { createFriendAvatar, createPaperCap } from './avatar/avatarBuilder.js';
 import { getAvatarSharedSet } from './avatar/avatarGeos.js';
 import { createCardAtlas } from './cards/cardAtlas.js';
 import { createCardSystem } from './cards/cardSystem.js';
+import { PANINI_SHADER, computePaniniMetrics } from './core/panini.js';
 import { buildSharedGeoSet, disposeSceneObject } from './core/scratch.js';
 import { createWebGLViewport, startVisibilityRaf } from './core/viewport.js';
 import { createEmoteSystem } from './interaction/emoteSystem.js';
@@ -68,9 +70,10 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
 
   const w = container.clientWidth || window.innerWidth || 800;
   const h = container.clientHeight || window.innerHeight || 600;
-  let currentCfg = getResponsiveConfig(w / Math.max(1, h));
+  let currentCfg = getResponsiveConfig(w / Math.max(1, h), h);
+  let paniniMetrics = computePaniniMetrics(w / Math.max(1, h), h, currentCfg.fov);
 
-  const camera = new THREE.PerspectiveCamera(currentCfg.fov, w / Math.max(1, h), 0.12, 28);
+  const camera = new THREE.PerspectiveCamera(paniniMetrics.worldFovDeg, w / Math.max(1, h), 0.12, 28);
   camera.position.copy(CAM_POS);
   camera.rotation.order = 'YXZ';
 
@@ -227,6 +230,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
     renderer,
     cardSystem,
     gazeController,
+    getPaniniMetrics: () => paniniMetrics,
     getOpponentHitMeshes: () => avatars.map((a) => a.hitMesh).filter(Boolean),
     canDraw() {
       const g = useGameStore.getState();
@@ -267,15 +271,23 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
     const cw = container.clientWidth || window.innerWidth || 800;
     const ch = container.clientHeight || window.innerHeight || 600;
     const aspect = cw / Math.max(1, ch);
-    currentCfg = getResponsiveConfig(aspect);
+    currentCfg = getResponsiveConfig(aspect, ch);
+    paniniMetrics = computePaniniMetrics(aspect, ch, currentCfg.fov);
 
-    camera.fov = currentCfg.fov;
+    camera.fov = paniniMetrics.worldFovDeg;
     camera.aspect = aspect;
     camera.updateProjectionMatrix();
     renderer.setSize(cw, ch);
+    syncComposer();
     if (composer) {
       composer.setSize(cw, ch);
       bloomPass?.resolution?.set(cw, ch);
+      if (paniniPass) {
+        paniniPass.uniforms.uAspect.value = paniniMetrics.aspect;
+        paniniPass.uniforms.uCenterTanV.value = paniniMetrics.centerTanV;
+        paniniPass.uniforms.uInvWorldTanV.value = 1 / paniniMetrics.worldTanV;
+        paniniPass.uniforms.uStrength.value = paniniMetrics.strength;
+      }
     }
 
     cardSystem.setFraming(currentCfg);
@@ -295,7 +307,10 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   let composer = null;
   let renderPass = null;
   let bloomPass = null;
+  let paniniPass = null;
   let outputPass = null;
+  let composerHigh = false;
+  let composerPanini = false;
   const POST_READY_GAZE_DELAY_MS = 350;
   let disposed = false;
   let readyNotified = false;
@@ -323,33 +338,60 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   function disposeComposer() {
     if (!composer) return;
     bloomPass?.dispose?.();
+    paniniPass?.dispose?.();
     outputPass?.dispose?.();
     renderPass?.dispose?.();
     composer.dispose();
     composer = null;
     renderPass = null;
     bloomPass = null;
+    paniniPass = null;
     outputPass = null;
+    composerHigh = false;
+    composerPanini = false;
   }
 
-  function ensureComposer() {
-    if (composer) return;
+  function syncComposer() {
+    const wantHigh = currentGraphics === 'high';
+    const wantPanini = Boolean(paniniMetrics?.active);
+    if (!wantHigh && !wantPanini) {
+      disposeComposer();
+      return;
+    }
+    if (composer && composerHigh === wantHigh && composerPanini === wantPanini) {
+      composer.setPixelRatio(adaptiveDpr);
+      return;
+    }
+    disposeComposer();
     const cw = container.clientWidth || window.innerWidth || 800;
     const ch = container.clientHeight || window.innerHeight || 600;
+    const samples = renderer.capabilities.isWebGL2 && (wantHigh || currentGraphics !== 'eco') ? 4 : 0;
     const rt = new THREE.WebGLRenderTarget(
       Math.max(1, Math.round(cw * adaptiveDpr)),
       Math.max(1, Math.round(ch * adaptiveDpr)),
-      { type: THREE.HalfFloatType, samples: renderer.capabilities.isWebGL2 ? 4 : 0 }
+      { type: THREE.HalfFloatType, samples }
     );
     composer = new EffectComposer(renderer, rt);
     composer.setPixelRatio(adaptiveDpr);
     composer.setSize(cw, ch);
     renderPass = new RenderPass(scene, camera);
-    bloomPass = new UnrealBloomPass(new THREE.Vector2(cw, ch), 0.44, 0.62, 1.85);
-    outputPass = new OutputPass();
     composer.addPass(renderPass);
-    composer.addPass(bloomPass);
+    if (wantHigh) {
+      bloomPass = new UnrealBloomPass(new THREE.Vector2(cw, ch), 0.44, 0.62, 1.85);
+      composer.addPass(bloomPass);
+    }
+    if (wantPanini) {
+      paniniPass = new ShaderPass(PANINI_SHADER);
+      paniniPass.uniforms.uAspect.value = paniniMetrics.aspect;
+      paniniPass.uniforms.uCenterTanV.value = paniniMetrics.centerTanV;
+      paniniPass.uniforms.uInvWorldTanV.value = 1 / paniniMetrics.worldTanV;
+      paniniPass.uniforms.uStrength.value = paniniMetrics.strength;
+      composer.addPass(paniniPass);
+    }
+    outputPass = new OutputPass();
     composer.addPass(outputPass);
+    composerHigh = wantHigh;
+    composerPanini = wantPanini;
   }
 
   function applyQuality() {
@@ -373,15 +415,11 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
     for (const av of avatars) setAvatarShadows(av, high);
     if (high) {
       renderer.shadowMap.needsUpdate = true;
-      ensureComposer();
-      composer.setPixelRatio(adaptiveDpr);
-    } else {
-      if (overheadLight.shadow.map) {
-        overheadLight.shadow.map.dispose();
-        overheadLight.shadow.map = null;
-      }
-      disposeComposer();
+    } else if (overheadLight.shadow.map) {
+      overheadLight.shadow.map.dispose();
+      overheadLight.shadow.map = null;
     }
+    syncComposer();
 
     if (gyro) {
       if (canBindGyroSilently()) {

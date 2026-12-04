@@ -35,6 +35,7 @@ export function GameHud({ onCatch }) {
   const pendingDraw = useGameStore((s) => s.pendingDraw);
   const mergeTwins = useGameStore((s) => s.mergeTwins);
   const postTurnUnoId = useGameStore((s) => s.postTurnUnoId);
+  const unoVulnerableId = useGameStore((s) => s.unoVulnerableId);
   const podium = useGameStore((s) => s.podium);
   const over = useGameStore((s) => s.over);
   const activeVote = useGameStore((s) => s.activeVote);
@@ -72,7 +73,9 @@ export function GameHud({ onCatch }) {
   const showStickers = !spectating;
   const canEmote = !gameEnded && (hand.length > 0 || opponents.length > 0);
   const canCallUno =
-    !over && hand.length === 2 && (turnSeatId === myId || postTurnUnoId === myId);
+    !over &&
+    ((hand.length === 2 && turnSeatId === myId) ||
+      (hand.length === 1 && postTurnUnoId === myId && unoVulnerableId === myId));
   const canTwin = !over && hasTwinPair(hand);
 
   useEffect(() => {
@@ -131,7 +134,7 @@ export function GameHud({ onCatch }) {
       {/* top-left compact voice & players capsule */}
       <div
         ref={voiceWrapRef}
-        className={`pointer-events-auto fixed top-[max(12px,env(safe-area-inset-top))] left-[max(12px,env(safe-area-inset-left))] sm:top-3.5 sm:left-3.5 z-30 h-[38px] ${
+        className={`pointer-events-auto fixed top-[max(12px,env(safe-area-inset-top))] left-[max(12px,env(safe-area-inset-left))] sm:top-[max(14px,env(safe-area-inset-top))] sm:left-[max(14px,env(safe-area-inset-left))] z-30 h-[38px] ${
           voiceCall ? 'w-[102px]' : 'w-[38px]'
         }`}
       >
@@ -203,7 +206,7 @@ export function GameHud({ onCatch }) {
           </div>
 
           {voiceOpen && (
-            <div className="flex flex-col gap-1 px-[3px] pt-1 pb-[3px] overflow-y-auto no-scrollbar">
+            <div className="min-h-0 flex-1 flex flex-col gap-1 px-[3px] pt-1 pb-[3px] overflow-y-auto no-scrollbar">
               {opponents.map((p) => {
                 const peerMuted = Boolean(voice.mutedPeers?.[p.id]);
                 const voteOnPeer = activeVote?.targetId === p.id && activeVote.expiresAt > nowMs;
@@ -326,7 +329,7 @@ export function GameHud({ onCatch }) {
 
       {/* bottom-left pass hand button (only when drawn normally and able to pass) */}
       {!spectating && isMyTurn && pendingDraw === 0 && (hasDrawn || fullFreedom) && (
-        <div className="pointer-events-auto fixed left-[max(0.7rem,env(safe-area-inset-left))] bottom-[max(0.7rem,env(safe-area-inset-bottom))] sm:left-3.5 sm:bottom-3.5 z-30">
+        <div className="pointer-events-auto fixed left-[max(0.7rem,env(safe-area-inset-left))] bottom-[max(0.7rem,env(safe-area-inset-bottom))] sm:left-[max(14px,env(safe-area-inset-left))] sm:bottom-[max(14px,env(safe-area-inset-bottom))] z-30">
           <button
             type="button"
             aria-label="Pass"
@@ -343,7 +346,7 @@ export function GameHud({ onCatch }) {
       {canEmote && activeFloat && (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed right-[max(8px,calc(env(safe-area-inset-right)-4px))] bottom-[max(58px,calc(env(safe-area-inset-bottom)+46px))] sm:right-2.5 sm:bottom-[60px] z-30 w-[46px] flex justify-center"
+          className="pointer-events-none fixed right-[max(8px,calc(env(safe-area-inset-right)-4px))] bottom-[max(58px,calc(env(safe-area-inset-bottom)+46px))] sm:right-[max(10px,calc(env(safe-area-inset-right)-4px))] sm:bottom-[max(60px,calc(env(safe-area-inset-bottom)+46px))] z-30 w-[46px] flex justify-center"
         >
           <span
             key={activeFloat.uid}
@@ -365,7 +368,7 @@ export function GameHud({ onCatch }) {
       {canEmote && (
         <div
           ref={actWrapRef}
-          className="pointer-events-auto fixed right-[max(12px,env(safe-area-inset-right))] bottom-[max(12px,env(safe-area-inset-bottom))] sm:right-3.5 sm:bottom-3.5 z-30 w-[38px] h-[38px]"
+          className="pointer-events-auto fixed right-[max(12px,env(safe-area-inset-right))] bottom-[max(12px,env(safe-area-inset-bottom))] sm:right-[max(14px,env(safe-area-inset-right))] sm:bottom-[max(14px,env(safe-area-inset-bottom))] z-30 w-[38px] h-[38px]"
         >
           <div
             className={`hud-glass act-shell ${showStickers ? '' : 'emote-only '}${
@@ -373,11 +376,17 @@ export function GameHud({ onCatch }) {
             }`}
           >
             <div
-              className={`absolute bottom-0 right-0 w-[102px] ${
-                showStickers ? 'h-[276px]' : 'h-[144px]'
-              } flex flex-col justify-between`}
+              className={`absolute bottom-0 right-0 ${
+                showStickers
+                  ? 'w-[102px] h-[276px] flex flex-col justify-between mland:w-[188px] mland:h-[146px] mland:grid mland:grid-cols-[88px_1fr] mland:grid-rows-[1fr_36px] mland:items-center'
+                  : 'w-[102px] h-[144px] mland:h-[136px] flex flex-col justify-between'
+              }`}
             >
-              <div className="act-reveal grid grid-cols-2 gap-1 px-1.5 pt-2">
+              <div
+                className={`act-reveal grid grid-cols-2 gap-1 px-1.5 pt-2 mland:pt-1.5 ${
+                  showStickers ? 'mland:col-start-2 mland:row-start-1 mland:self-start' : ''
+                }`}
+              >
                 {FACE_EMOTES.map((face) => (
                   <button
                     key={face.id}
@@ -389,7 +398,7 @@ export function GameHud({ onCatch }) {
                       spawnFloating('emote', face.glyph);
                       setActOpen(false);
                     }}
-                    className="h-7 rounded-[9px] bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-transform"
+                    className="h-7 mland:h-[26px] rounded-[9px] bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-transform"
                   >
                     <span aria-hidden="true" className="text-[19px] leading-none select-none">
                       {face.glyph}
@@ -399,7 +408,7 @@ export function GameHud({ onCatch }) {
               </div>
 
               {showStickers && (
-                <div className="act-reveal flex flex-col gap-1 px-1">
+                <div className="act-reveal flex flex-col gap-1 px-1 mland:col-start-1 mland:row-span-2 mland:pl-1.5 mland:pr-0.5">
                   <button
                     type="button"
                     aria-label="Twin"
@@ -409,7 +418,7 @@ export function GameHud({ onCatch }) {
                       toggleMergeTwins();
                       setActOpen(false);
                     }}
-                    className="sticker-btn w-full h-[39px] flex items-center justify-center cursor-pointer"
+                    className="sticker-btn w-full h-[39px] mland:h-[38px] flex items-center justify-center cursor-pointer"
                   >
                     <TwinSticker />
                   </button>
@@ -422,7 +431,7 @@ export function GameHud({ onCatch }) {
                       setActOpen(false);
                       onCatch?.();
                     }}
-                    className="sticker-btn w-full h-[39px] flex items-center justify-center cursor-pointer"
+                    className="sticker-btn w-full h-[39px] mland:h-[38px] flex items-center justify-center cursor-pointer"
                   >
                     <CaughtSticker />
                   </button>
@@ -435,14 +444,18 @@ export function GameHud({ onCatch }) {
                       callUno();
                       setActOpen(false);
                     }}
-                    className="sticker-btn w-full h-[39px] flex items-center justify-center cursor-pointer"
+                    className="sticker-btn w-full h-[39px] mland:h-[38px] flex items-center justify-center cursor-pointer"
                   >
                     <UnoSticker />
                   </button>
                 </div>
               )}
 
-              <div className="flex items-center justify-end h-9 shrink-0">
+              <div
+                className={`flex items-center justify-end h-9 shrink-0 ${
+                  showStickers ? 'mland:col-start-2 mland:row-start-2' : ''
+                }`}
+              >
                 <button
                   type="button"
                   aria-label="Emotes"

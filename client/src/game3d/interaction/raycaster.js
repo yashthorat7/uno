@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mapScreenNdcToWorldNdc } from '../core/panini.js';
 import { hitCandidates } from '../core/scratch.js';
 
 const THROW_PX = 52;
@@ -8,6 +9,7 @@ export function createRaycaster({
   renderer,
   cardSystem,
   gazeController,
+  getPaniniMetrics,
   getOpponentHitMeshes,
   canDraw,
   onPlaySlot,
@@ -56,7 +58,8 @@ export function createRaycaster({
     const dxNorm = (e.clientX - downX) / h;
     const upPx = downY - e.clientY;
     const upNorm = upPx / h;
-    const ready = upPx >= THROW_PX || (upPx >= 32 && isOverDiscard(e));
+    const throwPx = Math.min(THROW_PX, Math.max(34, Math.round(h * 0.12)));
+    const ready = upPx >= throwPx || (upPx >= 28 && isOverDiscard(e));
     return {
       x: THREE.MathUtils.clamp(dxNorm * visH, -0.52, 0.52),
       y: THREE.MathUtils.clamp(upNorm * visH * 0.9, -0.04, 0.56),
@@ -68,7 +71,9 @@ export function createRaycaster({
   function updateNDC(e) {
     const r = dom.getBoundingClientRect();
     if (!r.width || !r.height) return false;
-    ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    const sx = ((e.clientX - r.left) / r.width) * 2 - 1;
+    const sy = -((e.clientY - r.top) / r.height) * 2 + 1;
+    mapScreenNdcToWorldNdc(sx, sy, getPaniniMetrics?.(), ptr);
     return true;
   }
 

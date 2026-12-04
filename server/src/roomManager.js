@@ -11,8 +11,7 @@ import {
   sanitizeAvatarConfig,
   sanitizePlayerName,
   sanitizeRoomSettings,
-  serializeSeat,
-  shuffleCards
+  serializeSeat
 } from '@uno/shared';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -430,14 +429,10 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
       return { error: 'Players not ready' };
     }
 
-    if (room.settings.seatingMode === SEATING_MODES.RANDOMIZED) {
-      shuffleCards(room.seats);
-      room.seats.forEach((s, i) => {
-        s.slot = i;
-      });
-    } else {
-      normalizeSeatSlots(room.seats, room.settings.roomSize);
-    }
+    normalizeSeatSlots(room.seats, room.settings.roomSize);
+    room.seats.forEach((s, i) => {
+      s.slot = i;
+    });
     room.status = 'playing';
     return { room };
   }

@@ -194,6 +194,7 @@ describe('shared playerStatus, cards, and botMatch modules', () => {
         useGameStore.getState().applySnapshot(snap);
       },
       onDelta: (delta) => useGameStore.getState().applyDelta(delta),
+      onUno: (payload) => useGameStore.getState().markUnoCalled(payload),
       onRejected: vi.fn()
     });
 
@@ -265,6 +266,7 @@ describe('shared playerStatus, cards, and botMatch modules', () => {
         useGameStore.getState().applySnapshot(snap);
       },
       onDelta: (delta) => useGameStore.getState().applyDelta(delta),
+      onUno: (payload) => useGameStore.getState().markUnoCalled(payload),
       onRejected: vi.fn()
     });
 
@@ -370,7 +372,7 @@ describe('shared playerStatus, cards, and botMatch modules', () => {
     useGameStore.getState().toggleMergeTwins();
     expect(useGameStore.getState().mergeTwins).toBe(false);
 
-    // callUno only fires when hand has 2 cards and it is my turn or postTurnUnoId === myId
+    // callUno fires at 2 cards on own turn OR at 1 card while postTurnUnoId === myId
     vi.useFakeTimers();
     const unoEvents = [];
     const unsubUno = eventBus.on('game:uno', (p) => unoEvents.push(p));
@@ -406,6 +408,7 @@ describe('shared playerStatus, cards, and botMatch modules', () => {
         useGameStore.getState().applySnapshot(snap);
       },
       onDelta: (delta) => useGameStore.getState().applyDelta(delta),
+      onUno: (payload) => useGameStore.getState().markUnoCalled(payload),
       onRejected: vi.fn()
     });
 
@@ -417,14 +420,31 @@ describe('shared playerStatus, cards, and botMatch modules', () => {
     useGameStore.getState().callUno();
     expect(unoEvents).toHaveLength(0);
 
-    // play 1 card -> 2 cards, bot hasn't played yet -> postTurnUnoId === 'me' -> allowed
+    // play 1 card -> 2 cards on bot turn: disallowed until own turn
     const first = useGameStore.getState().hand[0];
     useGameStore.getState().playCard(first.id);
     if (first.color === 'wild') useGameStore.getState().pickWildColor('red');
     expect(useGameStore.getState().hand).toHaveLength(2);
-    expect(useGameStore.getState().postTurnUnoId).toBe('me');
     useGameStore.getState().callUno();
-    expect(unoEvents).toHaveLength(1);
+    expect(unoEvents).toHaveLength(0);
+
+    // wait until own turn, skip pre-UNO and play down to 1 -> post-turn UNO succeeds & clears vulnerability
+    while (useGameStore.getState().turnSeatId !== 'me') {
+      vi.advanceTimersByTime(500);
+    }
+    const twoCards = useGameStore.getState().hand;
+    if (twoCards.length === 2) {
+      const second = twoCards[0];
+      useGameStore.getState().playCard(second.id);
+      if (second.color === 'wild') useGameStore.getState().pickWildColor('red');
+      expect(useGameStore.getState().hand).toHaveLength(1);
+      expect(useGameStore.getState().postTurnUnoId).toBe('me');
+      expect(useGameStore.getState().unoVulnerableId).toBe('me');
+      useGameStore.getState().callUno();
+      expect(unoEvents).toHaveLength(1);
+      expect(useGameStore.getState().unoVulnerableId).toBeNull();
+      expect(useGameStore.getState().postTurnUnoId).toBeNull();
+    }
 
     vi.restoreAllMocks();
     stopBotMatch();

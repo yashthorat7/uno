@@ -89,8 +89,16 @@ export function LobbyPage({ onOpenClothes, initialTheme }) {
 
     const ro = new ResizeObserver(updateRect);
     ro.observe(el);
+    window.addEventListener('resize', updateRect);
+    document.addEventListener('fullscreenchange', updateRect);
+    document.addEventListener('webkitfullscreenchange', updateRect);
     updateRect();
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', updateRect);
+      document.removeEventListener('fullscreenchange', updateRect);
+      document.removeEventListener('webkitfullscreenchange', updateRect);
+    };
   }, []);
 
   useEffect(() => {
@@ -261,7 +269,7 @@ export function LobbyPage({ onOpenClothes, initialTheme }) {
   return (
     <div
       onClick={handleLobbyClick}
-      className="relative w-full h-[100dvh] overflow-hidden text-[#1E202B]"
+      className="relative w-full h-full overflow-hidden text-[#1E202B]"
     >
       <LobbyBackdrop theme={theme} origin={stageBox} />
 
@@ -278,7 +286,7 @@ export function LobbyPage({ onOpenClothes, initialTheme }) {
                 tapHaptic(6);
                 setModalOpen(true);
               }}
-              className="w-[46px] h-[46px] rounded-[16px] bg-white border-2 border-[#1E202B]/12 flex items-center justify-center text-[#1E202B] cursor-pointer outline-none active:scale-90 transition-transform duration-100"
+              className="w-[46px] h-[46px] mland:w-[38px] mland:h-[38px] rounded-[16px] mland:rounded-[13px] bg-white border-2 border-[#1E202B]/12 flex items-center justify-center text-[#1E202B] cursor-pointer outline-none active:scale-90 transition-transform duration-100"
             >
               <InfoIcon />
             </button>
@@ -295,8 +303,8 @@ export function LobbyPage({ onOpenClothes, initialTheme }) {
             className="pointer-events-none absolute inset-0 z-10 w-full h-full"
           />
 
-          <div className="relative z-20 flex items-center h-11 sm:h-12 pl-3.5 pr-1.5 rounded-[15px] bg-white border-2 border-[#1E202B]/12">
-            <span className="px-1.5 text-center font-medium text-[16px] sm:text-[17px] tracking-[0.14em] indent-[0.14em] uppercase text-[#1E202B]">
+          <div className="relative z-20 flex items-center h-11 sm:h-12 mland:h-10 pl-3.5 pr-1.5 rounded-[15px] mland:rounded-[13px] bg-white border-2 border-[#1E202B]/12">
+            <span className="px-1.5 text-center font-medium text-[16px] sm:text-[17px] mland:text-[15px] tracking-[0.14em] indent-[0.14em] uppercase text-[#1E202B]">
               {currentRoom.code}
             </span>
             <button
@@ -334,7 +342,7 @@ export function LobbyPage({ onOpenClothes, initialTheme }) {
 
         <div
           onClickCapture={() => requestGameFullscreen()}
-          className="relative z-20 max-w-sm mx-auto w-full shrink-0 pt-2"
+          className="relative z-20 max-w-sm mx-auto w-full shrink-0 pt-2 mland:pt-1"
         >
           {isHost ? (
             <PushButton

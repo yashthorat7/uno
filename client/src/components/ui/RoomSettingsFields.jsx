@@ -44,7 +44,7 @@ export function RoomSettingsFields({
   }));
 
   return (
-    <div className="flex flex-col gap-3 w-full">
+    <div className="flex flex-col gap-3 w-full mland:grid mland:grid-cols-2 mland:gap-2.5">
       <SettingCard label="Players" locked={readOnly} compact={compact}>
         <SegmentedControl
           ariaLabel="Player Count"
@@ -76,7 +76,7 @@ export function RoomSettingsFields({
         />
       </SettingCard>
 
-      <div className={`grid grid-cols-1 gap-3 ${!isBots ? 'sm:grid-cols-2' : ''}`}>
+      <div className={`grid grid-cols-1 gap-3 mland:gap-2.5 mland:col-span-2 ${!isBots ? 'sm:grid-cols-2' : ''}`}>
         <SettingCard label="Turn Timer" locked={readOnly} compact={compact}>
           <SegmentedControl
             ariaLabel="Turn Timer"
@@ -104,7 +104,8 @@ export function RoomSettingsFields({
         label="Mistake Rule"
         locked={readOnly}
         compact={compact}
-        rightSlot={<span className="text-[14px] text-[#1E202B]/50 leading-snug">{ruleHint}</span>}
+        className="mland:col-span-2"
+        rightSlot={<span className="text-[14px] mland:text-[13px] text-[#1E202B]/50 leading-snug">{ruleHint}</span>}
       >
         <SegmentedControl
           ariaLabel="Mistake Rule"
@@ -123,6 +124,7 @@ export function RoomSettingsFields({
           disabled={readOnly}
           locked={readOnly}
           compact={compact}
+          className="mland:col-span-2"
         />
       )}
     </div>

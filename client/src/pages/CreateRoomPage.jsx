@@ -57,13 +57,13 @@ export function CreateRoomPage({ mode = 'multiplayer', onBack }) {
       <PageShell>
         <HeaderBar onBack={onBack} />
 
-        <section className="no-scroll flex-1 min-h-0 overflow-y-auto py-2 flex items-start sm:items-center justify-center">
-          <div className="w-full max-w-lg">
+        <section className="no-scrollbar flex-1 min-h-0 overflow-y-auto py-2 mland:py-1 flex items-start justify-center">
+          <div className="w-full max-w-lg mland:max-w-3xl my-auto">
             <RoomSettingsFields settings={draft} onChange={handlePatch} isBots={isBots} />
           </div>
         </section>
 
-        <div className="relative z-20 max-w-sm mx-auto w-full shrink-0 pt-2">
+        <div className="relative z-20 max-w-sm mx-auto w-full shrink-0 pt-2 mland:pt-1.5">
           <PushButton
             color={isBots ? 'red' : 'blue'}
             disabled={busy}

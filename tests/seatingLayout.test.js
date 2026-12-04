@@ -1,15 +1,22 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import {
+  computePaniniMetrics,
+  mapScreenNdcToWorldNdc
+} from '../client/src/game3d/core/panini.js';
 import {
   BODY_W,
   DESKTOP_CONFIG,
   DRAW_RING_RADIUS,
   MOBILE_CONFIG,
   PILE_Z,
+  SHORT_LANDSCAPE_CONFIG,
   computeCircleRadius,
   computeDrawPilePose,
   computeSeatingLayout,
   getResponsiveConfig
 } from '../client/src/game3d/room/seatingLayout.js';
+import { getLobbyLayout } from '../client/src/pages/lobby/lobbyLayout.js';
 
 describe('computeSeatingLayout & responsive sizing', () => {
   it('places exactly 2 players in fixed world seats regardless of localId', () => {
@@ -46,6 +53,13 @@ describe('computeSeatingLayout & responsive sizing', () => {
     expect(desk.handScale).toBeCloseTo(DESKTOP_CONFIG.handScale, 5);
     expect(tab.fov).toBeLessThan(MOBILE_CONFIG.fov);
     expect(tab.fov).toBeGreaterThan(DESKTOP_CONFIG.fov);
+
+    const shortLand = getResponsiveConfig(667 / 375, 375);
+    expect(shortLand.fov).toBeCloseTo(SHORT_LANDSCAPE_CONFIG.fov, 5);
+    expect(shortLand.handY).toBeCloseTo(SHORT_LANDSCAPE_CONFIG.handY, 5);
+
+    const tallDesk = getResponsiveConfig(1280 / 800, 800);
+    expect(tallDesk.fov).toBeCloseTo(getResponsiveConfig(1280 / 800).fov, 5);
   });
 
   it('keeps full 360-degree circle chord spacing clear across 3..10 players', () => {
@@ -134,5 +148,64 @@ describe('computeSeatingLayout & responsive sizing', () => {
       );
       expect(diff).toBeCloseTo(rot, 5);
     }
+  });
+
+  it('matches left (clockwise) and right (anticlockwise) neighbors between lobbyLayout and seatingLayout', () => {
+    const cfg = getResponsiveConfig(1920 / 1080);
+    for (const n of [3, 4, 6, 8]) {
+      const lobby = getLobbyLayout(800, 800, n);
+      const seats = Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: `P${i}`, slot: i }));
+      const game = computeSeatingLayout(seats, 'p0', cfg, n, 1.23);
+
+      for (let i = 0; i < n; i++) {
+        const leftIdx = (i + 1) % n;
+        const rightIdx = (i - 1 + n) % n;
+
+        // lobby screen coords (+x right, +y down), facing center from pt[i]
+        const lCur = lobby.coords[i];
+        const lInX = lobby.cx - lCur.x;
+        const lInY = lobby.cy - lCur.y;
+        const lRightX = -lInY;
+        const lRightY = lInX;
+        const lLeftDot =
+          (lobby.coords[leftIdx].x - lCur.x) * lRightX + (lobby.coords[leftIdx].y - lCur.y) * lRightY;
+        const lRightDot =
+          (lobby.coords[rightIdx].x - lCur.x) * lRightX + (lobby.coords[rightIdx].y - lCur.y) * lRightY;
+        expect(lLeftDot).toBeLessThan(0);
+        expect(lRightDot).toBeGreaterThan(0);
+
+        // 3D world coords (+x right, +z toward camera), facing center from game[i]
+        const gCur = game[i];
+        const gRightX = Math.cos(gCur.ringAngle);
+        const gRightZ = -Math.sin(gCur.ringAngle);
+        const gLeftDot = (game[leftIdx].x - gCur.x) * gRightX + (game[leftIdx].z - gCur.z) * gRightZ;
+        const gRightDot = (game[rightIdx].x - gCur.x) * gRightX + (game[rightIdx].z - gCur.z) * gRightZ;
+        expect(gLeftDot).toBeLessThan(0);
+        expect(gRightDot).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('activates panoramic Panini lens only on short landscape viewports and preserves exact corner mapping', () => {
+    const desk = computePaniniMetrics(1280 / 800, 800, 54);
+    expect(desk.active).toBe(false);
+    expect(desk.worldFovDeg).toBeCloseTo(54, 5);
+
+    const port = computePaniniMetrics(390 / 844, 844, 75);
+    expect(port.active).toBe(false);
+
+    const land = computePaniniMetrics(844 / 390, 390, 53);
+    expect(land.active).toBe(true);
+    expect(land.strength).toBe(1);
+    expect(land.worldFovDeg).toBeGreaterThan(53);
+
+    const out = new THREE.Vector2();
+    mapScreenNdcToWorldNdc(0, 0, land, out);
+    expect(out.x).toBeCloseTo(0, 6);
+    expect(out.y).toBeCloseTo(0, 6);
+
+    mapScreenNdcToWorldNdc(1, 1, land, out);
+    expect(out.x).toBeCloseTo(1, 5);
+    expect(out.y).toBeCloseTo(1, 5);
   });
 });

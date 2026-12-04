@@ -144,7 +144,7 @@ export function PasscodePage() {
       onClick={(e) => {
         if (isRateLimited || e.target !== inputRef.current) requestGameFullscreen();
       }}
-      className="relative w-full h-[100dvh] px-5 overflow-hidden flex flex-col items-center justify-center bg-[#14151F] text-white cursor-default select-none"
+      className="relative w-full h-[100dvh] pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] py-[max(1rem,env(safe-area-inset-top))] overflow-hidden flex flex-col items-center justify-center bg-[#14151F] text-white cursor-default select-none"
     >
       <PatternBackdrop variant="dark" />
 

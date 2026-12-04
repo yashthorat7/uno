@@ -7,6 +7,7 @@ import {
   reorderSeatList
 } from '@uno/shared';
 import { createRoomManager } from '../server/src/roomManager.js';
+import { getLobbyLayout } from '../client/src/pages/lobby/lobbyLayout.js';
 
 describe('shared lobby slot helpers', () => {
   it('builds sparse seatSlots with nulls for unoccupied spots', () => {
@@ -82,5 +83,46 @@ describe('roomManager manual lobby slots', () => {
     rm.toggleReady('s2');
     const started = rm.startMatch('s1');
     expect(started.room.seats.map((s) => s.id)).toEqual(['u2', 'u1']);
+  });
+
+  it('preserves exact lobby seat order and compacts gaps on startMatch regardless of seatingMode', () => {
+    const rm = createRoomManager();
+    const room = rm.createRoom(
+      's1',
+      { id: 'u1', name: 'One' },
+      { roomSize: 6, seatingMode: SEATING_MODES.MANUAL }
+    );
+    rm.joinRoom('s2', { id: 'u2', name: 'Two' }, room.code);
+    rm.joinRoom('s3', { id: 'u3', name: 'Three' }, room.code);
+    rm.reorderSeats('s1', { activeId: 'u3', toSlot: 5 });
+    rm.reorderSeats('s1', { activeId: 'u2', toSlot: 2 });
+    rm.updateSettings('s1', { seatingMode: SEATING_MODES.RANDOMIZED });
+    rm.toggleReady('s2');
+    rm.toggleReady('s3');
+
+    const started = rm.startMatch('s1');
+    expect(started.room.seats.map((s) => [s.id, s.slot])).toEqual([
+      ['u1', 0],
+      ['u2', 1],
+      ['u3', 2]
+    ]);
+  });
+});
+
+describe('lobbyLayout mobile landscape scaling', () => {
+  it('scales radius and seat size down proportionally on short landscape stages without clipping', () => {
+    const landscape = getLobbyLayout(627, 270, 10);
+    expect(landscape.r).toBeLessThan(108);
+    expect(landscape.seatScale).toBeLessThan(96);
+    for (const pt of landscape.coords) {
+      expect(pt.y - landscape.hitSize * 0.5).toBeGreaterThanOrEqual(0);
+      expect(pt.y + landscape.hitSize * 0.5).toBeLessThanOrEqual(270);
+      expect(pt.ly).toBeGreaterThanOrEqual(16);
+      expect(pt.ly).toBeLessThanOrEqual(254);
+    }
+
+    const desktop = getLobbyLayout(720, 640, 4);
+    expect(desktop.r).toBeGreaterThanOrEqual(108);
+    expect(desktop.seatScale).toBe(122);
   });
 });
