@@ -2,6 +2,7 @@ import {
   DEFAULT_ROOM_SETTINGS,
   LIMITS,
   SEATING_MODES,
+  clampInt,
   createSeat,
   findFirstFreeSlot,
   findNextHostSeat,
@@ -15,7 +16,9 @@ import {
 } from '@uno/shared';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const EMPTY_ROOM_TTL_MS = 20_000;
+const LOBBY_GHOST_TTL_MS = 60_000;
+const PLAYING_ABANDON_TTL_MS = 15 * 60 * 1000;
+const EXPIRY_SWEEP_INTERVAL_MS = 60_000;
 
 function sanitizeHostKey(raw) {
   return (
@@ -25,13 +28,33 @@ function sanitizeHostKey(raw) {
   );
 }
 
-export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) {
+function getRoomDisplayStatus(room) {
+  if (!room || room.seats.length === 0) return 'empty';
+  return room.status === 'playing' ? 'playing' : 'lobby';
+}
+
+function parseTimestampMs(raw, fallback) {
+  if (Number.isFinite(raw)) return raw;
+  const parsed = raw ? Date.parse(raw) : NaN;
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+export function createRoomManager({
+  onRoomExpired: initialOnRoomExpired,
+  onRoomReset: initialOnRoomReset
+} = {}) {
   const rooms = new Map();
   const socketIndex = new Map();
   let onRoomExpired = typeof initialOnRoomExpired === 'function' ? initialOnRoomExpired : null;
+  let onRoomReset = typeof initialOnRoomReset === 'function' ? initialOnRoomReset : null;
+  let sweepTimer = null;
 
   function setOnRoomExpired(fn) {
     onRoomExpired = typeof fn === 'function' ? fn : null;
+  }
+
+  function setOnRoomReset(fn) {
+    onRoomReset = typeof fn === 'function' ? fn : null;
   }
 
   function generateCode() {
@@ -67,20 +90,47 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
     return room.seats.some((s) => s.connected !== false);
   }
 
-  function clearEmptyTimer(room) {
-    if (room.emptyTimer) {
-      clearTimeout(room.emptyTimer);
-      room.emptyTimer = null;
+  function clearGhostTimer(room) {
+    if (room.ghostTimer) {
+      clearTimeout(room.ghostTimer);
+      room.ghostTimer = null;
     }
   }
 
+  function stopSweepTimerIfEmpty() {
+    if (rooms.size === 0 && sweepTimer) {
+      clearInterval(sweepTimer);
+      sweepTimer = null;
+    }
+  }
+
+  function ensureSweepTimer() {
+    if (sweepTimer || rooms.size === 0) return;
+    sweepTimer = setInterval(() => {
+      sweepExpiredRooms();
+    }, EXPIRY_SWEEP_INTERVAL_MS);
+    sweepTimer.unref?.();
+  }
+
+  function isRoomExpired(room, now = Date.now()) {
+    return Number.isFinite(room?.expiresAt) && now >= room.expiresAt;
+  }
+
+  function canExpireNow(room, now = Date.now()) {
+    if (!isRoomExpired(room, now)) return false;
+    // keep active matches alive until players disconnect or finish
+    if (room.status === 'playing' && hasConnectedPlayers(room)) return false;
+    return true;
+  }
+
   function disposeRoom(room) {
-    clearEmptyTimer(room);
+    clearGhostTimer(room);
     for (const seat of room.seats) {
       if (seat.socketId) socketIndex.delete(seat.socketId);
     }
     room.seats.length = 0;
     rooms.delete(room.code);
+    stopSweepTimerIfEmpty();
   }
 
   function expireRoom(room) {
@@ -88,37 +138,85 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
     onRoomExpired?.(room);
   }
 
-  function scheduleEmptyRoomCleanup(room) {
-    if (room.emptyTimer || !rooms.has(room.code)) return;
-    room.emptyTimer = setTimeout(() => {
-      room.emptyTimer = null;
-      if (!rooms.has(room.code) || hasConnectedPlayers(room)) return;
+  function sweepExpiredRooms(now = Date.now()) {
+    let removed = 0;
+    for (const room of [...rooms.values()]) {
+      if (canExpireNow(room, now)) {
+        expireRoom(room);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
+  function resetRoomToEmpty(room, { reason = 'empty' } = {}) {
+    clearGhostTimer(room);
+    for (const seat of room.seats) {
+      if (seat.socketId) socketIndex.delete(seat.socketId);
+    }
+    if (isRoomExpired(room)) {
       expireRoom(room);
-    }, EMPTY_ROOM_TTL_MS);
-    room.emptyTimer.unref?.();
+      return { expired: true, reset: false };
+    }
+
+    const hadMatch = Boolean(room.match || room.status === 'playing');
+    const prevMatch = room.match || null;
+
+    room.seats.length = 0;
+    room.hostId = null;
+    room.creatorId = null;
+    room.hostKey = null;
+    room.status = 'lobby';
+    room.lastActiveAt = Date.now();
+
+    if (onRoomReset) {
+      onRoomReset(room, { reason, hadMatch, prevMatch });
+    } else {
+      prevMatch?.dispose?.();
+    }
+
+    room.match = null;
+    room.matchId = null;
+    room.matchStartedAt = null;
+    room.matchLoggedEnded = false;
+    room.seatMeta?.clear?.();
+    return { expired: false, reset: true };
   }
 
-  function isHostMatch(room, playerId, rawHostKey) {
-    const hostKey = sanitizeHostKey(rawHostKey);
-    return (
-      (Boolean(playerId) && (room.hostId === playerId || room.creatorId === playerId)) ||
-      Boolean(hostKey && room.hostKey && room.hostKey === hostKey)
-    );
+  function scheduleIdleReset(room) {
+    if (!rooms.has(room.code) || hasConnectedPlayers(room) || room.seats.length === 0) return;
+    clearGhostTimer(room);
+    const isUnfinishedMatch = room.status === 'playing' && !room.match?.isOver?.();
+    const delayMs = isUnfinishedMatch ? PLAYING_ABANDON_TTL_MS : LOBBY_GHOST_TTL_MS;
+    const reason =
+      room.status === 'playing'
+        ? room.match?.isOver?.()
+          ? 'match_finished'
+          : 'match_abandoned'
+        : 'ghost_lobby';
+
+    room.ghostTimer = setTimeout(() => {
+      room.ghostTimer = null;
+      if (!rooms.has(room.code) || hasConnectedPlayers(room)) return;
+      resetRoomToEmpty(room, { reason });
+    }, delayMs);
+    room.ghostTimer.unref?.();
   }
 
-  function findHostedRoom({ code, playerId, hostKey } = {}) {
-    const clean = normalizeRoomCode(code);
-    if (clean) {
-      const byCode = rooms.get(clean);
-      if (byCode && isHostMatch(byCode, playerId, hostKey)) return byCode;
-    }
-    for (const room of rooms.values()) {
-      if (isHostMatch(room, playerId, hostKey)) return room;
-    }
-    return null;
+  function rescheduleIdleReset(room) {
+    if (!room || hasConnectedPlayers(room) || room.seats.length === 0) return;
+    scheduleIdleReset(room);
+  }
+
+  function touchRoomActivity(code, now = Date.now()) {
+    const room = rooms.get(normalizeRoomCode(code));
+    if (!room) return null;
+    room.lastActiveAt = now;
+    return room;
   }
 
   function findActiveRoom({ playerId, code, hostKey } = {}) {
+    sweepExpiredRooms();
     let lobbyMatch = null;
     for (const room of rooms.values()) {
       if (playerId && room.seats.some((s) => s.id === playerId)) {
@@ -145,19 +243,46 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
     }
   }
 
+  function hydrateRoom(row = {}) {
+    const code = normalizeRoomCode(row.code);
+    if (!code || code.length !== LIMITS.ROOM_CODE_LEN || rooms.has(code)) return null;
+    const now = Date.now();
+    const createdAt = parseTimestampMs(row.created_at ?? row.createdAt, now);
+    const expiresAt = parseTimestampMs(
+      row.expires_at ?? row.expiresAt,
+      createdAt + LIMITS.ROOM_TTL_MS
+    );
+    if (expiresAt <= now) return null;
+
+    const lastActiveAt = parseTimestampMs(row.last_active_at ?? row.lastActiveAt, createdAt);
+    const settings = sanitizeRoomSettings(row.settings || {}, DEFAULT_ROOM_SETTINGS);
+
+    const room = {
+      code,
+      hostId: null,
+      creatorId: null,
+      hostKey: null,
+      status: 'lobby',
+      settings,
+      seats: [],
+      match: null,
+      matchId: null,
+      matchStartedAt: null,
+      matchLoggedEnded: false,
+      createdAt,
+      lastActiveAt,
+      expiresAt,
+      ghostTimer: null
+    };
+
+    rooms.set(code, room);
+    ensureSweepTimer();
+    return room;
+  }
+
   function createRoom(socketId, playerInfo, rawSettings = {}) {
     const playerId = playerInfo.id || socketId;
     const hostKey = sanitizeHostKey(playerInfo.hostKey);
-    for (const oldRoom of [...rooms.values()]) {
-      if (
-        oldRoom.status === 'lobby' &&
-        (oldRoom.creatorId === playerId || (hostKey && oldRoom.hostKey === hostKey)) &&
-        !hasConnectedPlayers(oldRoom)
-      ) {
-        expireRoom(oldRoom);
-      }
-    }
-
     const code = generateCode();
     const settings = sanitizeRoomSettings(rawSettings, {
       ...DEFAULT_ROOM_SETTINGS,
@@ -168,12 +293,14 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
       id: playerId,
       socketId,
       name: playerInfo.name,
+      nameVersion: playerInfo.nameVersion,
       avatarConfig: playerInfo.avatarConfig,
       slot: 0,
       isHost: true,
       ready: true
     });
 
+    const now = Date.now();
     const room = {
       code,
       hostId: playerId,
@@ -183,11 +310,18 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
       settings,
       seats: [hostSeat],
       match: null,
-      emptyTimer: null
+      matchId: null,
+      matchStartedAt: null,
+      matchLoggedEnded: false,
+      createdAt: now,
+      lastActiveAt: now,
+      expiresAt: now + LIMITS.ROOM_TTL_MS,
+      ghostTimer: null
     };
 
     rooms.set(code, room);
     socketIndex.set(socketId, { code, playerId });
+    ensureSweepTimer();
     return room;
   }
 
@@ -195,6 +329,10 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
     const code = normalizeRoomCode(rawCode);
     const room = rooms.get(code);
     if (!room) return { error: 'Room not found' };
+    if (canExpireNow(room)) {
+      expireRoom(room);
+      return { error: 'Room not found' };
+    }
 
     const playerId = playerInfo.id || socketId;
     const hostKey = sanitizeHostKey(playerInfo.hostKey);
@@ -214,13 +352,21 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
     }
 
     if (existing) {
-      clearEmptyTimer(room);
+      clearGhostTimer(room);
       if (existing.socketId) socketIndex.delete(existing.socketId);
       existing.socketId = socketId;
       existing.connected = true;
       if (room.status === 'lobby') {
         if (playerInfo.name !== undefined) {
           existing.name = sanitizePlayerName(playerInfo.name, existing.name);
+        }
+        if (playerInfo.nameVersion !== undefined) {
+          existing.nameVersion = clampInt(
+            playerInfo.nameVersion,
+            1,
+            1_000_000,
+            existing.nameVersion || 1
+          );
         }
         if (playerInfo.avatarConfig !== undefined) {
           existing.avatarConfig = sanitizeAvatarConfig(playerInfo.avatarConfig);
@@ -229,6 +375,7 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
       if (existing.id === room.creatorId || existing.id === room.hostId) {
         restoreCreatorAsHost(room, existing.id);
       }
+      room.lastActiveAt = Date.now();
       socketIndex.set(socketId, { code, playerId: existing.id });
       return { room, reconnected: true };
     }
@@ -236,7 +383,7 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
     if (room.status !== 'lobby') return { error: 'Match in progress' };
     if (room.seats.length >= room.settings.roomSize) return { error: 'Room full' };
 
-    clearEmptyTimer(room);
+    clearGhostTimer(room);
 
     const creatorPresent = room.seats.some((s) => s.id === room.creatorId);
     const isReturningCreator =
@@ -248,6 +395,7 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
       id: playerId,
       socketId,
       name: playerInfo.name,
+      nameVersion: playerInfo.nameVersion,
       avatarConfig: playerInfo.avatarConfig,
       slot: assignedSlot,
       isHost: isReturningCreator,
@@ -269,26 +417,26 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
     }
     normalizeSeatSlots(room.seats, room.settings.roomSize);
 
+    room.lastActiveAt = Date.now();
     socketIndex.set(socketId, { code, playerId });
     return { room, reconnected: false };
   }
 
-  function removePlayerFromRoom(room, playerId, { keepEmptyLobby = false } = {}) {
+  function removePlayerFromRoom(room, playerId) {
     const idx = room.seats.findIndex((s) => s.id === playerId);
-    if (idx < 0) return { empty: room.seats.length === 0, retained: false };
+    if (idx < 0) return { empty: room.seats.length === 0, retained: false, reset: false };
     const [removed] = room.seats.splice(idx, 1);
     if (removed?.socketId) socketIndex.delete(removed.socketId);
 
     if (room.seats.length === 0) {
-      if (keepEmptyLobby && room.status === 'lobby') {
-        room.hostId = null;
-        room.creatorId = null;
-        room.hostKey = null;
-        scheduleEmptyRoomCleanup(room);
-        return { empty: true, retained: true, removed };
-      }
-      disposeRoom(room);
-      return { empty: true, retained: false, removed };
+      const outcome = resetRoomToEmpty(room, { reason: 'left' });
+      return {
+        empty: true,
+        retained: !outcome.expired,
+        reset: outcome.reset,
+        expired: outcome.expired,
+        removed
+      };
     }
 
     if (room.hostId === playerId || room.creatorId === playerId) {
@@ -299,11 +447,12 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
       }
     }
 
+    room.lastActiveAt = Date.now();
     if (!hasConnectedPlayers(room)) {
-      scheduleEmptyRoomCleanup(room);
+      scheduleIdleReset(room);
     }
 
-    return { empty: false, retained: false, removed };
+    return { empty: false, retained: false, reset: false, expired: false, removed };
   }
 
   function leaveRoom(socketId, options = {}) {
@@ -316,13 +465,13 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
     return { room, playerId: ref.playerId, ...res };
   }
 
-  function leaveRoomByPlayerId(playerId, { excludeCode = null, keepEmptyLobby = false } = {}) {
+  function leaveRoomByPlayerId(playerId, { excludeCode = null } = {}) {
     if (!playerId) return [];
     const results = [];
     for (const room of [...rooms.values()]) {
       if (excludeCode && room.code === excludeCode) continue;
       if (!room.seats.some((s) => s.id === playerId)) continue;
-      const res = removePlayerFromRoom(room, playerId, { keepEmptyLobby });
+      const res = removePlayerFromRoom(room, playerId);
       results.push({ room, playerId, ...res });
     }
     return results;
@@ -341,7 +490,7 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
     seat.connected = false;
 
     if (!hasConnectedPlayers(room)) {
-      scheduleEmptyRoomCleanup(room);
+      scheduleIdleReset(room);
     }
 
     return {
@@ -359,6 +508,7 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
     if (room.hostId !== playerId || room.status !== 'lobby') return null;
     room.settings = sanitizeRoomSettings(patch, room.settings, room.seats.length);
     normalizeSeatSlots(room.seats, room.settings.roomSize);
+    room.lastActiveAt = Date.now();
     return room;
   }
 
@@ -372,9 +522,13 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
     if (profile?.name !== undefined) {
       seat.name = sanitizePlayerName(profile.name, seat.name);
     }
+    if (profile?.nameVersion !== undefined) {
+      seat.nameVersion = clampInt(profile.nameVersion, 1, 1_000_000, seat.nameVersion || 1);
+    }
     if (profile?.avatarConfig !== undefined) {
       seat.avatarConfig = sanitizeAvatarConfig(profile.avatarConfig);
     }
+    room.lastActiveAt = Date.now();
     return room;
   }
 
@@ -404,6 +558,7 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
     });
     if (!nextSeats) return null;
     room.seats = nextSeats;
+    room.lastActiveAt = Date.now();
     return room;
   }
 
@@ -415,6 +570,7 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
     const seat = room.seats.find((s) => s.id === playerId);
     if (!seat || seat.isHost || seat.ready) return null;
     seat.ready = true;
+    room.lastActiveAt = Date.now();
     return room;
   }
 
@@ -434,28 +590,64 @@ export function createRoomManager({ onRoomExpired: initialOnRoomExpired } = {}) 
       s.slot = i;
     });
     room.status = 'playing';
+    room.lastActiveAt = Date.now();
     return { room };
+  }
+
+  function getRecentRooms(limit = LIMITS.RECENT_ROOMS_LIMIT, now = Date.now()) {
+    sweepExpiredRooms(now);
+    const max = Math.max(0, clampInt(limit, 0, 20, LIMITS.RECENT_ROOMS_LIMIT));
+    if (max === 0) return [];
+    return [...rooms.values()]
+      .filter((room) => !isRoomExpired(room, now))
+      .sort(
+        (a, b) =>
+          b.lastActiveAt - a.lastActiveAt ||
+          b.createdAt - a.createdAt ||
+          a.code.localeCompare(b.code)
+      )
+      .slice(0, max)
+      .map((room) => ({
+        code: room.code,
+        status: getRoomDisplayStatus(room),
+        playerCount: room.seats.length,
+        roomSize: room.settings.roomSize,
+        lastActiveAt: room.lastActiveAt
+      }));
+  }
+
+  function dispose() {
+    for (const room of [...rooms.values()]) {
+      disposeRoom(room);
+    }
+    stopSweepTimerIfEmpty();
   }
 
   return {
     rooms,
     setOnRoomExpired,
+    setOnRoomReset,
     serializeRoom,
     getRoomBySocket,
-    findHostedRoom,
     findActiveRoom,
+    hydrateRoom,
     disposeRoom,
+    resetRoomToEmpty,
+    rescheduleIdleReset,
+    touchRoomActivity,
+    sweepExpiredRooms,
+    getRecentRooms,
     createRoom,
     joinRoom,
     leaveRoom,
     leaveRoomByPlayerId,
     disconnectPlayer,
-    removePlayerFromRoom,
     updateSettings,
     updateProfile,
     kickPlayer,
     reorderSeats,
     toggleReady,
-    startMatch
+    startMatch,
+    dispose
   };
 }

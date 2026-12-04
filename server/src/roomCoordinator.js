@@ -1,8 +1,41 @@
-import { EVENTS } from '@uno/shared';
+import { EVENTS, LIMITS } from '@uno/shared';
+import * as defaultRoomStore from './roomStore.js';
+import { getRoomPublicStatus } from './roomStore.js';
+import * as defaultTelemetry from './telemetry.js';
 
-export function createRoomCoordinator({ io, roomManager, voiceRegistry, getVoteManager }) {
+export function createRoomCoordinator({
+  io,
+  roomManager,
+  voiceRegistry,
+  getVoteManager,
+  telemetry = defaultTelemetry,
+  roomStore = defaultRoomStore
+}) {
   function broadcastRoomState(room) {
     io.to(room.code).emit(EVENTS.ROOM_STATE, roomManager.serializeRoom(room));
+  }
+
+  function broadcastRecentRooms() {
+    io.emit?.(EVENTS.ROOM_RECENT, {
+      rooms: roomManager.getRecentRooms(LIMITS.RECENT_ROOMS_LIMIT)
+    });
+  }
+
+  function persistRoomCreated(room, creatorMeta = {}) {
+    if (!room?.code) return;
+    telemetry.runSafe(() => roomStore.saveRoom(room, creatorMeta));
+  }
+
+  function persistRoomTouch(room, { incrementGames = false, settings = null } = {}) {
+    if (!room?.code) return;
+    const status = getRoomPublicStatus(room);
+    telemetry.runSafe(() =>
+      roomStore.touchRoom(room.code, status, {
+        incrementGames,
+        settings,
+        lastActiveAt: room.lastActiveAt
+      })
+    );
   }
 
   function sendSnapshots(room) {
@@ -49,6 +82,31 @@ export function createRoomCoordinator({ io, roomManager, voiceRegistry, getVoteM
     if (result.over && result.podium?.length) {
       io.to(room.code).emit(EVENTS.GAME_OVER, { podium: result.podium });
       getVoteManager?.()?.clearRoom(room.code);
+      roomManager.touchRoomActivity?.(room.code);
+      roomManager.rescheduleIdleReset?.(room);
+      if (room.matchId && !room.matchLoggedEnded) {
+        room.matchLoggedEnded = true;
+        const matchId = room.matchId;
+        const durationSeconds = room.matchStartedAt
+          ? Math.max(0, Math.round((Date.now() - room.matchStartedAt) / 1000))
+          : null;
+        telemetry.runSafe(() =>
+          telemetry.recordMatchEnd({
+            matchId,
+            status: 'finished',
+            durationSeconds,
+            meta: {
+              winnerCount: result.podium.length,
+              endReason: 'podium'
+            },
+            actor: {
+              clientId: result.actorId || null,
+              playerName: result.actorName || null
+            }
+          })
+        );
+      }
+      broadcastRecentRooms();
     }
   }
 
@@ -57,10 +115,45 @@ export function createRoomCoordinator({ io, roomManager, voiceRegistry, getVoteM
     if (peers) io.to(code).emit(EVENTS.VOICE_PEERS, { peers });
   }
 
-  function cleanupRoomResources(room) {
-    room.match?.dispose();
+  function cleanupRoomResources(room, { prevMatch = null, endReason = 'room_expired' } = {}) {
+    if (room?.matchId && !room.matchLoggedEnded) {
+      room.matchLoggedEnded = true;
+      const matchId = room.matchId;
+      const durationSeconds = room.matchStartedAt
+        ? Math.max(0, Math.round((Date.now() - room.matchStartedAt) / 1000))
+        : null;
+      telemetry.runSafe(() =>
+        telemetry.recordMatchEnd({
+          matchId,
+          status: 'abandoned',
+          durationSeconds,
+          meta: { endReason }
+        })
+      );
+    }
+    (prevMatch || room?.match)?.dispose?.();
     getVoteManager?.()?.clearRoom(room.code);
     voiceRegistry.clearRoom(room.code);
+  }
+
+  function handleRoomReset(room, { reason = 'empty', hadMatch = false, prevMatch = null } = {}) {
+    if (hadMatch || prevMatch || room?.matchId) {
+      cleanupRoomResources(room, {
+        prevMatch,
+        endReason: reason === 'match_finished' ? 'podium' : reason
+      });
+    } else {
+      getVoteManager?.()?.clearRoom(room.code);
+      voiceRegistry.clearRoom(room.code);
+    }
+    persistRoomTouch(room);
+    broadcastRecentRooms();
+  }
+
+  function handleRoomExpired(room) {
+    cleanupRoomResources(room, { endReason: 'room_ttl_expired' });
+    telemetry.runSafe(() => roomStore.deleteExpiredRooms());
+    broadcastRecentRooms();
   }
 
   function closeRoom(room, reason = 'Host left the room') {
@@ -73,6 +166,7 @@ export function createRoomCoordinator({ io, roomManager, voiceRegistry, getVoteM
     }
     roomManager.disposeRoom(room);
     cleanupRoomResources(room);
+    broadcastRecentRooms();
   }
 
   function handlePlayerRemoval(room, playerId, reason = 'left') {
@@ -90,11 +184,15 @@ export function createRoomCoordinator({ io, roomManager, voiceRegistry, getVoteM
   function finalizeDeparture(res) {
     if (!res) return;
     if (res.empty) {
-      if (!res.retained) cleanupRoomResources(res.room);
-      else syncVoiceLeave(res.room.code, res.playerId);
+      if (!res.reset && !res.expired) {
+        if (!res.retained) cleanupRoomResources(res.room);
+        else syncVoiceLeave(res.room.code, res.playerId);
+      }
       return;
     }
     handlePlayerRemoval(res.room, res.playerId, 'left');
+    persistRoomTouch(res.room);
+    broadcastRecentRooms();
   }
 
   function notifyAndDetachSocket(roomCode, socketId, playerId) {
@@ -117,22 +215,41 @@ export function createRoomCoordinator({ io, roomManager, voiceRegistry, getVoteM
     const room = roomManager.rooms.get(code);
     if (!room) return;
     const seat = room.seats.find((s) => s.id === targetId);
-    const { empty } = roomManager.removePlayerFromRoom(room, targetId);
+    const matchId = room.matchId || null;
+    const { empty, reset, expired } = roomManager.removePlayerFromRoom(room, targetId);
     notifyAndDetachSocket(code, seat?.socketId, targetId);
     if (empty) {
-      cleanupRoomResources(room);
-      return;
+      if (!reset && !expired) cleanupRoomResources(room);
+    } else {
+      handlePlayerRemoval(room, targetId, 'kicked');
+      persistRoomTouch(room);
+      broadcastRecentRooms();
     }
-    handlePlayerRemoval(room, targetId, 'kicked');
+    telemetry.runSafe(() =>
+      telemetry.logAppEvent({
+        eventType: 'player_kick',
+        clientId: targetId,
+        playerName: seat?.name || null,
+        nameVersion: seat?.nameVersion ?? 1,
+        roomCode: code,
+        matchId,
+        details: { source: 'vote' }
+      })
+    );
   }
 
   return {
     broadcastRoomState,
+    broadcastRecentRooms,
+    persistRoomCreated,
+    persistRoomTouch,
     sendSnapshots,
     syncActiveMatchToSocket,
     emitDelta,
     syncVoiceLeave,
     cleanupRoomResources,
+    handleRoomReset,
+    handleRoomExpired,
     closeRoom,
     finalizeDeparture,
     notifyAndDetachSocket,

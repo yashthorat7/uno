@@ -8,8 +8,8 @@ export const CLIENT = Object.freeze({
   ROOM_KICK: 'room:kick',
   ROOM_SET_READY: 'room:set_ready',
   ROOM_START: 'room:start',
-  ROOM_HOST_CHECK: 'room:host_check',
   ROOM_ACTIVE_CHECK: 'room:active_check',
+  ROOM_RECENT: 'room:recent',
   GAME_PLAY: 'game:play',
   GAME_DRAW: 'game:draw',
   GAME_PASS: 'game:pass',
@@ -23,12 +23,12 @@ export const CLIENT = Object.freeze({
   AVATAR_EMOTE: 'avatar:emote',
   VOICE_JOIN: 'voice:join',
   VOICE_LEAVE: 'voice:leave',
-  VOICE_SIGNAL: 'voice:signal',
-  AUTH_CHECK: 'auth:check'
+  VOICE_SIGNAL: 'voice:signal'
 });
 
 export const SERVER = Object.freeze({
   ROOM_STATE: 'room:state',
+  ROOM_RECENT: 'room:recent',
   ROOM_ERROR: 'room:error',
   ROOM_CLOSED: 'room:closed',
   GAME_SNAPSHOT: 'game:snapshot',
@@ -40,7 +40,6 @@ export const SERVER = Object.freeze({
   VOTE_STATE: 'vote:state',
   PLAYER_KICKED: 'player:kicked',
   TAB_REPLACED: 'tab:replaced',
-  AUTH_INVALID: 'auth:invalid',
   AVATAR_LOOK: 'avatar:look',
   AVATAR_EMOTE: 'avatar:emote',
   VOICE_PEERS: 'voice:peers',

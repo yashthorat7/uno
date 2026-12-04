@@ -6,13 +6,20 @@ import compression from 'compression';
 import express from 'express';
 import helmet from 'helmet';
 import { Server } from 'socket.io';
-import { EVENTS } from '@uno/shared';
-import { registerAuthRoutes, socketAuthMiddleware } from './auth.js';
+import { EVENTS, LIMITS } from '@uno/shared';
 import { config } from './config.js';
+import { initDatabase } from './db.js';
 import { injectOpenGraphOrigin } from './htmlMeta.js';
 import { createRoomCoordinator } from './roomCoordinator.js';
 import { createRoomManager } from './roomManager.js';
+import { hydrateActiveRooms } from './roomStore.js';
 import { registerSocketHandlers } from './socketHandlers.js';
+import {
+  extractClientMeta,
+  handleClientTelemetry,
+  reconcileStaleMatchesOnBoot,
+  sanitizeTelemetryPayload
+} from './telemetry.js';
 import { createVoiceRoomRegistry, registerVoiceRoutes } from './voice.js';
 import { createVoteManager } from './voteManager.js';
 
@@ -23,13 +30,45 @@ const app = express();
 app.set('trust proxy', 1);
 app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(compression());
-app.use(express.json());
+app.use(express.json({ limit: '64kb' }));
+
+try {
+  await initDatabase();
+  await reconcileStaleMatchesOnBoot();
+} catch (err) {
+  process.stderr.write(`[db] init failed: ${err?.message || err}\n`);
+}
+
+const roomManager = createRoomManager();
 
 app.get('/health', (_req, res) => {
-  res.status(200).json({ ok: true, passcodeLength: config.familyPasscode.length });
+  res.status(200).json({ ok: true });
 });
 
-registerAuthRoutes(app);
+app.get('/api/rooms/recent', (_req, res) => {
+  res.status(200).json({ rooms: roomManager.getRecentRooms(LIMITS.RECENT_ROOMS_LIMIT) });
+});
+
+app.post('/api/telemetry', express.text({ type: 'text/plain', limit: '16kb' }), (req, res) => {
+  let raw = req.body;
+  if (typeof raw === 'string') {
+    try {
+      raw = JSON.parse(raw);
+    } catch {
+      res.status(400).end();
+      return;
+    }
+  }
+  const payload = sanitizeTelemetryPayload(raw);
+  if (!payload) {
+    res.status(400).end();
+    return;
+  }
+  const meta = extractClientMeta(req);
+  res.status(204).end();
+  void handleClientTelemetry(payload, meta);
+});
+
 registerVoiceRoutes(app);
 
 if (process.env.NODE_ENV === 'production' && existsSync(clientDistDir)) {
@@ -86,9 +125,6 @@ const io = new Server(httpServer, {
   pingInterval: 25000
 });
 
-io.use(socketAuthMiddleware);
-
-const roomManager = createRoomManager();
 const voiceRegistry = createVoiceRoomRegistry();
 let voteManager = null;
 
@@ -106,5 +142,7 @@ voteManager = createVoteManager({
 });
 
 registerSocketHandlers(io, roomManager, voteManager, voiceRegistry, coordinator);
+
+await hydrateActiveRooms(roomManager);
 
 httpServer.listen(config.port);
