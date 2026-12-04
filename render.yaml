@@ -12,10 +12,10 @@ services:
         value: production
       - key: NODE_VERSION
         value: 22
-      - key: FAMILY_PASSCODE
+      - key: DATABASE_URL
         sync: false
-      - key: SESSION_SECRET
-        generateValue: true
+      - key: STATS_TZ
+        value: Asia/Kolkata
       - key: METERED_TURN_DOMAIN
         sync: false
       - key: METERED_TURN_API_KEY

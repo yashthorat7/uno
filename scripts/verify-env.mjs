@@ -14,12 +14,25 @@ if (existsSync(envPath)) {
 }
 
 const getVal = (key) => String(process.env[key] ?? parsed[key] ?? '').trim();
-const required = ['FAMILY_PASSCODE', 'SESSION_SECRET'];
-const missing = required.filter((key) => !getVal(key));
-
-if (missing.length > 0) {
-  process.stderr.write(`Missing required environment variables: ${missing.join(', ')}\n`);
+const port = getVal('PORT');
+if (port && (!Number.isInteger(Number(port)) || Number(port) <= 0)) {
+  process.stderr.write(`Invalid PORT value: ${port}\n`);
   process.exit(1);
+}
+
+const databaseUrl = getVal('DATABASE_URL');
+if (databaseUrl) {
+  let valid = false;
+  try {
+    const parsedUrl = new URL(databaseUrl);
+    valid = parsedUrl.protocol === 'postgres:' || parsedUrl.protocol === 'postgresql:';
+  } catch {
+    valid = false;
+  }
+  if (!valid) {
+    process.stderr.write('Invalid DATABASE_URL value.\n');
+    process.exit(1);
+  }
 }
 
 process.stdout.write('Environment variables verified.\n');
