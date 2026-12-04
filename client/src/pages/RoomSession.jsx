@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { trackPageOpen } from '@/net/telemetry.js';
 import { joinVoiceRoom, leaveVoiceRoom } from '@/net/voiceClient.js';
 import { AvatarPage } from '@/pages/AvatarPage.jsx';
 import { GamePage } from '@/pages/GamePage.jsx';
@@ -14,14 +15,14 @@ export function RoomSession() {
   const voiceCall = useRoomStore((s) => Boolean(s.currentRoom?.settings?.voiceCall));
   const myId = useRoomStore((s) => s.myId);
   const name = useProfileStore((s) => s.name);
+  const nameVersion = useProfileStore((s) => s.nameVersion);
   const avatarConfig = useProfileStore((s) => s.avatarConfig);
   const [editingAvatar, setEditingAvatar] = useState(false);
   const [lobbyTheme] = useState(() => pickLobbyTheme());
 
   useEffect(() => {
     if (!roomCode || !voiceCall || isBotMatch) return undefined;
-    const { sessionToken, name: profileName } = useProfileStore.getState();
-    joinVoiceRoom({ roomCode, playerId: myId, name: profileName, sessionToken });
+    joinVoiceRoom({ roomCode, playerId: myId });
     return () => {
       leaveVoiceRoom();
     };
@@ -32,17 +33,28 @@ export function RoomSession() {
   }, [status]);
 
   useEffect(() => {
+    const page = status === 'playing' ? 'game' : editingAvatar ? 'avatar' : 'lobby';
+    const { name: curName, nameVersion: curVer } = useProfileStore.getState();
+    trackPageOpen(page, {
+      roomCode: isBotMatch ? null : roomCode || null,
+      name: curName,
+      nameVersion: curVer
+    });
+  }, [status, editingAvatar, roomCode, isBotMatch]);
+
+  useEffect(() => {
     if (!editingAvatar || status !== 'lobby') return undefined;
     const timer = setTimeout(() => {
-      useRoomStore.getState().updateLobbyProfile({ name, avatarConfig });
+      useRoomStore.getState().updateLobbyProfile({ name, nameVersion, avatarConfig });
     }, 150);
     return () => clearTimeout(timer);
-  }, [editingAvatar, status, name, avatarConfig]);
+  }, [editingAvatar, status, name, nameVersion, avatarConfig]);
 
   function handleCloseAvatar() {
     const profile = useProfileStore.getState();
     useRoomStore.getState().updateLobbyProfile({
       name: profile.name,
+      nameVersion: profile.nameVersion,
       avatarConfig: profile.avatarConfig
     });
     setEditingAvatar(false);

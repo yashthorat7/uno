@@ -28,6 +28,7 @@ import {
 } from '@/utils/storage.js';
 
 let pendingHostKey = null;
+let recentSeq = 0;
 
 const INITIAL_VOICE = {
   muted: false,
@@ -40,12 +41,35 @@ const INITIAL_VOICE = {
 export const useRoomStore = create((set, get) => ({
   currentRoom: null,
   seats: [],
+  recentRooms: [],
   myId: getClientId(),
   roomError: null,
   voice: { ...INITIAL_VOICE },
 
   setMyId(myId) {
     set({ myId });
+  },
+
+  setRecentRooms(rooms) {
+    recentSeq += 1;
+    const list = Array.isArray(rooms) ? rooms.slice(0, LIMITS.RECENT_ROOMS_LIMIT) : [];
+    set({ recentRooms: list });
+  },
+
+  async fetchRecentRooms() {
+    const seq = recentSeq;
+    try {
+      const res = await fetch('/api/rooms/recent');
+      if (!res.ok) return [];
+      const data = await res.json();
+      const list = Array.isArray(data?.rooms)
+        ? data.rooms.slice(0, LIMITS.RECENT_ROOMS_LIMIT)
+        : [];
+      if (seq === recentSeq) set({ recentRooms: list });
+      return list;
+    } catch {
+      return [];
+    }
   },
 
   setRoomState(room) {
@@ -62,7 +86,7 @@ export const useRoomStore = create((set, get) => ({
         : existing?.code === room.code
           ? existing.hostKey
           : null;
-      if (isHost) pendingHostKey = null;
+      pendingHostKey = null;
       writeLastRoom({ code: room.code, hostKey, isHost });
       if (room.status === 'playing') {
         syncGameUrl({ push: window.location.pathname !== '/game' });
@@ -104,7 +128,11 @@ export const useRoomStore = create((set, get) => ({
     set({ roomError: null });
     const hostKey = createHostKey();
     pendingHostKey = hostKey;
-    return emitSocket(EVENTS.ROOM_CREATE, { settings, profile: { ...profile, hostKey } });
+    const nameVersion = profile?.nameVersion ?? useProfileStore.getState().nameVersion;
+    return emitSocket(EVENTS.ROOM_CREATE, {
+      settings,
+      profile: { ...profile, nameVersion, hostKey }
+    });
   },
 
   startBotsMatch(settings, profile) {
@@ -113,11 +141,13 @@ export const useRoomStore = create((set, get) => ({
       ...sanitizeRoomSettings(settings, DEFAULT_ROOM_SETTINGS),
       voiceCall: false
     };
+    const nameVersion = profile?.nameVersion ?? useProfileStore.getState().nameVersion;
     set({ roomError: null });
     createBotMatch({
       settings: matchSettings,
       playerId: myId,
       playerName: profile?.name,
+      playerNameVersion: nameVersion,
       playerAvatar: profile?.avatarConfig,
       onSnapshot: (snapshot, seats) => {
         syncGameUrl({ push: window.location.pathname !== '/game' });
@@ -147,8 +177,65 @@ export const useRoomStore = create((set, get) => ({
     if (code.length !== LIMITS.ROOM_CODE_LEN) return false;
     set({ roomError: null });
     const lastRoom = readLastRoom();
-    const hostKey = lastRoom?.code === code ? lastRoom.hostKey : null;
-    return emitSocket(EVENTS.ROOM_JOIN, { code, profile: { ...profile, hostKey } });
+    const hostKey = (lastRoom?.code === code && lastRoom.hostKey) || createHostKey();
+    pendingHostKey = hostKey;
+    const nameVersion = profile?.nameVersion ?? useProfileStore.getState().nameVersion;
+    return emitSocket(EVENTS.ROOM_JOIN, {
+      code,
+      profile: { ...profile, nameVersion, hostKey }
+    });
+  },
+
+  joinRecentRoom(rawCode, profile) {
+    stopBotMatch();
+    const code = normalizeRoomCode(rawCode);
+    if (code.length !== LIMITS.ROOM_CODE_LEN) {
+      return Promise.resolve({ ok: false, error: 'Invalid code' });
+    }
+    const lastRoom = readLastRoom();
+    const hostKey = (lastRoom?.code === code && lastRoom.hostKey) || createHostKey();
+    pendingHostKey = hostKey;
+    const nameVersion = profile?.nameVersion ?? useProfileStore.getState().nameVersion;
+
+    return new Promise((resolve) => {
+      let settled = false;
+      let sock = getSocket();
+      if (!sock) sock = connectSocket();
+      if (!sock) {
+        pendingHostKey = null;
+        resolve({ ok: false, error: 'Connection failed' });
+        return;
+      }
+      const finish = (res) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        sock.off('connect', sendJoin);
+        sock.off('connect_error', onConnectError);
+        if (!res?.ok) pendingHostKey = null;
+        resolve(res);
+      };
+      const sendJoin = () => {
+        sock.off('connect_error', onConnectError);
+        sock.emit(
+          EVENTS.ROOM_JOIN,
+          { code, profile: { ...profile, nameVersion, hostKey } },
+          (res) => {
+            if (res?.ok) finish(res);
+            else finish({ ok: false, error: res?.error || 'Room unavailable' });
+          }
+        );
+      };
+      const onConnectError = () => finish({ ok: false, error: 'Connection failed' });
+      const timer = setTimeout(() => finish({ ok: false, error: 'Connection failed' }), 4000);
+      if (sock.connected) {
+        sendJoin();
+      } else {
+        if (!sock.active) sock.connect();
+        sock.once('connect', sendJoin);
+        sock.once('connect_error', onConnectError);
+      }
+    });
   },
 
   checkActiveRoom() {
@@ -156,10 +243,7 @@ export const useRoomStore = create((set, get) => ({
     return new Promise((resolve) => {
       let settled = false;
       let sock = getSocket();
-      if (!sock) {
-        const token = useProfileStore.getState().sessionToken;
-        if (token) sock = connectSocket(token);
-      }
+      if (!sock) sock = connectSocket();
       if (!sock) {
         resolve({ exists: false, failed: true });
         return;
@@ -197,29 +281,6 @@ export const useRoomStore = create((set, get) => ({
         sock.once('connect', sendCheck);
         sock.once('connect_error', onConnectError);
       }
-    });
-  },
-
-  checkHostedRoom() {
-    const lastRoom = readLastRoom();
-    return new Promise((resolve) => {
-      let settled = false;
-      const done = (code) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve(code || null);
-      };
-      const timer = setTimeout(() => done(null), 2500);
-      const sent = emitSocket(
-        EVENTS.ROOM_HOST_CHECK,
-        {
-          code: lastRoom?.isHost ? lastRoom.code : '',
-          hostKey: lastRoom?.isHost ? lastRoom.hostKey : null
-        },
-        (res) => done(res?.exists && res.code ? res.code : null)
-      );
-      if (!sent) done(null);
     });
   },
 
@@ -265,6 +326,9 @@ export const useRoomStore = create((set, get) => ({
       const curName = get().seats.find((s) => s.id === myId)?.name || 'Player';
       nextPatch.name = sanitizePlayerName(profile.name, curName);
     }
+    if (profile.nameVersion !== undefined) {
+      nextPatch.nameVersion = clampInt(profile.nameVersion, 1, 1_000_000, 1);
+    }
     if (profile.avatarConfig !== undefined) {
       nextPatch.avatarConfig = sanitizeAvatarConfig(profile.avatarConfig);
     }
@@ -300,7 +364,11 @@ export const useRoomStore = create((set, get) => ({
     const room = get().currentRoom;
     if (room?.isBotMatch) {
       const me = get().seats.find((s) => s.id === get().myId);
-      get().startBotsMatch(room.settings, { name: me?.name, avatarConfig: me?.avatarConfig });
+      get().startBotsMatch(room.settings, {
+        name: me?.name,
+        nameVersion: useProfileStore.getState().nameVersion,
+        avatarConfig: me?.avatarConfig
+      });
       return;
     }
     emitSocket(EVENTS.ROOM_START);

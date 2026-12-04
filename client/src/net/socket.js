@@ -1,6 +1,5 @@
 import { io } from 'socket.io-client';
 import { EVENTS, SINGLE_TAB_LOCK } from '@uno/shared';
-import { resetPasscodeLengthCache, verifySessionStatus } from '@/net/api.js';
 import { useGameStore } from '@/store/useGameStore.js';
 import { useProfileStore } from '@/store/useProfileStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
@@ -14,10 +13,7 @@ export function getSocket() {
 }
 
 export function emitSocket(event, payload, ack) {
-  if (!socket) {
-    const token = useProfileStore.getState().sessionToken;
-    if (token) connectSocket(token);
-  }
+  if (!socket) connectSocket();
   if (!socket) return false;
   if (socket.disconnected && !socket.active) socket.connect();
   if (typeof ack === 'function') socket.emit(event, payload, ack);
@@ -37,64 +33,10 @@ export function disconnectSocket() {
   socket = null;
 }
 
-function invalidateSession(token, candidateSocket) {
-  if (useProfileStore.getState().sessionToken === token) {
-    resetPasscodeLengthCache();
-    useProfileStore.getState().clearSession();
-  }
-  if (socket === candidateSocket) disconnectSocket();
-  else candidateSocket.disconnect();
-}
-
-export async function verifyAuthFast(token) {
-  if (!token) return { ok: false, unauthorized: true };
-  const activeSocket = socket;
-  if (activeSocket?.connected && activeSocket.auth?.token === token) {
-    return new Promise((resolve) => {
-      let settled = false;
-      let timer = null;
-      const cleanup = () => {
-        if (timer) clearTimeout(timer);
-        activeSocket.off('disconnect', onDisconnect);
-        activeSocket.off(EVENTS.AUTH_INVALID, onUnauthorized);
-      };
-      const finish = (res) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        resolve(res);
-      };
-      const onUnauthorized = () => finish({ ok: false, unauthorized: true });
-      const onDisconnect = () => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        verifySessionStatus(token).then(resolve);
-      };
-      timer = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        verifySessionStatus(token).then(resolve);
-      }, 1500);
-      activeSocket.once('disconnect', onDisconnect);
-      activeSocket.once(EVENTS.AUTH_INVALID, onUnauthorized);
-      activeSocket.emit(EVENTS.AUTH_CHECK, (res) =>
-        finish({ ok: Boolean(res?.ok), unauthorized: res?.ok === false })
-      );
-    });
-  }
-  return verifySessionStatus(token);
-}
-
-export function connectSocket(token) {
-  if (!token) return null;
+export function connectSocket() {
   if (socket) {
-    if (socket.auth?.token === token) {
-      if (socket.disconnected && !socket.active) socket.connect();
-      return socket;
-    }
-    socket.disconnect();
+    if (socket.disconnected && !socket.active) socket.connect();
+    return socket;
   }
 
   const clientId = getClientId();
@@ -102,7 +44,7 @@ export function connectSocket(token) {
 
   const currentSocket = io({
     transports: ['websocket'],
-    auth: { token, clientId }
+    auth: { clientId }
   });
   socket = currentSocket;
 
@@ -110,12 +52,12 @@ export function connectSocket(token) {
   const rejoinCurrentRoom = () => {
     const room = useRoomStore.getState().currentRoom;
     if (!room || room.isBotMatch || !room.code) return;
-    const { name, avatarConfig } = useProfileStore.getState();
+    const { name, nameVersion, avatarConfig } = useProfileStore.getState();
     const lastRoom = readLastRoom();
     const hostKey = lastRoom?.code === room.code ? lastRoom.hostKey : null;
     currentSocket.emit(EVENTS.ROOM_JOIN, {
       code: room.code,
-      profile: { name, avatarConfig, hostKey }
+      profile: { name, nameVersion, avatarConfig, hostKey }
     });
   };
 
@@ -129,21 +71,19 @@ export function connectSocket(token) {
     rejoinCurrentRoom();
   });
 
-  currentSocket.on('connect_error', (err) => {
-    if (err?.message === 'unauthorized') {
-      invalidateSession(token, currentSocket);
-      return;
-    }
+  currentSocket.on('connect_error', () => {
     if (!useRoomStore.getState().currentRoom) {
       useRoomStore.getState().setRoomError('Connection failed');
     }
   });
 
-  currentSocket.on(EVENTS.AUTH_INVALID, () => invalidateSession(token, currentSocket));
   if (SINGLE_TAB_LOCK) {
     currentSocket.on(EVENTS.TAB_REPLACED, () => eventBus.emit('tab:displaced'));
   }
   currentSocket.on(EVENTS.ROOM_STATE, (room) => useRoomStore.getState().setRoomState(room));
+  currentSocket.on(EVENTS.ROOM_RECENT, (payload) =>
+    useRoomStore.getState().setRecentRooms(payload?.rooms || [])
+  );
 
   currentSocket.on(EVENTS.ROOM_ERROR, (err) => {
     const msg = err?.message || 'Error';
