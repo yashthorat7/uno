@@ -85,7 +85,6 @@ describe('profile & settings persistence', () => {
     const legacyAvatar = sanitizeAvatarConfig({ head: { s: 1, c: '#1B1D26' }, top: { s: 1, c: '#EF4444' } });
     const raw = setupStorageGlobals({
       'uno:v1:profile': JSON.stringify({
-        sessionToken: 'tok_123',
         isFirstUser: false,
         name: 'Panda',
         avatarConfig: legacyAvatar,
@@ -96,7 +95,6 @@ describe('profile & settings persistence', () => {
     const { useProfileStore } = await import('../client/src/store/useProfileStore.js');
     const upgraded = useProfileStore.getState();
 
-    expect(upgraded.sessionToken).toBe('tok_123');
     expect(upgraded.name).toBe('Panda');
     expect(upgraded.avatarVersion).toBe(AVATAR_VERSION);
     for (const cat of AVATAR_CATEGORIES) {
@@ -114,5 +112,41 @@ describe('profile & settings persistence', () => {
     const { useProfileStore: reloaded } = await import('../client/src/store/useProfileStore.js');
     expect(reloaded.getState().avatarVersion).toBe(AVATAR_VERSION);
     expect(reloaded.getState().avatarConfig).toEqual(savedAvatar);
+  });
+
+  it('tracks monotonic nameVersion across name changes and forwards it in room actions', async () => {
+    const fetchCalls = [];
+    vi.stubGlobal('fetch', vi.fn((url, init) => {
+      fetchCalls.push({ url, body: JSON.parse(init.body) });
+      return Promise.resolve({ ok: true, status: 204 });
+    }));
+    const raw = setupStorageGlobals();
+    const { useProfileStore } = await import('../client/src/store/useProfileStore.js');
+
+    const initialName = useProfileStore.getState().name;
+    expect(useProfileStore.getState().nameVersion).toBe(1);
+
+    useProfileStore.getState().setName(`  ${initialName}  `);
+    expect(useProfileStore.getState().nameVersion).toBe(1);
+    expect(fetchCalls).toHaveLength(0);
+
+    useProfileStore.getState().setName('  Tiger  ');
+    expect(useProfileStore.getState().name).toBe('Tiger');
+    expect(useProfileStore.getState().nameVersion).toBe(2);
+
+    useProfileStore.getState().setName('Falcon');
+    expect(useProfileStore.getState().name).toBe('Falcon');
+    expect(useProfileStore.getState().nameVersion).toBe(3);
+
+    expect(fetchCalls.map((c) => [c.body.type, c.body.name, c.body.nameVersion])).toEqual([
+      ['name_change', 'Tiger', 2],
+      ['name_change', 'Falcon', 3]
+    ]);
+
+    vi.resetModules();
+    const { useProfileStore: reloaded } = await import('../client/src/store/useProfileStore.js');
+    expect(reloaded.getState().name).toBe('Falcon');
+    expect(reloaded.getState().nameVersion).toBe(3);
+    expect(JSON.parse(raw.get('uno:v1:profile')).nameVersion).toBe(3);
   });
 });

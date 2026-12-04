@@ -9,6 +9,7 @@ import {
   sanitizePlayerName,
   sanitizeRoomSettings
 } from '@uno/shared';
+import { trackNameChange } from '@/net/telemetry.js';
 import { readStorage, writeStorage } from '@/utils/storage.js';
 
 const PROFILE_KEY = 'profile';
@@ -41,9 +42,9 @@ function sanitizeRoomPrefs(raw = {}) {
 
 function createFreshProfile() {
   return {
-    sessionToken: null,
     isFirstUser: true,
     name: pickRandomAnimalName(),
+    nameVersion: 1,
     avatarVersion: AVATAR_VERSION,
     avatarConfig: createRandomAvatarConfig(),
     settings: { ...DEFAULT_SETTINGS },
@@ -53,9 +54,9 @@ function createFreshProfile() {
 
 function persist(state) {
   writeStorage(PROFILE_KEY, {
-    sessionToken: state.sessionToken,
     isFirstUser: state.isFirstUser,
     name: state.name,
+    nameVersion: state.nameVersion,
     avatarVersion: AVATAR_VERSION,
     avatarConfig: state.avatarConfig,
     settings: state.settings,
@@ -75,10 +76,13 @@ function loadInitialProfile() {
 
   const rawSettings = saved.settings || {};
   const needsAvatarReset = saved.avatarVersion !== AVATAR_VERSION || !saved.avatarConfig;
+  const parsedNameVersion = Number(saved.nameVersion);
+  const nameVersion =
+    Number.isInteger(parsedNameVersion) && parsedNameVersion >= 1 ? parsedNameVersion : 1;
   const profile = {
-    sessionToken: typeof saved.sessionToken === 'string' ? saved.sessionToken : null,
     isFirstUser: typeof saved.isFirstUser === 'boolean' ? saved.isFirstUser : false,
     name: sanitizePlayerName(saved.name, pickRandomAnimalName()),
+    nameVersion,
     avatarVersion: AVATAR_VERSION,
     avatarConfig: needsAvatarReset
       ? createRandomAvatarConfig()
@@ -92,22 +96,12 @@ function loadInitialProfile() {
     },
     roomPrefs: sanitizeRoomPrefs(saved.roomPrefs)
   };
-  if (needsAvatarReset) persist(profile);
+  if (needsAvatarReset || saved.nameVersion !== nameVersion) persist(profile);
   return profile;
 }
 
 export const useProfileStore = create((set, get) => ({
   ...loadInitialProfile(),
-
-  setSessionToken(sessionToken) {
-    set({ sessionToken });
-    persist({ ...get(), sessionToken });
-  },
-
-  clearSession() {
-    set({ sessionToken: null });
-    persist({ ...get(), sessionToken: null });
-  },
 
   resetProfile() {
     const fresh = createFreshProfile();
@@ -116,11 +110,15 @@ export const useProfileStore = create((set, get) => ({
   },
 
   setName(rawName) {
-    const prevName = get().name;
+    const prev = get();
+    const prevName = prev.name;
     const clean = sanitizePlayerName(rawName, prevName || pickRandomAnimalName());
     if (clean === prevName) return;
-    set({ name: clean, isFirstUser: false });
-    persist({ ...get(), name: clean, isFirstUser: false });
+    const nameVersion =
+      (Number.isInteger(prev.nameVersion) && prev.nameVersion >= 1 ? prev.nameVersion : 1) + 1;
+    set({ name: clean, nameVersion, isFirstUser: false });
+    persist({ ...get(), name: clean, nameVersion, isFirstUser: false });
+    trackNameChange({ name: clean, nameVersion });
   },
 
   updateAvatar(patch) {

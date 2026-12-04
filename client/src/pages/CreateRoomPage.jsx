@@ -10,6 +10,7 @@ import { useRoomStore } from '@/store/useRoomStore.js';
 export function CreateRoomPage({ mode = 'multiplayer', onBack }) {
   const isBots = mode === 'bots';
   const name = useProfileStore((s) => s.name);
+  const nameVersion = useProfileStore((s) => s.nameVersion);
   const avatarConfig = useProfileStore((s) => s.avatarConfig);
   const roomPrefs = useProfileStore((s) => s.roomPrefs);
   const updateRoomPrefs = useProfileStore((s) => s.updateRoomPrefs);
@@ -38,7 +39,7 @@ export function CreateRoomPage({ mode = 'multiplayer', onBack }) {
   function handleSubmit() {
     if (busy) return;
     setBusy(true);
-    const profile = { name, avatarConfig };
+    const profile = { name, nameVersion, avatarConfig };
     if (isBots) {
       startBotsMatch({ ...draft, voiceCall: false }, profile);
       return;
@@ -52,7 +53,7 @@ export function CreateRoomPage({ mode = 'multiplayer', onBack }) {
 
   return (
     <div className="relative w-full h-[100dvh] overflow-hidden bg-[#F6F7FB] text-[#1E202B]">
-      <PatternBackdrop variant="light" />
+      <PatternBackdrop />
 
       <PageShell>
         <HeaderBar onBack={onBack} />

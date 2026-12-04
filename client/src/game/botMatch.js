@@ -12,6 +12,7 @@ import {
   isStackPlayable,
   sanitizeRoomSettings
 } from '@uno/shared';
+import { createUuid, trackBotMatchEnd, trackBotMatchStart } from '@/net/telemetry.js';
 import { eventBus } from '@/utils/eventBus.js';
 
 const THINK_BIASES = ['aggressive', 'saver', 'balanced'];
@@ -168,6 +169,7 @@ export function createBotMatch({
   settings,
   playerId,
   playerName,
+  playerNameVersion = 1,
   playerAvatar,
   onSnapshot,
   onDelta,
@@ -207,10 +209,33 @@ export function createBotMatch({
     );
   }
 
+  const matchId = createUuid();
+  const startedAtMs = Date.now();
+  let matchEndedLogged = false;
+
   const botTraits = createBotTraits(seats);
   let currentDirection = 1;
   let botTimer = null;
   let unoTimer = null;
+
+  function finalizeBotTelemetry({ finished, beacon = false }) {
+    if (matchEndedLogged) return;
+    matchEndedLogged = true;
+    const durationSec = Math.max(0, Math.round((Date.now() - startedAtMs) / 1000));
+    const humanWon = finished
+      ? match.getSnapshotFor(playerId).podium?.[0]?.id === playerId
+      : false;
+    trackBotMatchEnd({
+      matchId,
+      name: playerName || 'Panda',
+      nameVersion: playerNameVersion,
+      durationSec,
+      finished,
+      humanWon,
+      roomSize: count,
+      beacon
+    });
+  }
 
   function emitHumanDelta(res) {
     if (res.direction !== undefined) currentDirection = res.direction;
@@ -227,6 +252,9 @@ export function createBotMatch({
         playerName: res.actorName,
         color: res.activeColor
       });
+    }
+    if (res.over) {
+      finalizeBotTelemetry({ finished: true });
     }
   }
 
@@ -433,6 +461,16 @@ export function createBotMatch({
   const initialSnap = match.getSnapshotFor(playerId);
   currentDirection = initialSnap.direction || 1;
   onSnapshot(initialSnap, seats);
+  trackBotMatchStart({
+    matchId,
+    name: playerName || 'Panda',
+    nameVersion: playerNameVersion,
+    roomSize: count
+  });
+  const onPageHide = () => finalizeBotTelemetry({ finished: match.isOver(), beacon: true });
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', onPageHide);
+  }
   scheduleNextBotTurn();
 
   activeBotMatch = {
@@ -450,6 +488,10 @@ export function createBotMatch({
       if (res) emitHumanDelta(res);
     },
     dispose: () => {
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('pagehide', onPageHide);
+      }
+      finalizeBotTelemetry({ finished: match.isOver() });
       clearTimeout(botTimer);
       clearTimeout(unoTimer);
       botTimer = null;

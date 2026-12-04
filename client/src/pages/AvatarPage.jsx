@@ -107,10 +107,17 @@ export function AvatarPage({ onBack }) {
   const emoteTimerRef = useRef(null);
   const measureRef = useRef(null);
   const inputRef = useRef(null);
+  const draftNameRef = useRef(draftName);
+  draftNameRef.current = draftName;
 
   useEffect(() => {
     setDraftName(name);
   }, [name]);
+
+  useEffect(() => () => {
+    const trimmed = draftNameRef.current.trim();
+    if (trimmed) useProfileStore.getState().setName(trimmed);
+  }, []);
 
   useEffect(() => {
     const syncWidth = () => {
@@ -256,7 +263,7 @@ export function AvatarPage({ onBack }) {
 
   return (
     <div className="relative w-full h-[100dvh] overflow-hidden bg-[#F6F7FB] text-[#1E202B]">
-      <PatternBackdrop variant="light" />
+      <PatternBackdrop />
 
       <PageShell pbClass="pb-[calc(max(1.25rem,env(safe-area-inset-bottom))+8px)] mland:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <HeaderBar
@@ -280,11 +287,7 @@ export function AvatarPage({ onBack }) {
                 enterKeyHint="done"
                 aria-label="Display Name"
                 value={draftName}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setDraftName(val);
-                  if (val.trim()) setName(val);
-                }}
+                onChange={(e) => setDraftName(e.target.value)}
                 onBlur={commitName}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') e.currentTarget.blur();
