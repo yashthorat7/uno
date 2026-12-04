@@ -3,7 +3,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Server } from '../server/node_modules/socket.io/dist/index.js';
 import { io as ioClient } from '../client/node_modules/socket.io-client/build/esm/index.js';
 import { EVENTS } from '@uno/shared';
-import { signToken } from '../server/src/auth.js';
 import { createRoomCoordinator } from '../server/src/roomCoordinator.js';
 import { createRoomManager } from '../server/src/roomManager.js';
 import { registerSocketHandlers } from '../server/src/socketHandlers.js';
@@ -27,10 +26,10 @@ function waitForEvent(socket, event, predicate = () => true, timeoutMs = 4000) {
   });
 }
 
-function connectPlayer(url, clientId, token) {
+function connectPlayer(url, clientId) {
   return new Promise((resolve, reject) => {
     const socket = ioClient(url, {
-      auth: { token, clientId },
+      auth: { clientId },
       transports: ['websocket'],
       forceNew: true
     });
@@ -44,7 +43,6 @@ describe('5-player multiplayer simulation', () => {
   let ioServer;
   let roomManager;
   let baseUrl;
-  let token;
   const sockets = [];
 
   beforeAll(async () => {
@@ -60,7 +58,6 @@ describe('5-player multiplayer simulation', () => {
       getVoteManager: () => voteManager
     });
     registerSocketHandlers(ioServer, roomManager, voteManager, voiceRegistry, coordinator);
-    token = signToken();
 
     await new Promise((resolve) => {
       httpServer.listen(0, '127.0.0.1', () => {
@@ -87,7 +84,7 @@ describe('5-player multiplayer simulation', () => {
     const clients = [];
 
     for (let i = 0; i < 5; i++) {
-      const s = await connectPlayer(baseUrl, ids[i], token);
+      const s = await connectPlayer(baseUrl, ids[i]);
       sockets.push(s);
       clients.push({
         id: ids[i],
@@ -140,7 +137,7 @@ describe('5-player multiplayer simulation', () => {
     // Accidental tab close by host in lobby -> reconnect & ROOM_ACTIVE_CHECK preserves host
     host.socket.disconnect();
     await new Promise((r) => setTimeout(r, 40));
-    host.socket = await connectPlayer(baseUrl, host.id, token);
+    host.socket = await connectPlayer(baseUrl, host.id);
     sockets.push(host.socket);
     host.socket.on(EVENTS.ROOM_STATE, (r) => {
       host.roomState = r;
@@ -216,7 +213,7 @@ describe('5-player multiplayer simulation', () => {
     const p3HandBefore = [...p3.gameState.hand];
     p3.socket.disconnect();
     await new Promise((r) => setTimeout(r, 40));
-    p3.socket = await connectPlayer(baseUrl, p3.id, token);
+    p3.socket = await connectPlayer(baseUrl, p3.id);
     sockets.push(p3.socket);
     p3.socket.on(EVENTS.ROOM_STATE, (r) => {
       p3.roomState = r;
@@ -400,22 +397,25 @@ describe('5-player multiplayer simulation', () => {
     expect(newGame.hand).toHaveLength(7);
   });
 
-  it('expires an empty room after 20 seconds', () => {
+  it('resets a disconnected lobby to empty after 60 seconds while keeping the 48h room alive', () => {
     vi.useFakeTimers();
-    const expired = [];
+    const resets = [];
     const rm = createRoomManager({
-      onRoomExpired: (room) => expired.push(room.code)
+      onRoomReset: (room) => resets.push(room.code)
     });
     const room = rm.createRoom('s1', { id: 'u1', name: 'Host' }, { roomSize: 5 });
     rm.disconnectPlayer('s1');
     expect(rm.rooms.get(room.code)).toBeTruthy();
 
-    vi.advanceTimersByTime(19_500);
-    expect(rm.rooms.get(room.code)).toBeTruthy();
+    vi.advanceTimersByTime(59_500);
+    expect(room.seats).toHaveLength(1);
 
     vi.advanceTimersByTime(600);
-    expect(rm.rooms.get(room.code)).toBeUndefined();
-    expect(expired).toEqual([room.code]);
+    expect(rm.rooms.get(room.code)).toBeTruthy();
+    expect(room.seats).toEqual([]);
+    expect(room.hostId).toBeNull();
+    expect(resets).toEqual([room.code]);
+    rm.dispose();
     vi.useRealTimers();
   });
 });

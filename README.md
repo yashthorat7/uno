@@ -28,7 +28,7 @@
 
 ### 🎙️ P2P Voice & Cross-Device Play
 - **Zero-Relay WebRTC Audio**: Optional peer-to-peer WebRTC audio mesh (`Perfect Negotiation`, Web Audio VAD speaking glow, and individual mute controls) with STUN built in and optional TURN fallback.
-- **Mobile & Desktop PWA**: Installable via `vite-plugin-pwa`, gated by an HMAC-signed room passcode, with 5-character room codes, drag-and-drop lobby seating, and one-tap WhatsApp invite links.
+- **Mobile & Desktop PWA**: Installable via `vite-plugin-pwa`, with 5-character room codes, 48-hour persistent rooms with live recent-room quick-join indicators, drag-and-drop lobby seating, and one-tap WhatsApp invite links.
 
 ---
 
@@ -51,7 +51,7 @@
 ### Backend
 - **Runtime & Server**: Node.js 22+, Express 4, Helmet, Compression
 - **Real-Time Sync**: Socket.IO 4.8 with authoritative game state (`unoMatch`, `roomCoordinator`, `voteManager`) and WebRTC signaling
-- **Auth**: `.env` shared passcode with HMAC-signed sessions and progressive per-IP backoff
+- **Persistence & Telemetry**: Optional direct PostgreSQL (`pg`) for 48-hour room recovery, operational logs, and daily usage rollups
 
 ### Shared & Tooling
 - **Monorepo**: `pnpm` workspaces (`shared`, `server`, `client`) in plain ESM JavaScript
@@ -70,10 +70,10 @@ uno/
 │       ├── game3d/             # 3D engine: core, avatar rig, cards, room, interaction
 │       ├── hooks/              # Session, gyro, fullscreen, and tab-lock hooks
 │       ├── net/                # Socket.IO client & WebRTC P2P voice mesh
-│       ├── pages/              # Passcode, Home, Avatar, Create, Join, Lobby, Game
+│       ├── pages/              # Home, Avatar, Create, Join, Lobby, Game
 │       └── store/              # Zustand stores (profile, room, game, voice)
 ├── server/                     # Express + Socket.IO backend (@uno/server)
-│   └── src/                    # Auth, room coordinator, vote manager, voice signaling
+│   └── src/                    # Room coordinator, 48h Postgres store, telemetry, voice signaling
 ├── shared/                     # Shared game rules & constants (@uno/shared)
 │   ├── readme-images/          # Banner and square 8-player gameplay image
 │   └── src/                    # Card catalog, UNO match engine, emotes, data JSONs
@@ -101,12 +101,12 @@ pnpm install
 
 ### 2️⃣ Configure Environment
 
-Copy `.env.example` to `.env` and set your shared room passcode and session secret:
+Optionally copy `.env.example` to `.env` to customize your server port or WebRTC TURN relay:
 
 ```env
 PORT=3001
-FAMILY_PASSCODE=changeme
-SESSION_SECRET=replace-with-random-secret
+DATABASE_URL=
+STATS_TZ=Asia/Kolkata
 ```
 
 ### 3️⃣ Run Locally
@@ -134,7 +134,7 @@ pnpm dev
 
 ### 🎯 Authoritative Game Engine
 - **`@uno/shared` Single Source of Truth**: Both server multiplayer matches and client offline bot matches run on the same pure `unoMatch.js` engine—handling 1–2 deck shoe scaling (`2–5` vs `6–10` players), Twin Merge for numbers and special cards, `+2`/`+4` draw stacking, UNO call/catch windows, and turn-grouped move logs.
-- **Reconnect & Host Grace**: Disconnected players retain their seats during grace windows, and rooms automatically promote hosts or clean up empty lobbies after inactivity.
+- **Reconnect, 48h Rooms & Host Grace**: Disconnected players retain their seats during grace windows, rooms stay valid for 48 hours (surviving empty lobbies and server restarts via PostgreSQL), and `Join Room` surfaces the 3 most recently active rooms with live empty/lobby/playing status indicators.
 
 ### ⚡ 60–120 FPS WebGL Architecture
 - **Zero-GC Render Loop**: Pre-allocated scratch vectors/matrices, single-atlas card UV mapping, `InstancedMesh` opponent card fans, and merged static room geometries keep draw calls minimal across mobile GPUs.
@@ -149,7 +149,7 @@ pnpm dev
 
 The repository includes a [`render.yaml`](render.yaml) blueprint for single-service Node hosting (`pnpm install --frozen-lockfile && pnpm build` → `pnpm start`, health check at `/health`).
 
-Set `FAMILY_PASSCODE` in your host environment (`SESSION_SECRET` is auto-generated). For players behind strict NATs or mobile carrier networks, optionally configure `METERED_TURN_DOMAIN` and `METERED_TURN_API_KEY` (or `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`) for WebRTC voice fallback.
+For players behind strict NATs or mobile carrier networks, optionally configure `METERED_TURN_DOMAIN` and `METERED_TURN_API_KEY` (or `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`) for WebRTC voice fallback.
 
 ---
 
