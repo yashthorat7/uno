@@ -122,7 +122,7 @@ export function syncSpeakerSuppression() {
   applyAudioSuppression(mesh.peers);
 }
 
-export async function joinVoiceRoom({ roomCode, playerId, sessionToken }) {
+export async function joinVoiceRoom({ roomCode, playerId }) {
   if (pendingLeaveTimer) {
     clearTimeout(pendingLeaveTimer);
     pendingLeaveTimer = null;
@@ -140,7 +140,7 @@ export async function joinVoiceRoom({ roomCode, playerId, sessionToken }) {
 
   const initialMuted = useRoomStore.getState().voice.muted;
   const [iceServers, mic] = await Promise.all([
-    fetchIceServers(sessionToken),
+    fetchIceServers(),
     requestMicStream(initialMuted)
   ]);
 

@@ -122,9 +122,9 @@ describe('voiceClient P2P WebRTC', () => {
   });
 
   it('coalesces StrictMode double-mount onto a single mic stream and stops it on leave', async () => {
-    const p1 = joinVoiceRoom({ roomCode: 'ABCD1', playerId: 'u_a', sessionToken: 'tok' });
+    const p1 = joinVoiceRoom({ roomCode: 'ABCD1', playerId: 'u_a' });
     await leaveVoiceRoom();
-    const p2 = joinVoiceRoom({ roomCode: 'ABCD1', playerId: 'u_a', sessionToken: 'tok' });
+    const p2 = joinVoiceRoom({ roomCode: 'ABCD1', playerId: 'u_a' });
     await Promise.all([p1, p2]);
 
     expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(1);
@@ -138,7 +138,7 @@ describe('voiceClient P2P WebRTC', () => {
   });
 
   it('queues ICE candidates received before setRemoteDescription and flushes them after', async () => {
-    await joinVoiceRoom({ roomCode: 'ABCD1', playerId: 'u_z', sessionToken: 'tok' });
+    await joinVoiceRoom({ roomCode: 'ABCD1', playerId: 'u_z' });
     mockSocket.trigger(EVENTS.VOICE_PEERS, { peers: ['u_a', 'u_z'] });
 
     expect(pcControl.instances).toHaveLength(1);

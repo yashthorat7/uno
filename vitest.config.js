@@ -11,6 +11,9 @@ export default defineConfig({
   },
   test: {
     include: ['tests/**/*.test.js'],
-    passWithNoTests: true
+    passWithNoTests: true,
+    env: {
+      DATABASE_URL: ''
+    }
   }
 });

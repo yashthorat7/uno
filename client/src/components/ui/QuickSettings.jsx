@@ -69,7 +69,6 @@ export function QuickSettings({
     useRoomStore.getState().clearCurrentRoom();
     useGameStore.getState().clearMatch();
     await Promise.race([clearAllStorage(), new Promise((r) => setTimeout(r, 150))]);
-    useProfileStore.setState({ sessionToken: null });
     window.location.reload();
   }
 

@@ -19,7 +19,7 @@ export function HomePage({ onPlayBots, onCreateRoom, onJoinRoom, onOpenAvatar })
 
   return (
     <div className="relative w-full h-[100dvh] overflow-clip bg-[#F6F7FB] text-[#1E202B]">
-      <PatternBackdrop variant="light" />
+      <PatternBackdrop />
 
       <PageShell overflowClass="overflow-visible">
         <HeaderBar

@@ -37,13 +37,6 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>UNO</title>
-    <script>
-      try {
-        var raw = localStorage.getItem('uno:v1:profile');
-        var p = raw ? JSON.parse(raw) : null;
-        if (!p || !p.sessionToken) document.documentElement.style.backgroundColor = '#14151F';
-      } catch (e) {}
-    </script>
   </head>
   <body class="bg-[#F6F7FB] text-[#1E202B] antialiased select-none touch-manipulation">
     <div id="root"></div>

@@ -1,5 +1,4 @@
 import { DEFAULT_ICE_SERVERS } from '@uno/shared';
-import { requireAuth } from './auth.js';
 import { config } from './config.js';
 
 const METERED_CACHE_TTL_MS = 10 * 60_000;
@@ -88,7 +87,7 @@ export function createVoiceRoomRegistry() {
 }
 
 export function registerVoiceRoutes(app) {
-  app.get('/api/voice/ice', requireAuth, async (_req, res) => {
+  app.get('/api/voice/ice', async (_req, res) => {
     const iceServers = await getIceServers();
     res.status(200).json({ ok: true, iceServers });
   });
