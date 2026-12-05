@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { config } from './config.js';
-import { SCHEMA_STATEMENTS } from './dbSchema.js';
+import { SCHEMA_STATEMENTS, migrateLegacySchema } from './dbSchema.js';
 
 const { Pool } = pg;
 
@@ -16,6 +16,7 @@ function shouldUseSsl(connectionString) {
 
 export function createDatabase({
   getConnectionString = () => config.databaseUrl,
+  getStatsTz = () => config.statsTz,
   PoolClass = Pool
 } = {}) {
   let pool = null;
@@ -76,6 +77,7 @@ export function createDatabase({
     if (!initPromise) {
       initPromise = (async () => {
         const activePool = getPool();
+        await migrateLegacySchema(activePool, { statsTz: getStatsTz() });
         for (const statement of SCHEMA_STATEMENTS) {
           await activePool.query(statement);
         }

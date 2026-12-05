@@ -2,8 +2,6 @@ import { getClientId } from '@/utils/storage.js';
 
 const TELEMETRY_URL = '/api/telemetry';
 let appOpenSent = false;
-let lastPageKey = '';
-let lastPageAt = 0;
 
 export function createUuid() {
   if (typeof globalThis.crypto?.randomUUID === 'function') {
@@ -19,6 +17,29 @@ export function createUuid() {
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function getClientContext() {
+  const ctx = {};
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz) ctx.tz = tz;
+  } catch {
+    // ignore intl errors
+  }
+  if (typeof window !== 'undefined') {
+    if (window.screen?.width && window.screen?.height) {
+      ctx.screen = `${window.screen.width}x${window.screen.height}`;
+    }
+    const standalone =
+      window.matchMedia?.('(display-mode: standalone)')?.matches ||
+      Boolean(typeof navigator !== 'undefined' && navigator.standalone);
+    if (standalone) ctx.pwa = true;
+  }
+  if (typeof navigator !== 'undefined' && navigator.language) {
+    ctx.lang = navigator.language;
+  }
+  return ctx;
 }
 
 function sendTelemetry(payload, { beacon = false } = {}) {
@@ -59,23 +80,7 @@ function sendTelemetry(payload, { beacon = false } = {}) {
 export function trackAppOpen({ name, nameVersion } = {}) {
   if (appOpenSent) return;
   appOpenSent = true;
-  sendTelemetry({ type: 'app_open', name, nameVersion });
-}
-
-export function trackPageOpen(page, { roomCode = null, name, nameVersion } = {}) {
-  if (!page) return;
-  const now = Date.now();
-  const key = `${page}:${roomCode || ''}`;
-  if (key === lastPageKey && now - lastPageAt < 120) return;
-  lastPageKey = key;
-  lastPageAt = now;
-  sendTelemetry({
-    type: 'page_open',
-    page,
-    ...(roomCode ? { roomCode } : {}),
-    name,
-    nameVersion
-  });
+  sendTelemetry({ type: 'app_open', name, nameVersion, ...getClientContext() });
 }
 
 export function trackNameChange({ name, nameVersion }) {
@@ -85,7 +90,7 @@ export function trackNameChange({ name, nameVersion }) {
 
 export function trackBotMatchStart({ matchId, name, nameVersion, roomSize }) {
   if (!matchId) return;
-  sendTelemetry({ type: 'bot_match_start', matchId, name, nameVersion, roomSize });
+  sendTelemetry({ type: 'bot_match_start', matchId, name, nameVersion, roomSize, ...getClientContext() });
 }
 
 export function trackBotMatchEnd({

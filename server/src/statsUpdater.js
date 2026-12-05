@@ -1,6 +1,8 @@
 import { config } from './config.js';
 import * as defaultDb from './db.js';
 
+export const TOTAL_STAT_KEY = 'total';
+
 function roundTo(val, digits) {
   const factor = 10 ** digits;
   return Math.round(val * factor) / factor;
@@ -25,178 +27,231 @@ export function getStatDate(date = new Date(), timeZone = config.statsTz) {
   return target.toISOString().slice(0, 10);
 }
 
-export function buildDailySummary(row = {}) {
-  const mpStarted = Number(row.mp_games_started) || 0;
-  const mpFinished = Number(row.mp_games_finished) || 0;
-  const mpAbandoned = Number(row.mp_games_abandoned) || 0;
-  const mpEnded = mpFinished + mpAbandoned;
-  const mpTotalDuration = Number(row.mp_total_duration_sec) || 0;
-  const mpPlayerSum = Number(row.mp_player_sum) || 0;
-
-  const botStarted = Number(row.bot_games_started) || 0;
-  const botFinished = Number(row.bot_games_finished) || 0;
-  const botAbandoned = Number(row.bot_games_abandoned) || 0;
-  const botEnded = botFinished + botAbandoned;
-  const botTotalDuration = Number(row.bot_total_duration_sec) || 0;
-  const botSeatSum = Number(row.bot_seat_sum) || 0;
-
+export function emptyStatsData() {
   return {
-    totalGamesStarted: mpStarted + botStarted,
-    totalGamesFinished: mpFinished + botFinished,
-    totalGamesAbandoned: mpAbandoned + botAbandoned,
-    mpAvgDurationSec: mpEnded > 0 ? roundTo(mpTotalDuration / mpEnded, 2) : 0,
-    mpAvgPlayers: mpEnded > 0 ? roundTo(mpPlayerSum / mpEnded, 2) : 0,
-    mpCompletionRate: mpStarted > 0 ? roundTo(mpFinished / mpStarted, 4) : 0,
-    mpMaxDurationSec: Number(row.mp_max_duration_sec) || 0,
-    mpMaxPlayers: Number(row.mp_max_players) || 0,
-    botAvgDurationSec: botEnded > 0 ? roundTo(botTotalDuration / botEnded, 2) : 0,
-    botAvgSeats: botEnded > 0 ? roundTo(botSeatSum / botEnded, 2) : 0,
-    botCompletionRate: botStarted > 0 ? roundTo(botFinished / botStarted, 4) : 0,
-    botMaxDurationSec: Number(row.bot_max_duration_sec) || 0,
-    botMaxSeats: Number(row.bot_max_seats) || 0
+    uniquePlayers: 0,
+    uniqueIps: 0,
+    roomsCreated: 0,
+    roomsJoined: 0,
+    devices: {},
+    countries: {},
+    mp: {
+      started: 0,
+      finished: 0,
+      abandoned: 0,
+      sec: 0,
+      min: 0,
+      maxSec: 0,
+      avgSec: 0,
+      playerSum: 0,
+      avgPlayers: 0,
+      maxPlayers: 0
+    },
+    bots: {
+      started: 0,
+      finished: 0,
+      abandoned: 0,
+      sec: 0,
+      min: 0,
+      maxSec: 0,
+      avgSec: 0,
+      seatSum: 0,
+      avgSeats: 0,
+      maxSeats: 0
+    }
   };
 }
 
-const REFRESH_SUMMARY_SQL = `
-  UPDATE stats.daily
-  SET summary = jsonb_build_object(
-    'totalGamesStarted', mp_games_started + bot_games_started,
-    'totalGamesFinished', mp_games_finished + bot_games_finished,
-    'totalGamesAbandoned', mp_games_abandoned + bot_games_abandoned,
-    'mpAvgDurationSec', COALESCE(ROUND(mp_total_duration_sec::NUMERIC / NULLIF(mp_games_finished + mp_games_abandoned, 0), 2), 0),
-    'mpAvgPlayers', COALESCE(ROUND(mp_player_sum::NUMERIC / NULLIF(mp_games_finished + mp_games_abandoned, 0), 2), 0),
-    'mpCompletionRate', COALESCE(ROUND(mp_games_finished::NUMERIC / NULLIF(mp_games_started, 0), 4), 0),
-    'mpMaxDurationSec', mp_max_duration_sec,
-    'mpMaxPlayers', mp_max_players,
-    'botAvgDurationSec', COALESCE(ROUND(bot_total_duration_sec::NUMERIC / NULLIF(bot_games_finished + bot_games_abandoned, 0), 2), 0),
-    'botAvgSeats', COALESCE(ROUND(bot_seat_sum::NUMERIC / NULLIF(bot_games_finished + bot_games_abandoned, 0), 2), 0),
-    'botCompletionRate', COALESCE(ROUND(bot_games_finished::NUMERIC / NULLIF(bot_games_started, 0), 4), 0),
-    'botMaxDurationSec', bot_max_duration_sec,
-    'botMaxSeats', bot_max_seats
-  ),
-  updated_at = NOW()
-  WHERE stat_date = $1::date;
-`;
+export function applyStatsDelta(existingRow = {}, delta = {}) {
+  const raw = existingRow?.data && typeof existingRow.data === 'object' ? existingRow.data : {};
+  const base = emptyStatsData();
+  const data = {
+    uniquePlayers: Number(raw.uniquePlayers) || 0,
+    uniqueIps: Number(raw.uniqueIps) || 0,
+    roomsCreated: Number(raw.roomsCreated) || 0,
+    roomsJoined: Number(raw.roomsJoined) || 0,
+    devices: { ...(raw.devices && typeof raw.devices === 'object' ? raw.devices : {}) },
+    countries: { ...(raw.countries && typeof raw.countries === 'object' ? raw.countries : {}) },
+    mp: { ...base.mp, ...(raw.mp && typeof raw.mp === 'object' ? raw.mp : {}) },
+    bots: { ...base.bots, ...(raw.bots && typeof raw.bots === 'object' ? raw.bots : {}) }
+  };
+
+  let opens = (Number(existingRow?.opens) || 0) + (Number(delta.opens) || 0);
+  let games = Number(existingRow?.games) || 0;
+  let playSec = Number(existingRow?.play_sec ?? existingRow?.playSec) || 0;
+
+  data.uniquePlayers += Number(delta.newPlayer) || 0;
+  data.uniqueIps += Number(delta.newIp) || 0;
+  data.roomsCreated += Number(delta.roomsCreated) || 0;
+  data.roomsJoined += Number(delta.roomsJoined) || 0;
+
+  if (delta.device) {
+    data.devices[delta.device] = (Number(data.devices[delta.device]) || 0) + 1;
+  }
+  if (delta.country) {
+    data.countries[delta.country] = (Number(data.countries[delta.country]) || 0) + 1;
+  }
+
+  if (delta.matchStart) {
+    const bucket = delta.matchStart === 'bots' ? data.bots : data.mp;
+    bucket.started = (Number(bucket.started) || 0) + 1;
+  }
+
+  if (delta.matchEnd) {
+    const { mode, status, durationSec, playerCount } = delta.matchEnd;
+    const dur = Math.max(0, Math.round(Number(durationSec) || 0));
+    const cnt = Math.max(0, Math.round(Number(playerCount) || 0));
+    games += 1;
+    playSec += dur;
+
+    const bucket = mode === 'bots' ? data.bots : data.mp;
+    if (status === 'finished') bucket.finished = (Number(bucket.finished) || 0) + 1;
+    else bucket.abandoned = (Number(bucket.abandoned) || 0) + 1;
+
+    bucket.sec = (Number(bucket.sec) || 0) + dur;
+    bucket.min = roundTo(bucket.sec / 60, 2);
+    bucket.maxSec = Math.max(Number(bucket.maxSec) || 0, dur);
+
+    const ended = (Number(bucket.finished) || 0) + (Number(bucket.abandoned) || 0);
+    bucket.avgSec = ended > 0 ? roundTo(bucket.sec / ended, 2) : 0;
+
+    if (mode === 'bots') {
+      bucket.seatSum = (Number(bucket.seatSum) || 0) + cnt;
+      bucket.avgSeats = ended > 0 ? roundTo(bucket.seatSum / ended, 2) : 0;
+      bucket.maxSeats = Math.max(Number(bucket.maxSeats) || 0, cnt);
+    } else {
+      bucket.playerSum = (Number(bucket.playerSum) || 0) + cnt;
+      bucket.avgPlayers = ended > 0 ? roundTo(bucket.playerSum / ended, 2) : 0;
+      bucket.maxPlayers = Math.max(Number(bucket.maxPlayers) || 0, cnt);
+    }
+  }
+
+  return { opens, games, playSec, data };
+}
+
+function hasAnyDelta(delta = {}) {
+  return Boolean(
+    delta.opens ||
+      delta.newPlayer ||
+      delta.newIp ||
+      delta.roomsCreated ||
+      delta.roomsJoined ||
+      delta.device ||
+      delta.country ||
+      delta.matchStart ||
+      delta.matchEnd
+  );
+}
 
 export function createStatsUpdater({ db = defaultDb, getStatsTz = () => config.statsTz } = {}) {
+  let queue = Promise.resolve();
+
   function statDateFor(date = new Date()) {
     return getStatDate(date, getStatsTz());
   }
 
-  async function claimUniqueVisitors(statDate, ipAddress, clientId) {
-    const kinds = [];
-    const keys = [];
-    if (ipAddress) {
-      kinds.push('ip');
-      keys.push(String(ipAddress).slice(0, 64));
-    }
-    if (clientId) {
-      kinds.push('client');
-      keys.push(String(clientId).slice(0, 64));
-    }
-    if (kinds.length === 0) return { newIps: 0, newClients: 0 };
+  function applyStatsMutations(targets) {
+    const active = targets.filter((t) => t?.day && hasAnyDelta(t.delta));
+    if (!db.isDbEnabled() || active.length === 0) return Promise.resolve();
 
-    const res = await db.query(
-      `WITH inserted AS (
-         INSERT INTO stats.daily_visitors (stat_date, kind, visitor_key)
-         SELECT $1::date, k, v
-         FROM UNNEST($2::text[], $3::text[]) AS t(k, v)
-         ON CONFLICT (stat_date, kind, visitor_key) DO NOTHING
-         RETURNING kind
-       )
-       SELECT
-         COUNT(*) FILTER (WHERE kind = 'ip')::INTEGER AS new_ips,
-         COUNT(*) FILTER (WHERE kind = 'client')::INTEGER AS new_clients
-       FROM inserted;`,
-      [statDate, kinds, keys]
-    );
-    const row = res?.rows?.[0];
-    return {
-      newIps: Number(row?.new_ips) || 0,
-      newClients: Number(row?.new_clients) || 0
+    // sort keys so row locks always follow a consistent order across transactions
+    active.sort((a, b) => a.day.localeCompare(b.day));
+
+    const task = async () => {
+      const exec = async (client) => {
+        for (const { day, delta } of active) {
+          await client.query(
+            'INSERT INTO stats (day) VALUES ($1::text) ON CONFLICT (day) DO NOTHING;',
+            [day]
+          );
+          const res = await client.query(
+            'SELECT day, opens, games, play_sec, data FROM stats WHERE day = $1::text FOR UPDATE;',
+            [day]
+          );
+          const next = applyStatsDelta(res?.rows?.[0] || {}, delta);
+          await client.query(
+            `UPDATE stats
+             SET opens = $2::integer,
+                 games = $3::integer,
+                 play_sec = $4::bigint,
+                 data = $5::jsonb,
+                 updated_at = NOW()
+             WHERE day = $1::text;`,
+            [day, next.opens, next.games, next.playSec, JSON.stringify(next.data)]
+          );
+        }
+      };
+
+      if (typeof db.withTransaction === 'function') {
+        await db.withTransaction(exec);
+      } else {
+        await exec(db);
+      }
     };
+
+    const run = queue.then(task, task);
+    queue = run.catch(() => {});
+    return run;
   }
 
   async function recordEventStats({
     statDate = statDateFor(),
     eventType,
-    clientId = null,
-    ipAddress = null,
     deviceType = null,
-    page = null
+    countryCode = null,
+    newPlayerToday = false,
+    newPlayerTotal = false,
+    newIpToday = false,
+    newIpTotal = false
   }) {
     if (!db.isDbEnabled()) return;
-
-    const { newIps, newClients } = await claimUniqueVisitors(statDate, ipAddress, clientId);
-    const appOpens = eventType === 'app_open' ? 1 : 0;
+    const opens = eventType === 'app_open' ? 1 : 0;
     const roomsCreated = eventType === 'room_create' ? 1 : 0;
     const roomsJoined = eventType === 'room_join' ? 1 : 0;
-    const pageKey = eventType === 'page_open' && page ? String(page).slice(0, 32) : '';
-    const deviceKey =
-      eventType === 'app_open' && deviceType ? String(deviceType).slice(0, 32) : '';
+    const device =
+      eventType === 'app_open' && deviceType && deviceType !== 'unknown'
+        ? String(deviceType).slice(0, 32)
+        : null;
+    const country =
+      eventType === 'app_open' && countryCode && countryCode !== 'LOCAL'
+        ? String(countryCode).slice(0, 16)
+        : null;
 
-    if (
-      appOpens === 0 &&
-      newIps === 0 &&
-      newClients === 0 &&
-      roomsCreated === 0 &&
-      roomsJoined === 0 &&
-      !pageKey &&
-      !deviceKey
-    ) {
-      return;
-    }
-
-    await db.query(
-      `INSERT INTO stats.daily (
-         stat_date, app_opens, unique_ips, unique_clients,
-         rooms_created, rooms_joined, page_counts, device_counts, updated_at
-       )
-       VALUES (
-         $1::date, $2, $3, $4, $5, $6,
-         CASE WHEN $7::text <> '' THEN jsonb_build_object($7::text, 1) ELSE '{}'::jsonb END,
-         CASE WHEN $8::text <> '' THEN jsonb_build_object($8::text, 1) ELSE '{}'::jsonb END,
-         NOW()
-       )
-       ON CONFLICT (stat_date) DO UPDATE SET
-         app_opens = stats.daily.app_opens + EXCLUDED.app_opens,
-         unique_ips = stats.daily.unique_ips + EXCLUDED.unique_ips,
-         unique_clients = stats.daily.unique_clients + EXCLUDED.unique_clients,
-         rooms_created = stats.daily.rooms_created + EXCLUDED.rooms_created,
-         rooms_joined = stats.daily.rooms_joined + EXCLUDED.rooms_joined,
-         page_counts = CASE
-           WHEN $7::text <> '' THEN
-             COALESCE(stats.daily.page_counts, '{}'::jsonb) ||
-             jsonb_build_object($7::text, COALESCE((stats.daily.page_counts->>$7::text)::int, 0) + 1)
-           ELSE stats.daily.page_counts
-         END,
-         device_counts = CASE
-           WHEN $8::text <> '' THEN
-             COALESCE(stats.daily.device_counts, '{}'::jsonb) ||
-             jsonb_build_object($8::text, COALESCE((stats.daily.device_counts->>$8::text)::int, 0) + 1)
-           ELSE stats.daily.device_counts
-         END,
-         updated_at = NOW();`,
-      [statDate, appOpens, newIps, newClients, roomsCreated, roomsJoined, pageKey, deviceKey]
-    );
+    await applyStatsMutations([
+      {
+        day: statDate,
+        delta: {
+          opens,
+          newPlayer: newPlayerToday ? 1 : 0,
+          newIp: newIpToday ? 1 : 0,
+          roomsCreated,
+          roomsJoined,
+          device,
+          country
+        }
+      },
+      {
+        day: TOTAL_STAT_KEY,
+        delta: {
+          opens,
+          newPlayer: newPlayerTotal ? 1 : 0,
+          newIp: newIpTotal ? 1 : 0,
+          roomsCreated,
+          roomsJoined,
+          device,
+          country
+        }
+      }
+    ]);
   }
 
   async function recordMatchStartStats({ statDate = statDateFor(), mode }) {
     if (!db.isDbEnabled()) return;
-    const isBots = mode === 'bots';
-    const mpInc = isBots ? 0 : 1;
-    const botInc = isBots ? 1 : 0;
-
-    await db.query(
-      `INSERT INTO stats.daily (stat_date, mp_games_started, bot_games_started, updated_at)
-       VALUES ($1::date, $2, $3, NOW())
-       ON CONFLICT (stat_date) DO UPDATE SET
-         mp_games_started = stats.daily.mp_games_started + EXCLUDED.mp_games_started,
-         bot_games_started = stats.daily.bot_games_started + EXCLUDED.bot_games_started,
-         updated_at = NOW();`,
-      [statDate, mpInc, botInc]
-    );
-    await db.query(REFRESH_SUMMARY_SQL, [statDate]);
+    const matchStart = mode === 'bots' ? 'bots' : 'multiplayer';
+    await applyStatsMutations([
+      { day: statDate, delta: { matchStart } },
+      { day: TOTAL_STAT_KEY, delta: { matchStart } }
+    ]);
   }
 
   async function recordMatchEndStats({
@@ -204,49 +259,24 @@ export function createStatsUpdater({ db = defaultDb, getStatsTz = () => config.s
     mode,
     status = 'finished',
     durationSeconds = 0,
-    playerCount = 0
+    playerCount = 0,
+    includeStart = false
   }) {
     if (!db.isDbEnabled()) return;
-    const isBots = mode === 'bots';
-    const isFinished = status === 'finished';
-    const dur = Math.max(0, Math.round(Number(durationSeconds) || 0));
-    const count = Math.max(0, Math.round(Number(playerCount) || 0));
-
-    const mpFin = !isBots && isFinished ? 1 : 0;
-    const mpAbn = !isBots && !isFinished ? 1 : 0;
-    const mpDur = !isBots ? dur : 0;
-    const mpPlayers = !isBots ? count : 0;
-
-    const botFin = isBots && isFinished ? 1 : 0;
-    const botAbn = isBots && !isFinished ? 1 : 0;
-    const botDur = isBots ? dur : 0;
-    const botSeats = isBots ? count : 0;
-
-    await db.query(
-      `INSERT INTO stats.daily (
-         stat_date,
-         mp_games_finished, mp_games_abandoned, mp_total_duration_sec, mp_max_duration_sec, mp_player_sum, mp_max_players,
-         bot_games_finished, bot_games_abandoned, bot_total_duration_sec, bot_max_duration_sec, bot_seat_sum, bot_max_seats,
-         updated_at
-       )
-       VALUES ($1::date, $2, $3, $4, $4, $5, $5, $6, $7, $8, $8, $9, $9, NOW())
-       ON CONFLICT (stat_date) DO UPDATE SET
-         mp_games_finished = stats.daily.mp_games_finished + EXCLUDED.mp_games_finished,
-         mp_games_abandoned = stats.daily.mp_games_abandoned + EXCLUDED.mp_games_abandoned,
-         mp_total_duration_sec = stats.daily.mp_total_duration_sec + EXCLUDED.mp_total_duration_sec,
-         mp_max_duration_sec = GREATEST(stats.daily.mp_max_duration_sec, EXCLUDED.mp_max_duration_sec),
-         mp_player_sum = stats.daily.mp_player_sum + EXCLUDED.mp_player_sum,
-         mp_max_players = GREATEST(stats.daily.mp_max_players, EXCLUDED.mp_max_players),
-         bot_games_finished = stats.daily.bot_games_finished + EXCLUDED.bot_games_finished,
-         bot_games_abandoned = stats.daily.bot_games_abandoned + EXCLUDED.bot_games_abandoned,
-         bot_total_duration_sec = stats.daily.bot_total_duration_sec + EXCLUDED.bot_total_duration_sec,
-         bot_max_duration_sec = GREATEST(stats.daily.bot_max_duration_sec, EXCLUDED.bot_max_duration_sec),
-         bot_seat_sum = stats.daily.bot_seat_sum + EXCLUDED.bot_seat_sum,
-         bot_max_seats = GREATEST(stats.daily.bot_max_seats, EXCLUDED.bot_max_seats),
-         updated_at = NOW();`,
-      [statDate, mpFin, mpAbn, mpDur, mpPlayers, botFin, botAbn, botDur, botSeats]
-    );
-    await db.query(REFRESH_SUMMARY_SQL, [statDate]);
+    const cleanMode = mode === 'bots' ? 'bots' : 'multiplayer';
+    const delta = {
+      ...(includeStart ? { matchStart: cleanMode } : {}),
+      matchEnd: {
+        mode: cleanMode,
+        status: status === 'abandoned' ? 'abandoned' : 'finished',
+        durationSec: durationSeconds,
+        playerCount
+      }
+    };
+    await applyStatsMutations([
+      { day: statDate, delta },
+      { day: TOTAL_STAT_KEY, delta }
+    ]);
   }
 
   return {

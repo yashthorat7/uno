@@ -789,37 +789,31 @@ describe('roomManager', () => {
     const fakeDb = {
       isDbEnabled: () => true,
       async query(sql, params = []) {
-        if (sql.includes('INSERT INTO public.rooms')) {
-          const [code, settings, status, creatorId, creatorName, nameVer, ip, cAt, lAt, eAt] =
-            params;
+        if (sql.includes('INSERT INTO rooms')) {
+          const [code, status, settings, uAt, eAt] = params;
           if (!rows.has(code)) {
             rows.set(code, {
               code,
+              status,
+              games: 0,
               settings: JSON.parse(settings),
-              games_played: 0,
-              last_status: status,
-              created_by_client_id: creatorId,
-              created_by_name: creatorName,
-              created_by_name_version: nameVer,
-              created_by_ip: ip,
-              created_at: cAt,
-              last_active_at: lAt,
+              updated_at: uAt,
               expires_at: eAt
             });
           }
           return { rows: [], rowCount: 1 };
         }
-        if (sql.includes('UPDATE public.rooms')) {
+        if (sql.includes('UPDATE rooms')) {
           const [code, status, activeIso, incGames, settingsJson] = params;
           const row = rows.get(code);
           if (!row) return { rows: [], rowCount: 0 };
-          row.last_status = status;
-          row.last_active_at = activeIso || new Date().toISOString();
-          row.games_played += incGames;
+          row.status = status;
+          row.updated_at = activeIso || new Date().toISOString();
+          row.games += incGames;
           if (settingsJson) row.settings = JSON.parse(settingsJson);
           return { rows: [], rowCount: 1 };
         }
-        if (sql.includes('DELETE FROM public.rooms')) {
+        if (sql.includes('DELETE FROM rooms')) {
           let deleted = 0;
           for (const [code, row] of rows) {
             if (Date.parse(row.expires_at) <= Date.now()) {
@@ -829,10 +823,10 @@ describe('roomManager', () => {
           }
           return { rows: [], rowCount: deleted };
         }
-        if (sql.includes('FROM public.rooms')) {
+        if (sql.includes('FROM rooms')) {
           const active = [...rows.values()]
             .filter((r) => Date.parse(r.expires_at) > Date.now())
-            .sort((a, b) => Date.parse(b.last_active_at) - Date.parse(a.last_active_at));
+            .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
           return { rows: active, rowCount: active.length };
         }
         return { rows: [], rowCount: 0 };
@@ -842,7 +836,7 @@ describe('roomManager', () => {
     const store = createRoomStore({ db: fakeDb });
     const rm1 = createRoomManager();
     const created = rm1.createRoom('s1', { id: 'u1', name: 'Host' }, { roomSize: 6 });
-    await store.saveRoom(created, { ipAddress: '1.2.3.4' });
+    await store.saveRoom(created);
     const originalExpires = rows.get(created.code).expires_at;
 
     await store.touchRoom(created.code, 'empty', {
@@ -850,14 +844,13 @@ describe('roomManager', () => {
       settings: { ...created.settings, roomSize: 8 }
     });
     expect(rows.get(created.code).expires_at).toBe(originalExpires);
-    expect(rows.get(created.code).last_status).toBe('empty');
+    expect(rows.get(created.code).status).toBe('empty');
     expect(rows.get(created.code).settings.roomSize).toBe(8);
 
     rows.set('EXP01', {
       code: 'EXP01',
       settings: { roomSize: 4 },
-      created_at: new Date(now - LIMITS.ROOM_TTL_MS - 10_000).toISOString(),
-      last_active_at: new Date(now - 5000).toISOString(),
+      updated_at: new Date(now - 5000).toISOString(),
       expires_at: new Date(now - 1000).toISOString()
     });
 

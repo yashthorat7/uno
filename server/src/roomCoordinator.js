@@ -21,9 +21,9 @@ export function createRoomCoordinator({
     });
   }
 
-  function persistRoomCreated(room, creatorMeta = {}) {
+  function persistRoomCreated(room) {
     if (!room?.code) return;
-    telemetry.runSafe(() => roomStore.saveRoom(room, creatorMeta));
+    telemetry.runSafe(() => roomStore.saveRoom(room));
   }
 
   function persistRoomTouch(room, { incrementGames = false, settings = null } = {}) {
@@ -90,19 +90,19 @@ export function createRoomCoordinator({
         const durationSeconds = room.matchStartedAt
           ? Math.max(0, Math.round((Date.now() - room.matchStartedAt) / 1000))
           : null;
+        const winners = result.podium.map((p) => p.name).filter(Boolean);
+        const actorMeta = result.actorId ? room.seatMeta?.get(result.actorId) || {} : {};
         telemetry.runSafe(() =>
           telemetry.recordMatchEnd({
             matchId,
             status: 'finished',
             durationSeconds,
-            meta: {
-              winnerCount: result.podium.length,
-              endReason: 'podium'
-            },
-            actor: {
-              clientId: result.actorId || null,
-              playerName: result.actorName || null
-            }
+            endReason: 'podium',
+            winners,
+            actor: result.actorId
+              ? { id: result.actorId, name: result.actorName || winners[0] || null }
+              : null,
+            meta: actorMeta
           })
         );
       }
@@ -119,15 +119,17 @@ export function createRoomCoordinator({
     if (room?.matchId && !room.matchLoggedEnded) {
       room.matchLoggedEnded = true;
       const matchId = room.matchId;
+      const endAt =
+        endReason === 'match_abandoned' && room.lastConnectedAt ? room.lastConnectedAt : Date.now();
       const durationSeconds = room.matchStartedAt
-        ? Math.max(0, Math.round((Date.now() - room.matchStartedAt) / 1000))
+        ? Math.max(0, Math.round((endAt - room.matchStartedAt) / 1000))
         : null;
       telemetry.runSafe(() =>
         telemetry.recordMatchEnd({
           matchId,
           status: 'abandoned',
           durationSeconds,
-          meta: { endReason }
+          endReason
         })
       );
     }
@@ -215,6 +217,7 @@ export function createRoomCoordinator({
     const room = roomManager.rooms.get(code);
     if (!room) return;
     const seat = room.seats.find((s) => s.id === targetId);
+    const targetMeta = room.seatMeta?.get(targetId) || {};
     const matchId = room.matchId || null;
     const { empty, reset, expired } = roomManager.removePlayerFromRoom(room, targetId);
     notifyAndDetachSocket(code, seat?.socketId, targetId);
@@ -226,14 +229,16 @@ export function createRoomCoordinator({
       broadcastRecentRooms();
     }
     telemetry.runSafe(() =>
-      telemetry.logAppEvent({
+      telemetry.recordPlayerEvent?.({
         eventType: 'player_kick',
         clientId: targetId,
         playerName: seat?.name || null,
         nameVersion: seat?.nameVersion ?? 1,
+        meta: targetMeta,
         roomCode: code,
         matchId,
-        details: { source: 'vote' }
+        details: { source: 'vote' },
+        skipStats: true
       })
     );
   }

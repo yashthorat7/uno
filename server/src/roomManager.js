@@ -179,6 +179,7 @@ export function createRoomManager({
     room.matchId = null;
     room.matchStartedAt = null;
     room.matchLoggedEnded = false;
+    room.lastConnectedAt = null;
     room.seatMeta?.clear?.();
     return { expired: false, reset: true };
   }
@@ -212,6 +213,7 @@ export function createRoomManager({
     const room = rooms.get(normalizeRoomCode(code));
     if (!room) return null;
     room.lastActiveAt = now;
+    if (hasConnectedPlayers(room)) room.lastConnectedAt = null;
     return room;
   }
 
@@ -247,14 +249,14 @@ export function createRoomManager({
     const code = normalizeRoomCode(row.code);
     if (!code || code.length !== LIMITS.ROOM_CODE_LEN || rooms.has(code)) return null;
     const now = Date.now();
-    const createdAt = parseTimestampMs(row.created_at ?? row.createdAt, now);
-    const expiresAt = parseTimestampMs(
-      row.expires_at ?? row.expiresAt,
-      createdAt + LIMITS.ROOM_TTL_MS
-    );
+    const expiresAt = parseTimestampMs(row.expires_at ?? row.expiresAt, now + LIMITS.ROOM_TTL_MS);
     if (expiresAt <= now) return null;
 
-    const lastActiveAt = parseTimestampMs(row.last_active_at ?? row.lastActiveAt, createdAt);
+    const createdAt = parseTimestampMs(row.created_at ?? row.createdAt, expiresAt - LIMITS.ROOM_TTL_MS);
+    const lastActiveAt = parseTimestampMs(
+      row.updated_at ?? row.last_active_at ?? row.lastActiveAt,
+      createdAt
+    );
     const settings = sanitizeRoomSettings(row.settings || {}, DEFAULT_ROOM_SETTINGS);
 
     const room = {
@@ -271,6 +273,7 @@ export function createRoomManager({
       matchLoggedEnded: false,
       createdAt,
       lastActiveAt,
+      lastConnectedAt: null,
       expiresAt,
       ghostTimer: null
     };
@@ -315,6 +318,7 @@ export function createRoomManager({
       matchLoggedEnded: false,
       createdAt: now,
       lastActiveAt: now,
+      lastConnectedAt: null,
       expiresAt: now + LIMITS.ROOM_TTL_MS,
       ghostTimer: null
     };
@@ -353,6 +357,7 @@ export function createRoomManager({
 
     if (existing) {
       clearGhostTimer(room);
+      room.lastConnectedAt = null;
       if (existing.socketId) socketIndex.delete(existing.socketId);
       existing.socketId = socketId;
       existing.connected = true;
@@ -384,6 +389,7 @@ export function createRoomManager({
     if (room.seats.length >= room.settings.roomSize) return { error: 'Room full' };
 
     clearGhostTimer(room);
+    room.lastConnectedAt = null;
 
     const creatorPresent = room.seats.some((s) => s.id === room.creatorId);
     const isReturningCreator =
@@ -449,6 +455,7 @@ export function createRoomManager({
 
     room.lastActiveAt = Date.now();
     if (!hasConnectedPlayers(room)) {
+      room.lastConnectedAt = Date.now();
       scheduleIdleReset(room);
     }
 
@@ -490,6 +497,7 @@ export function createRoomManager({
     seat.connected = false;
 
     if (!hasConnectedPlayers(room)) {
+      room.lastConnectedAt = Date.now();
       scheduleIdleReset(room);
     }
 
@@ -591,6 +599,7 @@ export function createRoomManager({
     });
     room.status = 'playing';
     room.lastActiveAt = Date.now();
+    room.lastConnectedAt = null;
     return { room };
   }
 

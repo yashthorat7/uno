@@ -3,7 +3,7 @@ import { PatternBackdrop } from '@/components/layout/PatternBackdrop.jsx';
 import { PushButton } from '@/components/ui/PushButton.jsx';
 import { Spinner } from '@/components/ui/Spinner.jsx';
 import { useAppSession } from '@/hooks/useAppSession.js';
-import { trackAppOpen, trackPageOpen } from '@/net/telemetry.js';
+import { trackAppOpen } from '@/net/telemetry.js';
 import { AvatarPage } from '@/pages/AvatarPage.jsx';
 import { CreateRoomPage } from '@/pages/CreateRoomPage.jsx';
 import { HomePage } from '@/pages/HomePage.jsx';
@@ -44,12 +44,6 @@ export default function App() {
     const { name, nameVersion } = useProfileStore.getState();
     trackAppOpen({ name, nameVersion });
   }, [tabDisplaced]);
-
-  useEffect(() => {
-    if (tabDisplaced || (autoJoinCode && !currentRoom) || currentRoom) return;
-    const { name, nameVersion } = useProfileStore.getState();
-    trackPageOpen(screen, { name, nameVersion });
-  }, [tabDisplaced, autoJoinCode, currentRoom, screen]);
 
   if (tabDisplaced) {
     return (

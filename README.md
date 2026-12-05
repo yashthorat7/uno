@@ -51,7 +51,7 @@
 ### Backend
 - **Runtime & Server**: Node.js 22+, Express 4, Helmet, Compression
 - **Real-Time Sync**: Socket.IO 4.8 with authoritative game state (`unoMatch`, `roomCoordinator`, `voteManager`) and WebRTC signaling
-- **Persistence & Telemetry**: Optional direct PostgreSQL (`pg`) for 48-hour room recovery, operational logs, and daily usage rollups
+- **Persistence & Telemetry**: Optional direct PostgreSQL (`pg`) for 48-hour room recovery, match duration tracking, and daily/total usage rollups
 
 ### Shared & Tooling
 - **Monorepo**: `pnpm` workspaces (`shared`, `server`, `client`) in plain ESM JavaScript

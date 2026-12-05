@@ -51,22 +51,14 @@ export function registerSocketHandlers(
     });
   }
 
-  function logMatchStartAsync(room, creatorId, creatorMeta) {
-    const creatorSeat = room.seats.find((s) => s.id === creatorId) || room.seats[0];
-    const nowIso = new Date().toISOString();
-    const participants = room.seats.map((s) => {
-      const m = room.seatMeta?.get(s.id) || {};
-      return {
-        clientId: s.id,
-        playerName: s.name,
-        nameVersion: s.nameVersion || 1,
-        ipAddress: m.ipAddress || null,
-        deviceType: m.deviceType || 'unknown',
-        os: m.os || 'unknown',
-        browser: m.browser || 'unknown',
-        joinedAt: nowIso
-      };
-    });
+  function logMatchStartAsync(room, starterId, starterMeta) {
+    const starterSeat = room.seats.find((s) => s.id === starterId) || room.seats[0];
+    const participants = room.seats.map((s) => ({
+      id: s.id,
+      name: s.name,
+      v: s.nameVersion || 1,
+      meta: room.seatMeta?.get(s.id) || {}
+    }));
     const matchId = room.matchId;
     const roomCode = room.code;
     const totalPlayers = room.seats.length;
@@ -75,15 +67,11 @@ export function registerSocketHandlers(
         matchId,
         roomCode,
         mode: 'multiplayer',
-        creator: {
-          clientId: creatorSeat?.id || creatorId,
-          playerName: creatorSeat?.name || null,
-          nameVersion: creatorSeat?.nameVersion ?? 1,
-          ipAddress: creatorMeta?.ipAddress || null
-        },
         participants,
         totalPlayers,
-        meta: creatorMeta
+        settings: room.settings,
+        starter: { id: starterSeat?.id || starterId, name: starterSeat?.name || null },
+        meta: starterMeta || room.seatMeta?.get(starterId) || {}
       })
     );
   }
@@ -91,14 +79,15 @@ export function registerSocketHandlers(
   function logDepartureAsync(dep, clientId, meta) {
     if (!dep?.room) return;
     telemetry.runSafe(() =>
-      telemetry.logAppEvent({
+      telemetry.recordPlayerEvent?.({
         eventType: 'room_leave',
         clientId: dep.playerId || clientId,
         playerName: dep.removed?.name || null,
-        nameVersion: dep.removed?.nameVersion ?? null,
+        nameVersion: dep.removed?.nameVersion ?? 1,
         meta,
         roomCode: dep.room.code,
-        matchId: dep.room.matchId || null
+        matchId: dep.room.matchId || null,
+        skipStats: true
       })
     );
   }
@@ -140,47 +129,46 @@ export function registerSocketHandlers(
     });
 
     socket.on(EVENTS.ROOM_CREATE, ({ settings, profile } = {}) => {
+      const meta = getSocketMeta(socket);
       const prev = roomManager.leaveRoom(socket.id, { keepEmptyLobby: true });
       if (prev) {
         socket.leave(prev.room.code);
         activeCoordinator.finalizeDeparture(prev);
-        logDepartureAsync(prev, clientId, getSocketMeta(socket));
+        logDepartureAsync(prev, clientId, meta);
       }
       for (const old of roomManager.leaveRoomByPlayerId?.(clientId, { keepEmptyLobby: true }) || []) {
         activeCoordinator.finalizeDeparture(old);
-        logDepartureAsync(old, clientId, getSocketMeta(socket));
+        logDepartureAsync(old, clientId, meta);
       }
 
       const room = roomManager.createRoom(socket.id, { id: clientId, ...profile }, settings);
-      const meta = getSocketMeta(socket);
       if (!room.seatMeta) room.seatMeta = new Map();
       room.seatMeta.set(clientId, meta);
       socket.join(room.code);
       activeCoordinator.broadcastRoomState(room);
-      activeCoordinator.persistRoomCreated?.(room, meta);
+      activeCoordinator.persistRoomCreated?.(room);
       activeCoordinator.broadcastRecentRooms?.();
 
       const hostSeat = room.seats.find((s) => s.id === clientId);
-      telemetry.runSafe(async () => {
-        await telemetry.recordNameVersion({
-          clientId,
-          playerName: hostSeat?.name,
-          nameVersion: hostSeat?.nameVersion ?? 1,
-          meta
-        });
-        await telemetry.logAppEvent({
+      telemetry.runSafe(() =>
+        telemetry.recordPlayerEvent({
           eventType: 'room_create',
           clientId,
           playerName: hostSeat?.name,
           nameVersion: hostSeat?.nameVersion ?? 1,
           meta,
           roomCode: room.code,
-          details: { roomSize: room.settings.roomSize }
-        });
-      });
+          details: {
+            roomSize: room.settings.roomSize,
+            mistakeMode: room.settings.mistakeMode,
+            voiceCall: Boolean(room.settings.voiceCall)
+          }
+        })
+      );
     });
 
     socket.on(EVENTS.ROOM_JOIN, ({ code, profile } = {}, ack) => {
+      const meta = getSocketMeta(socket);
       const cleanCode = normalizeRoomCode(code);
       const current = roomManager.getRoomBySocket(socket.id);
       if (current && current.room.code !== cleanCode) {
@@ -188,7 +176,7 @@ export function registerSocketHandlers(
         if (prev) {
           socket.leave(prev.room.code);
           activeCoordinator.finalizeDeparture(prev);
-          logDepartureAsync(prev, clientId, getSocketMeta(socket));
+          logDepartureAsync(prev, clientId, meta);
         }
       }
 
@@ -204,9 +192,8 @@ export function registerSocketHandlers(
         keepEmptyLobby: true
       }) || []) {
         activeCoordinator.finalizeDeparture(old);
-        logDepartureAsync(old, clientId, getSocketMeta(socket));
+        logDepartureAsync(old, clientId, meta);
       }
-      const meta = getSocketMeta(socket);
       if (!res.room.seatMeta) res.room.seatMeta = new Map();
       res.room.seatMeta.set(clientId, meta);
       socket.join(res.room.code);
@@ -221,16 +208,10 @@ export function registerSocketHandlers(
       const seat = res.room.seats.find((s) => s.id === clientId);
       const eventType = res.reconnected ? 'room_rejoin' : 'room_join';
       telemetry.runSafe(async () => {
-        await telemetry.recordNameVersion({
-          clientId,
-          playerName: seat?.name || profile?.name,
-          nameVersion: seat?.nameVersion ?? profile?.nameVersion ?? 1,
-          meta
-        });
-        await telemetry.logAppEvent({
+        await telemetry.recordPlayerEvent({
           eventType,
           clientId,
-          playerName: seat?.name || profile?.name || null,
+          playerName: seat?.name || profile?.name,
           nameVersion: seat?.nameVersion ?? profile?.nameVersion ?? 1,
           meta,
           roomCode: res.room.code,
@@ -240,11 +221,10 @@ export function registerSocketHandlers(
           await telemetry.recordMatchParticipant({
             matchId: res.room.matchId,
             participant: {
-              clientId,
-              playerName: seat?.name || profile?.name || 'Player',
-              nameVersion: seat?.nameVersion ?? profile?.nameVersion ?? 1,
-              ...meta,
-              joinedAt: new Date().toISOString()
+              id: clientId,
+              name: seat?.name || profile?.name || 'Player',
+              v: seat?.nameVersion ?? profile?.nameVersion ?? 1,
+              meta
             }
           });
         }
@@ -297,7 +277,8 @@ export function registerSocketHandlers(
         const meta = getSocketMeta(socket);
         if (seat) {
           telemetry.runSafe(() =>
-            telemetry.recordNameVersion({
+            telemetry.recordPlayerEvent({
+              eventType: 'name_change',
               clientId,
               playerName: seat.name,
               nameVersion: seat.nameVersion ?? 1,
@@ -317,6 +298,8 @@ export function registerSocketHandlers(
       const res = roomManager.kickPlayer(socket.id, targetId);
       if (!res) return;
       const { room, target, empty, reset, expired } = res;
+      const targetMeta = room.seatMeta?.get(target.id) || {};
+      const matchId = room.matchId || null;
       activeCoordinator.notifyAndDetachSocket(room.code, target.socketId, target.id);
       if (empty) {
         if (!reset && !expired) activeCoordinator.cleanupRoomResources(room);
@@ -326,14 +309,16 @@ export function registerSocketHandlers(
         activeCoordinator.broadcastRecentRooms?.();
       }
       telemetry.runSafe(() =>
-        telemetry.logAppEvent({
+        telemetry.recordPlayerEvent?.({
           eventType: 'player_kick',
           clientId: target.id,
           playerName: target.name,
           nameVersion: target.nameVersion ?? 1,
+          meta: targetMeta,
           roomCode: room.code,
-          matchId: room.matchId || null,
-          details: { byClientId: clientId, source: 'host' }
+          matchId,
+          details: { source: 'host', byClientId: clientId },
+          skipStats: true
         })
       );
     });

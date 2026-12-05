@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   closeDatabase,
   createDatabase,
@@ -7,7 +7,7 @@ import {
   query,
   withTransaction
 } from '../server/src/db.js';
-import { SCHEMA_STATEMENTS } from '../server/src/dbSchema.js';
+import { SCHEMA_STATEMENTS, migrateLegacySchema } from '../server/src/dbSchema.js';
 
 function createMockPoolFactory(hooks = {}) {
   const instances = [];
@@ -44,18 +44,9 @@ function createMockPoolFactory(hooks = {}) {
   return { MockPool, instances };
 }
 
-describe('database pool & schema bootstrap', () => {
-  let savedDatabaseUrl;
-
-  beforeEach(() => {
-    savedDatabaseUrl = process.env.DATABASE_URL;
-    delete process.env.DATABASE_URL;
-  });
-
+describe('database pool & flat schema bootstrap', () => {
   afterEach(async () => {
     await closeDatabase();
-    if (savedDatabaseUrl === undefined) delete process.env.DATABASE_URL;
-    else process.env.DATABASE_URL = savedDatabaseUrl;
   });
 
   it('no-ops safely when DATABASE_URL is empty', async () => {
@@ -67,7 +58,7 @@ describe('database pool & schema bootstrap', () => {
     expect(txSpy).not.toHaveBeenCalled();
   });
 
-  it('creates singleton Neon SSL pool and executes idempotent schema DDL', async () => {
+  it('creates singleton Neon SSL pool and executes flat public-only DDL', async () => {
     const { MockPool, instances } = createMockPoolFactory();
     const db = createDatabase({
       getConnectionString: () =>
@@ -88,18 +79,18 @@ describe('database pool & schema bootstrap', () => {
     expect(typeof pool.handlers.get('error')).toBe('function');
 
     const executedSql = pool.queries.map((q) => q.sql);
-    expect(executedSql).toEqual(SCHEMA_STATEMENTS);
+    expect(executedSql.slice(1)).toEqual(SCHEMA_STATEMENTS);
 
-    const joined = executedSql.join('\n');
-    expect(joined).toContain('CREATE SCHEMA IF NOT EXISTS logs');
-    expect(joined).toContain('CREATE SCHEMA IF NOT EXISTS stats');
-    expect(joined).toContain('CREATE TABLE IF NOT EXISTS public.rooms');
-    expect(joined).toContain('CREATE TABLE IF NOT EXISTS logs.name_history');
-    expect(joined).toContain('CREATE TABLE IF NOT EXISTS logs.app_events');
-    expect(joined).toContain('CREATE TABLE IF NOT EXISTS logs.matches');
-    expect(joined).toContain('CREATE TABLE IF NOT EXISTS stats.daily_visitors');
-    expect(joined).toContain('CREATE TABLE IF NOT EXISTS stats.daily');
-    expect(joined).toContain('CREATE OR REPLACE VIEW stats.all_time');
+    const joined = SCHEMA_STATEMENTS.join('\n');
+    expect(joined).toContain('CREATE TABLE IF NOT EXISTS rooms');
+    expect(joined).toContain('CREATE TABLE IF NOT EXISTS players');
+    expect(joined).toContain('CREATE TABLE IF NOT EXISTS games');
+    expect(joined).toContain('CREATE TABLE IF NOT EXISTS logs');
+    expect(joined).toContain('CREATE TABLE IF NOT EXISTS stats');
+    expect(joined).toContain('GENERATED ALWAYS AS (ROUND(play_sec / 60.0, 2)) STORED');
+    expect(joined).not.toContain('CREATE SCHEMA');
+    expect(joined).not.toContain('logs.');
+    expect(joined).not.toContain('stats.');
 
     await db.closeDatabase();
     expect(pool.ended).toBe(true);
@@ -158,11 +149,11 @@ describe('database pool & schema bootstrap', () => {
     });
 
     const value = await db.withTransaction(async (client) => {
-      await client.query('INSERT INTO stats.daily DEFAULT VALUES');
+      await client.query("INSERT INTO stats (day) VALUES ('total')");
       return 42;
     });
     expect(value).toBe(42);
-    expect(txQueries).toEqual(['BEGIN', 'INSERT INTO stats.daily DEFAULT VALUES', 'COMMIT']);
+    expect(txQueries).toEqual(['BEGIN', "INSERT INTO stats (day) VALUES ('total')", 'COMMIT']);
     expect(released).toBe(1);
 
     txQueries.length = 0;
@@ -179,5 +170,20 @@ describe('database pool & schema bootstrap', () => {
     expect(await db.initDatabase()).toBe(true);
 
     await db.closeDatabase();
+  });
+
+  it('skips legacy migration when no legacy schemas or columns exist', async () => {
+    const queries = [];
+    const fakePool = {
+      async query(sql) {
+        queries.push(sql);
+        return {
+          rows: [{ has_schemas: false, has_legacy_rooms: false, needs_players_ip: false }],
+          rowCount: 1
+        };
+      }
+    };
+    expect(await migrateLegacySchema(fakePool)).toBe(false);
+    expect(queries).toHaveLength(1);
   });
 });

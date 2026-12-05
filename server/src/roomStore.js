@@ -1,4 +1,4 @@
-import { LIMITS, clampInt, normalizeRoomCode, sanitizePlayerName } from '@uno/shared';
+import { LIMITS, normalizeRoomCode } from '@uno/shared';
 import * as defaultDb from './db.js';
 
 const VALID_STATUSES = new Set(['empty', 'lobby', 'playing']);
@@ -14,34 +14,24 @@ export function getRoomPublicStatus(room) {
 }
 
 export function createRoomStore({ db = defaultDb } = {}) {
-  async function saveRoom(room, creatorMeta = {}) {
+  async function saveRoom(room) {
     if (!db.isDbEnabled() || !room?.code) return false;
     const code = normalizeRoomCode(room.code);
     if (!code) return false;
 
-    const creatorSeat = room.seats?.find((s) => s.id === room.creatorId) || room.seats?.[0] || null;
     const createdAt = Number.isFinite(room.createdAt) ? room.createdAt : Date.now();
-    const lastActiveAt = Number.isFinite(room.lastActiveAt) ? room.lastActiveAt : createdAt;
+    const updatedAt = Number.isFinite(room.lastActiveAt) ? room.lastActiveAt : createdAt;
     const expiresAt = Number.isFinite(room.expiresAt) ? room.expiresAt : createdAt + LIMITS.ROOM_TTL_MS;
 
     await db.query(
-      `INSERT INTO public.rooms (
-         code, settings, games_played, last_status,
-         created_by_client_id, created_by_name, created_by_name_version, created_by_ip,
-         created_at, last_active_at, expires_at
-       )
-       VALUES ($1, $2::jsonb, 0, $3, $4, $5, $6, $7, $8::timestamptz, $9::timestamptz, $10::timestamptz)
+      `INSERT INTO rooms (code, status, games, settings, updated_at, expires_at)
+       VALUES ($1::text, $2::text, 0, $3::jsonb, $4::timestamptz, $5::timestamptz)
        ON CONFLICT (code) DO NOTHING;`,
       [
         code,
-        JSON.stringify(room.settings || {}),
         getRoomPublicStatus(room),
-        room.creatorId || null,
-        creatorSeat?.name ? sanitizePlayerName(creatorSeat.name, '') || null : null,
-        clampInt(creatorSeat?.nameVersion, 1, 1_000_000, 1),
-        creatorMeta?.ipAddress || null,
-        new Date(createdAt).toISOString(),
-        new Date(lastActiveAt).toISOString(),
+        JSON.stringify(room.settings || {}),
+        new Date(updatedAt).toISOString(),
         new Date(expiresAt).toISOString()
       ]
     );
@@ -59,12 +49,12 @@ export function createRoomStore({ db = defaultDb } = {}) {
 
     const activeIso = Number.isFinite(lastActiveAt) ? new Date(lastActiveAt).toISOString() : null;
     await db.query(
-      `UPDATE public.rooms
-       SET last_active_at = COALESCE($3::timestamptz, NOW()),
-           last_status = $2,
-           games_played = games_played + $4,
+      `UPDATE rooms
+       SET updated_at = COALESCE($3::timestamptz, NOW()),
+           status = $2::text,
+           games = games + $4::integer,
            settings = COALESCE($5::jsonb, settings)
-       WHERE code = $1;`,
+       WHERE code = $1::text;`,
       [
         cleanCode,
         resolveStatus(status),
@@ -78,7 +68,7 @@ export function createRoomStore({ db = defaultDb } = {}) {
 
   async function deleteExpiredRooms() {
     if (!db.isDbEnabled()) return 0;
-    const res = await db.query('DELETE FROM public.rooms WHERE expires_at <= NOW();');
+    const res = await db.query('DELETE FROM rooms WHERE expires_at <= NOW();');
     return res?.rowCount || 0;
   }
 
@@ -90,10 +80,10 @@ export function createRoomStore({ db = defaultDb } = {}) {
         (async () => {
           await deleteExpiredRooms();
           const res = await db.query(
-            `SELECT code, settings, created_at, last_active_at, expires_at
-             FROM public.rooms
+            `SELECT code, settings, updated_at, expires_at
+             FROM rooms
              WHERE expires_at > NOW()
-             ORDER BY last_active_at DESC;`
+             ORDER BY updated_at DESC;`
           );
           return res?.rows || [];
         })(),
