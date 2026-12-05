@@ -1,162 +1,177 @@
-# UNO
+<div align="center">
 
-![UNO Banner](shared/readme-images/banner.png)
+<a href="https://cousino.onrender.com">
+  <img src="shared/readme-images/hero-banner.svg" alt="Play UNO Cozy 3D Multiplayer Card Room Now" width="100%" />
+</a>
 
-**UNO** is a cozy, real-time 3D multiplayer card room where 2–10 friends gather in a warm living room circle to play, react with live 3D face emotes, and talk over P2P voice chat on both mobile and desktop.
+<p>
+  <a href="https://github.com/yashthorat7/uno/stargazers"><strong>⭐ Star on GitHub</strong></a> to support <strong>UNO</strong>, a warm, cozy 3D card room built for <strong>2 to 10 family members and friends</strong> to customize playful avatars, talk over live voice chat, and throw cards across the rug together.
+</p>
 
-[![React](https://img.shields.io/badge/React-19-blue?logo=react)](https://react.dev/) [![Three.js](https://img.shields.io/badge/Three.js-0.174-black?logo=threedotjs)](https://threejs.org/) [![Socket.IO](https://img.shields.io/badge/Socket.IO-4.8-010101?logo=socketdotio)](https://socket.io/) [![TailwindCSS](https://img.shields.io/badge/TailwindCSS-v4-38B2AC?logo=tailwindcss)](https://tailwindcss.com/) [![Vite](https://img.shields.io/badge/Vite-6-646CFF?logo=vite)](https://vite.dev/) [![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs)](https://nodejs.org/)
+<p>
+  <a href="https://github.com/yashthorat7/uno/stargazers"><img src="https://img.shields.io/github/stars/yashthorat7/uno?style=flat-square&logo=github&label=Stars&color=F7B500&labelColor=14121B" alt="GitHub Stars" /></a>
+  <a href="https://react.dev/"><img src="https://img.shields.io/badge/React_19-1E88E5?style=flat-square&logo=react&logoColor=white" alt="React 19" /></a>
+  <a href="https://threejs.org/"><img src="https://img.shields.io/badge/Three.js-14121B?style=flat-square&logo=threedotjs&logoColor=white" alt="Three.js" /></a>
+  <a href="https://socket.io/"><img src="https://img.shields.io/badge/Socket.IO-E53935?style=flat-square&logo=socketdotio&logoColor=white" alt="Socket.IO" /></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js_22+-43A047?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js 22+" /></a>
+  <a href="https://tailwindcss.com/"><img src="https://img.shields.io/badge/Tailwind_v4-F7B500?style=flat-square&logo=tailwindcss&logoColor=14121B" alt="Tailwind CSS v4" /></a>
+  <a href="https://vite.dev/"><img src="https://img.shields.io/badge/Vite_6-1E88E5?style=flat-square&logo=vite&logoColor=white" alt="Vite 6" /></a>
+  <a href="https://webrtc.org/"><img src="https://img.shields.io/badge/WebRTC_P2P-E53935?style=flat-square&logo=webrtc&logoColor=white" alt="WebRTC P2P" /></a>
+</p>
+
+<p>
+  <a href="https://cousino.onrender.com">Play Now</a> ·
+  <a href="#gameplay">Gameplay</a> ·
+  <a href="#made-for-game-night">Features</a> ·
+  <a href="#play-together-anywhere">Devices</a> ·
+  <a href="#quick-start">Quick Start</a>
+</p>
+
+</div>
 
 ---
 
-## ✨ Features & Highlights
-
-### 🛋️ Cozy 3D Card Room
-- **Floor-Circle Seating**: Up to 10 players sit in a warm, dimly lit 3D living room around a patterned rug and glowing center turn ring, with smooth Bezier card flights straight from your hand to the discard pile.
-- **Gaze-Synced Camera & Head Tracking**: Subtle camera parallax follows your pointer on desktop or your phone's gyroscope on mobile (`RelativeOrientationSensor` / `DeviceOrientation`), while your 3D avatar turns its head in real time (`12 Hz` volatile sync) to match where you're looking.
-- **Three Graphics Tiers**: Switch seamlessly between **Eco** (minimal geometry for battery life), **Medium** (textured room), and **High** (warm lamp bloom, flickering embers, volumetric moonlight haze, and floating dust motes).
-- **Tactile Feedback**: Procedural Web Audio card snaps, mobile haptics, and a shingled hand fan with hover/tap card preview and drag-up-to-throw controls.
-
-### 🎨 Expressive 3D Avatars & Emotes
-- **3D Avatar Studio**: Customize skin tones, hairstyles, headwear (beanies, caps, headphones, and rank 1–3 winner crowns), eyewear, masks, outfits, wrist gear, and legwear—or roll a random look paired with one of 200 animal names.
-- **Gaze-Anchored 3D Emotes**: Trigger 6 animated face-morph emotes (`laugh`, `sweat`, `smirk`, `angry`, `stare`, `sus`) that animate right on your avatar's face while staying anchored to your live head-gaze direction.
-
-### 🎮 Flexible Rules & Twin Play
-- **Classic & Full Freedom Modes**: Play official matching rules with `+2`/`+4` draw stacking, or enable **Full Freedom** for house-rule chaos with free plays, unlimited draws, and room-voted `+2` mistake penalties.
-- **Twin Merge (Numbers & Specials)**: Drop matching same-color twin pairs together—including numbers and special action cards (`skip`, `reverse`, `+2`)—to double skip steps, compound draw stacks, or flip direction by parity.
-- **UNO Calls & Catching**: Call **UNO** when down to 2 cards or catch opponents who forget before they slip away, with move history grouped by turn and pictorial mini UNO cards.
-- **Offline Bot Practice**: Jump straight into a solo match against personality-driven bots anytime without needing a full lobby.
-
-### 🎙️ P2P Voice & Cross-Device Play
-- **Zero-Relay WebRTC Audio**: Optional peer-to-peer WebRTC audio mesh (`Perfect Negotiation`, Web Audio VAD speaking glow, and individual mute controls) with STUN built in and optional TURN fallback.
-- **Mobile & Desktop PWA**: Installable via `vite-plugin-pwa`, with 5-character room codes, 48-hour persistent rooms with live recent-room quick-join indicators, drag-and-drop lobby seating, and one-tap WhatsApp invite links.
-
----
-
-## 🎮 Gameplay Preview
+## Gameplay
 
 <p align="center">
-  <img src="shared/readme-images/gameplay-sq.png" alt="UNO 3D Gameplay" width="480" />
+  <img src="shared/readme-images/gameplay-desktop.webp" alt="UNO 10-Player 3D Card Room Gameplay" width="100%" />
+</p>
+
+<p align="center">
+  ⚠️ <strong>Caution:</strong> UNO is not my original game and I do not own or hold copyright to UNO. This is purely a fun, non-commercial practice project built to learn and play with friends and family, with no intention of making money from it.
 </p>
 
 ---
 
-## 🛠 Tech Stack
+## Made for Game Night
 
-### Frontend
-- **Framework**: React 19 + Vite 6 (`vite-plugin-pwa` for installable mobile & desktop support)
-- **3D Engine**: Three.js `0.174` (procedural vinyl-clay avatars, single-material card atlas, `InstancedMesh` opponent hands, adaptive DPR)
-- **State & Styling**: Zustand 5, Tailwind CSS v4, bundled `@fontsource/fredoka` & `@fontsource/archivo`
-- **Networking & Audio**: `socket.io-client` 4.8, native WebRTC P2P audio mesh, procedural Web Audio API SFX
+<p align="center">
+  <img src="shared/readme-images/bento-avatar.webp" alt="Dress up your own vinyl-clay avatar" width="258" /> &nbsp; <img src="shared/readme-images/bento-voice.webp" alt="Talk together over built-in voice chat" width="258" /> &nbsp; <img src="shared/readme-images/bento-cards.webp" alt="Smooth card flights straight to the pile" width="258" />
+</p>
 
-### Backend
-- **Runtime & Server**: Node.js 22+, Express 4, Helmet, Compression
-- **Real-Time Sync**: Socket.IO 4.8 with authoritative game state (`unoMatch`, `roomCoordinator`, `voteManager`) and WebRTC signaling
-- **Persistence & Telemetry**: Optional direct PostgreSQL (`pg`) for 48-hour room recovery, match duration tracking, and daily/total usage rollups
+<p align="center">
+  <img src="shared/readme-images/bento-gaze.webp" alt="Head gaze follows your mouse or phone" width="258" /> &nbsp; <img src="shared/readme-images/bento-emotes.webp" alt="React live with 6 3D face emotes" width="258" /> &nbsp; <img src="shared/readme-images/bento-seats.webp" alt="Up to 10 friends in one cozy circle" width="258" />
+</p>
 
-### Shared & Tooling
-- **Monorepo**: `pnpm` workspaces (`shared`, `server`, `client`) in plain ESM JavaScript
-- **Quality & Testing**: Vitest 3, ESLint 9, Prettier 3
+<p align="center">
+  <img src="shared/readme-images/bento-twin.webp" alt="Play matching twin cards all at once" width="258" /> &nbsp; <img src="shared/readme-images/bento-uno.webp" alt="Call UNO early or catch sleepy friends" width="258" /> &nbsp; <img src="shared/readme-images/bento-bots.webp" alt="Practice solo anytime against smart bots" width="258" />
+</p>
 
----
-
-## 📂 Project Structure
-
-```text
-uno/
-├── client/                     # React 19 + Three.js frontend (@uno/client)
-│   ├── public/                 # PWA icons, favicon, and inline SVGs
-│   └── src/
-│       ├── components/         # HUD, modals, icons, layout, and UI primitives
-│       ├── game3d/             # 3D engine: core, avatar rig, cards, room, interaction
-│       ├── hooks/              # Session, gyro, fullscreen, and tab-lock hooks
-│       ├── net/                # Socket.IO client & WebRTC P2P voice mesh
-│       ├── pages/              # Home, Avatar, Create, Join, Lobby, Game
-│       └── store/              # Zustand stores (profile, room, game, voice)
-├── server/                     # Express + Socket.IO backend (@uno/server)
-│   └── src/                    # Room coordinator, 48h Postgres store, telemetry, voice signaling
-├── shared/                     # Shared game rules & constants (@uno/shared)
-│   ├── readme-images/          # Banner and square 8-player gameplay image
-│   └── src/                    # Card catalog, UNO match engine, emotes, data JSONs
-├── scripts/                    # Render build, asset size check, and env verification
-├── tests/                      # Vitest unit & integration test suites
-├── render.yaml                 # Single-service Render deployment blueprint
-└── package.json                # pnpm workspace scripts and dev tooling
-```
+- Spin up a private room in one tap and drop a 5-letter code or a WhatsApp invite link straight into the family group chat.
+- Spot your 3 most recent rooms on the Join screen with live status squares showing who is waiting in the lobby or already playing.
+- Drag seats around the lobby circle to sit beside your favorite people, or let the room shuffle everyone automatically.
+- Pick Strict rules for classic play, forgiving Free-Form where a mistake draws two cards, or Full Freedom where friends vote `+2` penalties on each other.
+- Stack `+2` and `+4` draws across turns to build hilarious tension while the shoe quietly scales to one or two full decks for larger circles.
+- Toggle 15s, 30s, or 45s turn timers to keep fast-paced rounds moving, or leave timers off for relaxed late-night conversations.
+- Tap the discard pile anytime to browse turn-grouped move history with mini pictorial UNO cards showing plays, wild picks, skips, and catches.
+- Celebrate top three finishers with gold, silver, and bronze 3D paper crowns on the podium while everyone votes out idle seats or jumps into a rematch.
+- Switch smoothly between Eco for long battery life, Med for the full textured living room, and High for warm lamp bloom, fireplace embers, and dust motes.
+- Hear crisp procedural Web Audio card snaps paired with gentle mobile haptics, all toggleable from the top-right corner.
+- Install UNO straight onto your phone or desktop home screen as a lightweight PWA so game night opens fullscreen without browser bars.
+- Keep rooms alive for up to 48 hours and reclaim your exact seat automatically if mobile internet blips mid-match.
+- Jump straight in with zero sign-up or login walls, rolling from 200 cute animal names and instant outfit presets in seconds.
 
 ---
 
-## 🚀 Getting Started
+## Play Together Anywhere
 
-### Prerequisites
-- **Node.js**: `v22+`
-- **pnpm**: `v9+` (`corepack enable`)
+<p align="center">
+  <img src="shared/readme-images/device-desktop.webp" alt="UNO Desktop View" width="305" />
+  <img src="shared/readme-images/device-tablet.webp" alt="UNO Tablet View" width="265" />
+  <img src="shared/readme-images/device-portrait.webp" alt="UNO Mobile View" width="140" />
+</p>
 
-### 1️⃣ Clone & Install
+On desktop, you get the full cozy living room perspective with smooth mouse parallax, hover card previews, and upward drag-to-throw controls. Tablets balance wide 4:3 circular seating with crisp card scaling and touch throws, while phones lift the shingled hand fan toward your thumb, add swipe-to-throw controls, and let you look around the circle naturally using your phone's gyroscope.
+
+---
+
+## Quick Start
+
+Getting a local room running takes under a minute with `Node.js v22+` and `pnpm v9+` (`corepack enable`). Everything runs completely in memory out of the box, so **no database is required** to play with friends or bots.
 
 ```bash
 git clone https://github.com/yashthorat7/uno.git
 cd uno
 pnpm install
+pnpm dev
 ```
 
-### 2️⃣ Configure Environment
+That launches both the Vite client (`http://localhost:5173`) and the Express + Socket.IO server (`http://localhost:3001`) side by side. When you want to customize ports, add optional PostgreSQL persistence, or configure a TURN relay for strict mobile networks, expand the interactive panels below.
 
-Optionally copy `.env.example` to `.env` to customize your server port or WebRTC TURN relay:
+<details>
+<summary><strong>Environment Variables (.env)</strong> (all optional, zero database needed)</summary>
+
+Copy `.env.example` to `.env` if you want to customize any setting:
 
 ```env
 PORT=3001
 DATABASE_URL=
 STATS_TZ=Asia/Kolkata
+METERED_TURN_DOMAIN=
+METERED_TURN_API_KEY=
 ```
 
-### 3️⃣ Run Locally
+- Leaving `DATABASE_URL` empty runs UNO completely in memory with zero database setup. Adding a PostgreSQL connection string is optional and enables 48-hour room survival across server restarts plus match duration rollups.
+- `PORT` defaults to `3001` and `STATS_TZ` defaults to `Asia/Kolkata` for daily stats rollups.
+- `METERED_TURN_DOMAIN` and `METERED_TURN_API_KEY` (or `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`) add an optional WebRTC relay fallback on top of built-in Cloudflare and Google STUN servers for strict carrier NATs.
 
-Starts both the Vite client (`:5173`) and Express/Socket.IO server (`:3001`) in parallel:
+</details>
 
-```bash
-pnpm dev
-```
+<details>
+<summary><strong>Scripts, Testing &amp; Verification Tools</strong></summary>
 
-### 📜 Available Scripts
-
-| Command | Description |
+| Command | What it does |
 | :--- | :--- |
-| `pnpm dev` | Run client and server in parallel for local development |
-| `pnpm build` | Build the production client bundle (`client/dist`) |
-| `pnpm start` | Serve the production app via Express |
-| `pnpm test` | Run the full Vitest test suite |
-| `pnpm lint` | Check code quality and formatting rules with ESLint |
-| `pnpm format` | Format codebase with Prettier |
+| `pnpm dev` | Run the Vite client and Node watch server in parallel |
+| `pnpm build` | Build the production frontend bundle into `client/dist` |
+| `pnpm start` | Serve the production app and Socket.IO backend via Express |
+| `pnpm test` | Run the full Vitest 3 unit and integration suite |
+| `pnpm lint` | Lint the entire monorepo with ESLint 9 |
+| `pnpm format` | Format source files with Prettier 3 |
+| `pnpm clean` | Clear build and Vite cache directories |
+| `node scripts/check-assets.mjs` | Verify all static client assets stay under `100 KB` |
+| `node scripts/verify-env.mjs` | Validate `PORT` and `DATABASE_URL` before deployment |
+| `node scripts/build-render.mjs` | Run asset checks followed by the production client build |
+
+Includes [`render.yaml`](render.yaml) for single-service Node deployment (`pnpm install --frozen-lockfile && pnpm build` then `pnpm start`, health check at `/health`), ready for instant [live play](https://cousino.onrender.com).
+
+</details>
+
+<details>
+<summary><strong>Tech Stack, Folder Structure &amp; Engine Notes</strong></summary>
+
+UNO is built in plain ESM JavaScript (`pnpm` workspaces) with React 19, Vite 6 (`vite-plugin-pwa`), Three.js `0.174`, Zustand 5, Tailwind CSS v4, and bundled Fredoka and Archivo fonts on the client, backed by Node.js 22+, Express 4, Helmet, Compression, Socket.IO `4.8`, native WebRTC P2P voice (`Perfect Negotiation`), and optional `pg`.
+
+```text
+uno/
+├── client/                     # React 19 + Three.js frontend (@uno/client)
+│   ├── public/                 # PWA manifest icons, favicon, and inline SVGs
+│   └── src/
+│       ├── components/         # HUD, modals, mini UNO card SVGs, UI primitives
+│       ├── game3d/             # 3D engine: core, Panini lens, avatar rig, card atlas, room
+│       ├── hooks/              # Session, gyro, fullscreen, and single-tab lock hooks
+│       ├── net/                # Socket.IO client, telemetry beacons & WebRTC P2P mesh
+│       ├── pages/              # Home, Avatar, Create, Join, Lobby, Game
+│       └── store/              # Zustand stores (profile, room, game, voice)
+├── server/                     # Express + Socket.IO backend (@uno/server)
+│   └── src/                    # Room coordinator, optional 48h Postgres store, signaling
+├── shared/                     # Shared game rules & constants (@uno/shared)
+│   ├── readme-images/          # Animated hero SVG, 9 3D feature WebPs, gameplay & devices
+│   └── src/                    # Card catalog, UNO match engine, emotes, data JSONs
+├── scripts/                    # Asset size cap check, env validator & Render build
+├── tests/                      # Vitest unit & integration suites
+├── render.yaml                 # Single-service Render deployment blueprint
+└── package.json                # pnpm workspace scripts & dev tooling
+```
+
+Both online rooms and offline bot games share the pure `unoMatch.js` engine in `@uno/shared`, while the 3D renderer keeps 60 to 120 FPS on phones using zero-GC scratch math objects, single-atlas card UVs, `InstancedMesh` opponent hands, adaptive DPR scaling, and clean WebGL disposal.
+
+</details>
 
 ---
 
-## 🧩 Detailed System Overview
+<div align="center">
 
-### 🎯 Authoritative Game Engine
-- **`@uno/shared` Single Source of Truth**: Both server multiplayer matches and client offline bot matches run on the same pure `unoMatch.js` engine—handling 1–2 deck shoe scaling (`2–5` vs `6–10` players), Twin Merge for numbers and special cards, `+2`/`+4` draw stacking, UNO call/catch windows, and turn-grouped move logs.
-- **Reconnect, 48h Rooms & Host Grace**: Disconnected players retain their seats during grace windows, rooms stay valid for 48 hours (surviving empty lobbies and server restarts via PostgreSQL), and `Join Room` surfaces the 3 most recently active rooms with live empty/lobby/playing status indicators.
+Made with love for family & friends by **[Yash Thorat](https://github.com/yashthorat7)** · **[⭐ Star this repository](https://github.com/yashthorat7/uno/stargazers)** if it brought smiles to your game night!
 
-### ⚡ 60–120 FPS WebGL Architecture
-- **Zero-GC Render Loop**: Pre-allocated scratch vectors/matrices, single-atlas card UV mapping, `InstancedMesh` opponent card fans, and merged static room geometries keep draw calls minimal across mobile GPUs.
-- **Adaptive DPR & Disposal**: Dynamically steps down device pixel ratio under frame-time pressure and cleanly disposes WebGL geometries, materials, and textures on route transitions.
-
-### 🔊 Zero-Relay P2P Voice Mesh
-- **Perfect Negotiation**: Uses polite/impolite peer roles with pre-SDP ICE candidate queueing and rollback safety so audio connects cleanly even under React StrictMode or simultaneous joins.
-
----
-
-## ☁️ Deployment
-
-The repository includes a [`render.yaml`](render.yaml) blueprint for single-service Node hosting (`pnpm install --frozen-lockfile && pnpm build` → `pnpm start`, health check at `/health`).
-
-For players behind strict NATs or mobile carrier networks, optionally configure `METERED_TURN_DOMAIN` and `METERED_TURN_API_KEY` (or `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`) for WebRTC voice fallback.
-
----
-
-## ❤️ Developed By
-
-👨‍💻 **Yash Thorat**
-
-Feel free to suggest improvements, or report issues!
-
-⭐ Don't forget to star this repository if you find it useful!
+</div>
