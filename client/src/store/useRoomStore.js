@@ -79,6 +79,7 @@ export const useRoomStore = create((set, get) => ({
       return;
     }
     if (!room.isBotMatch && room.code) {
+      const prevStatus = get().currentRoom?.status;
       const isHost = room.hostId === get().myId;
       const existing = readLastRoom();
       const hostKey = isHost
@@ -91,6 +92,7 @@ export const useRoomStore = create((set, get) => ({
       if (room.status === 'playing') {
         syncGameUrl({ push: window.location.pathname !== '/game' });
       } else {
+        if (prevStatus === 'playing') useGameStore.getState().clearMatch();
         syncLobbyUrl(room.code, { push: window.location.pathname !== '/lobby' });
       }
     }
@@ -372,6 +374,16 @@ export const useRoomStore = create((set, get) => ({
       return;
     }
     emitSocket(EVENTS.ROOM_START);
+  },
+
+  playAgain() {
+    const room = get().currentRoom;
+    if (!room || room.hostId !== get().myId) return;
+    if (room.isBotMatch) {
+      get().startMatch();
+      return;
+    }
+    emitSocket(EVENTS.ROOM_RETURN_LOBBY);
   },
 
   toggleMute() {

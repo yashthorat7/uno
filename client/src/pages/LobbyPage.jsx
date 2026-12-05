@@ -138,10 +138,11 @@ export function LobbyPage({ onOpenClothes, initialTheme }) {
     if (!stageReady || !threeRef.current) return;
     const sess = ptrSessionRef.current;
     const syncDrag = dragState ? { ...dragState, curX: sess?.curX, curY: sess?.curY } : null;
+    const voiceOn = Boolean(settings?.voiceCall);
     const entries = seatSlots.map((seat, i) => {
       const muted = seat
         ? seat.connected === false ||
-          (seat.id === myId ? voice.muted : Boolean(voice.mutedPeers?.[seat.id]))
+          (voiceOn && (seat.id === myId ? voice.muted : Boolean(voice.mutedPeers?.[seat.id])))
         : false;
       return { seat, pt: layout.coords[i], muted };
     });
@@ -151,7 +152,16 @@ export function LobbyPage({ onOpenClothes, initialTheme }) {
       seatScale: layout.seatScale,
       dragState: syncDrag
     });
-  }, [stageReady, seatSlots, layout, dragState, myId, voice.muted, voice.mutedPeers]);
+  }, [
+    stageReady,
+    seatSlots,
+    layout,
+    dragState,
+    myId,
+    settings?.voiceCall,
+    voice.muted,
+    voice.mutedPeers
+  ]);
 
   const handlePointerMove = useCallback(
     (e) => {

@@ -384,17 +384,57 @@ describe('5-player multiplayer simulation', () => {
     }
     expect(foundRoom.match.isOver()).toBe(true);
 
-    // Non-host Again (ROOM_START) must be ignored
     const nonHost = clients[1];
+    nonHost.socket.emit(EVENTS.ROOM_RETURN_LOBBY);
     nonHost.socket.emit(EVENTS.ROOM_START);
     await new Promise((r) => setTimeout(r, 60));
+    expect(foundRoom.status).toBe('playing');
     expect(foundRoom.match.isOver()).toBe(true);
 
-    // Host Again (ROOM_START) starts a fresh match
+    const lobbyReturns = clients.map((c) =>
+      waitForEvent(c.socket, EVENTS.ROOM_STATE, (r) => r.status === 'lobby')
+    );
+    host.socket.emit(EVENTS.ROOM_RETURN_LOBBY);
+    const returnedStates = await Promise.all(lobbyReturns);
+    expect(foundRoom.status).toBe('lobby');
+    expect(foundRoom.match).toBeNull();
+    for (const r of returnedStates) {
+      expect(r.seats.find((s) => s.id === host.id)?.ready).toBe(true);
+      for (const s of r.seats.filter((seat) => seat.id !== host.id)) {
+        expect(s.ready).toBe(false);
+      }
+    }
+
+    const notReadyErr = waitForEvent(
+      host.socket,
+      EVENTS.ROOM_ERROR,
+      (e) => e.message === 'Players not ready'
+    );
+    host.socket.emit(EVENTS.ROOM_START);
+    await notReadyErr;
+
+    const settingsUpdated = waitForEvent(
+      nonHost.socket,
+      EVENTS.ROOM_STATE,
+      (r) => r.settings?.startingCards === 5 && r.settings?.voiceCall === true
+    );
+    host.socket.emit(EVENTS.ROOM_UPDATE_SETTINGS, { startingCards: 5, voiceCall: true });
+    await settingsUpdated;
+
+    for (const c of clients.filter((cl) => cl.id !== host.id)) {
+      c.socket.emit(EVENTS.ROOM_SET_READY);
+    }
+    await waitForEvent(
+      host.socket,
+      EVENTS.ROOM_STATE,
+      (r) => r.seats.every((s) => s.isHost || s.ready)
+    );
+
     const restarted = waitForEvent(host.socket, EVENTS.GAME_SNAPSHOT, (g) => !g.over);
     host.socket.emit(EVENTS.ROOM_START);
     const newGame = await restarted;
-    expect(newGame.hand).toHaveLength(7);
+    expect(foundRoom.status).toBe('playing');
+    expect(newGame.hand).toHaveLength(5);
   });
 
   it('resets a disconnected lobby to empty after 60 seconds while keeping the 48h room alive', () => {

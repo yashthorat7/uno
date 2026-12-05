@@ -603,6 +603,33 @@ export function createRoomManager({
     return { room };
   }
 
+  function returnToLobby(socketId) {
+    const found = getRoomBySocket(socketId);
+    if (!found) return { error: 'Not in room' };
+    const { room, playerId } = found;
+    if (room.hostId !== playerId) return { error: 'Host only' };
+    if (room.status !== 'playing' || !room.match?.isOver?.()) {
+      return { error: 'Match not over' };
+    }
+
+    const prevMatch = room.match;
+    room.status = 'lobby';
+    room.match = null;
+    room.matchId = null;
+    room.matchStartedAt = null;
+    room.matchLoggedEnded = false;
+    room.lastActiveAt = Date.now();
+    room.lastConnectedAt = hasConnectedPlayers(room) ? null : Date.now();
+
+    for (const seat of room.seats) {
+      seat.isHost = seat.id === room.hostId;
+      seat.ready = seat.isHost;
+    }
+
+    prevMatch?.dispose?.();
+    return { room };
+  }
+
   function getRecentRooms(limit = LIMITS.RECENT_ROOMS_LIMIT, now = Date.now()) {
     sweepExpiredRooms(now);
     const max = Math.max(0, clampInt(limit, 0, 20, LIMITS.RECENT_ROOMS_LIMIT));
@@ -657,6 +684,7 @@ export function createRoomManager({
     reorderSeats,
     toggleReady,
     startMatch,
+    returnToLobby,
     dispose
   };
 }

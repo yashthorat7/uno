@@ -145,7 +145,7 @@ export async function joinVoiceRoom({ roomCode, playerId }) {
   ]);
 
   if (seq !== joinSeq) {
-    if (!joiningTarget && mic?.stream && mic.stream !== getLocalStream()) {
+    if ((!joiningTarget || pendingLeaveTimer) && mic?.stream && mic.stream !== getLocalStream()) {
       stopStreamTracks(mic.stream);
     }
     return;

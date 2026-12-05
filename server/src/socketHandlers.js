@@ -334,17 +334,6 @@ export function registerSocketHandlers(
       const { room, playerId } = found;
       const meta = getSocketMeta(socket);
 
-      if (room.status === 'playing' && room.match?.isOver() && room.hostId === playerId) {
-        room.match.dispose();
-        startRoomMatch(room);
-        roomManager.touchRoomActivity?.(room.code);
-        activeCoordinator.sendSnapshots(room);
-        activeCoordinator.persistRoomTouch?.(room);
-        activeCoordinator.broadcastRecentRooms?.();
-        logMatchStartAsync(room, playerId, meta);
-        return;
-      }
-
       const res = roomManager.startMatch(socket.id);
       if (res.error) {
         socket.emit(EVENTS.ROOM_ERROR, { message: res.error });
@@ -357,6 +346,16 @@ export function registerSocketHandlers(
       activeCoordinator.persistRoomTouch?.(room);
       activeCoordinator.broadcastRecentRooms?.();
       logMatchStartAsync(room, playerId, meta);
+    });
+
+    socket.on(EVENTS.ROOM_RETURN_LOBBY, () => {
+      const res = roomManager.returnToLobby(socket.id);
+      if (res.error || !res.room) return;
+      const { room } = res;
+      voteManager?.clearRoom?.(room.code);
+      activeCoordinator.broadcastRoomState(room);
+      activeCoordinator.persistRoomTouch?.(room);
+      activeCoordinator.broadcastRecentRooms?.();
     });
 
     socket.on(EVENTS.GAME_SYNC, () => {

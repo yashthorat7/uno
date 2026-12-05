@@ -161,4 +161,32 @@ describe('voiceClient P2P WebRTC', () => {
     );
     expect(answers).toHaveLength(1);
   });
+
+  it('stops acquired mic stream if left mid-flight and allows rejoining afterwards', async () => {
+    let resolveMic;
+    navigator.mediaDevices.getUserMedia = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveMic = resolve;
+        })
+    );
+
+    const pendingJoin = joinVoiceRoom({ roomCode: 'ABCD1', playerId: 'u_a' });
+    await leaveVoiceRoom();
+    resolveMic({
+      getTracks: () => [{ kind: 'audio', readyState: 'live', enabled: true, stop: stopMock }],
+      getAudioTracks: () => [{ kind: 'audio', readyState: 'live', enabled: true, stop: stopMock }]
+    });
+    await pendingJoin;
+
+    expect(stopMock).toHaveBeenCalledTimes(1);
+    expect(useRoomStore.getState().voice.connected).toBe(false);
+
+    navigator.mediaDevices.getUserMedia = vi.fn(async () => ({
+      getTracks: () => [{ kind: 'audio', readyState: 'live', enabled: true, stop: stopMock }],
+      getAudioTracks: () => [{ kind: 'audio', readyState: 'live', enabled: true, stop: stopMock }]
+    }));
+    await joinVoiceRoom({ roomCode: 'ABCD1', playerId: 'u_a' });
+    expect(useRoomStore.getState().voice.connected).toBe(true);
+  });
 });

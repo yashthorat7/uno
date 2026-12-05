@@ -69,7 +69,7 @@ export function LobbySeatOverlay({
         }
 
         const isMe = seat.id === myId;
-        const muted = isMe ? voice.muted : Boolean(voice.mutedPeers?.[seat.id]);
+        const muted = Boolean(voiceCall) && (isMe ? voice.muted : Boolean(voice.mutedPeers?.[seat.id]));
         const speaking = Boolean(voiceCall && voice.speakers[seat.id] && !muted);
         const isSelected = selectedId === seat.id && !dragState;
         const inwardDist = Math.max(42, layout.r - layout.hitSize * 0.56 - 18);

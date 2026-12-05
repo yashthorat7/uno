@@ -197,7 +197,7 @@ export function PodiumModal() {
   const podium = useGameStore((s) => s.podium);
   const currentRoom = useRoomStore((s) => s.currentRoom);
   const myId = useRoomStore((s) => s.myId);
-  const startMatch = useRoomStore((s) => s.startMatch);
+  const playAgain = useRoomStore((s) => s.playAgain);
   const leaveRoom = useRoomStore((s) => s.leaveRoom);
 
   if (!podium.length) return null;
@@ -237,7 +237,7 @@ export function PodiumModal() {
           {isHost && (
             <button
               type="button"
-              onClick={startMatch}
+              onClick={playAgain}
               className="h-10 rounded-[12px] bg-[#F7B500] text-[#1E202B] text-[14px] font-medium cursor-pointer outline-none active:scale-95 transition-transform"
             >
               Again

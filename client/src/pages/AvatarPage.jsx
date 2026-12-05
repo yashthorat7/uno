@@ -123,7 +123,7 @@ export function AvatarPage({ onBack }) {
     const syncWidth = () => {
       if (!measureRef.current || !inputRef.current) return;
       measureRef.current.textContent = draftName || ' ';
-      inputRef.current.style.width = `${Math.max(40, measureRef.current.offsetWidth + 4)}px`;
+      inputRef.current.style.width = `${Math.max(40, measureRef.current.offsetWidth + 2)}px`;
     };
     syncWidth();
     document.fonts?.ready?.then(syncWidth);
@@ -272,7 +272,7 @@ export function AvatarPage({ onBack }) {
             onBack();
           }}
           centerSlot={
-            <div className="relative flex items-center justify-center gap-1.5">
+            <div className="relative flex items-center justify-center gap-0.5">
               <span
                 ref={measureRef}
                 aria-hidden="true"
@@ -298,9 +298,9 @@ export function AvatarPage({ onBack }) {
                 type="button"
                 aria-label="Edit Display Name"
                 onClick={() => inputRef.current?.focus()}
-                className="p-1 -mr-1 text-[#1E202B]/45 hover:text-[#1E202B]/75 cursor-pointer"
+                className="py-1 pl-0.5 pr-1 -mr-1 text-[#1E202B]/45 hover:text-[#1E202B]/75 cursor-pointer"
               >
-                <PencilIcon className="w-[18px] h-[18px]" />
+                <PencilIcon className="w-[17px] h-[17px]" />
               </button>
             </div>
           }

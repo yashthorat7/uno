@@ -962,4 +962,130 @@ describe('roomManager', () => {
     expect(ackRejoin).toEqual({ ok: true, code: room.code, status: 'playing' });
     rm.dispose();
   });
+
+  it('allows host to toggle voiceCall off and on repeatedly in the lobby', () => {
+    const rm = createRoomManager();
+    const room = rm.createRoom('s1', { id: 'u1', name: 'Host' }, { voiceCall: true });
+    expect(room.settings.voiceCall).toBe(true);
+
+    rm.updateSettings('s1', { voiceCall: false });
+    expect(room.settings.voiceCall).toBe(false);
+
+    rm.updateSettings('s1', { voiceCall: true });
+    expect(room.settings.voiceCall).toBe(true);
+
+    rm.updateSettings('s1', { voiceCall: false });
+    expect(room.settings.voiceCall).toBe(false);
+    rm.dispose();
+  });
+
+  it('clears and restores voice peers when host toggles voiceCall in lobby via sockets', () => {
+    const rm = createRoomManager();
+    let onConnection = null;
+    const roomEmits = [];
+    const io = {
+      sockets: { sockets: new Map() },
+      on(ev, fn) {
+        if (ev === 'connection') onConnection = fn;
+      },
+      to(code) {
+        return {
+          emit(ev, payload) {
+            roomEmits.push({ code, ev, payload });
+          }
+        };
+      }
+    };
+    const voiceRegistry = createVoiceRoomRegistry();
+    const voteManager = createVoteManager({
+      onVoteState() {},
+      onKickPassed() {},
+      onPenaltyPassed() {}
+    });
+    registerSocketHandlers(io, rm, voteManager, voiceRegistry);
+
+    const makeSocket = (id, clientId) => {
+      const handlers = new Map();
+      const sock = {
+        id,
+        handshake: { auth: { clientId } },
+        join() {},
+        leave() {},
+        on(ev, fn) {
+          handlers.set(ev, fn);
+        },
+        emit() {},
+        disconnect() {},
+        trigger(ev, a, b) {
+          handlers.get(ev)?.(a, b);
+        }
+      };
+      io.sockets.sockets.set(id, sock);
+      return sock;
+    };
+
+    const s1 = makeSocket('s1', 'c1');
+    const s2 = makeSocket('s2', 'c2');
+    onConnection(s1);
+    onConnection(s2);
+
+    s1.trigger(EVENTS.ROOM_CREATE, { settings: { roomSize: 4, voiceCall: false }, profile: { name: 'Host' } });
+    const [room] = rm.rooms.values();
+    s2.trigger(EVENTS.ROOM_JOIN, { code: room.code, profile: { name: 'Guest' } });
+
+    s1.trigger(EVENTS.VOICE_JOIN);
+    expect(voiceRegistry.getPeers(room.code)).toEqual([]);
+
+    s1.trigger(EVENTS.ROOM_UPDATE_SETTINGS, { voiceCall: true });
+    expect(room.settings.voiceCall).toBe(true);
+    s1.trigger(EVENTS.VOICE_JOIN);
+    s2.trigger(EVENTS.VOICE_JOIN);
+    expect(voiceRegistry.getPeers(room.code)).toEqual(['c1', 'c2']);
+
+    s1.trigger(EVENTS.ROOM_UPDATE_SETTINGS, { voiceCall: false });
+    expect(room.settings.voiceCall).toBe(false);
+    expect(voiceRegistry.getPeers(room.code)).toEqual([]);
+    expect(roomEmits.some((e) => e.ev === EVENTS.VOICE_PEERS && e.payload.peers.length === 0)).toBe(true);
+
+    s1.trigger(EVENTS.ROOM_UPDATE_SETTINGS, { voiceCall: true });
+    expect(room.settings.voiceCall).toBe(true);
+    s1.trigger(EVENTS.VOICE_JOIN);
+    expect(voiceRegistry.getPeers(room.code)).toEqual(['c1']);
+    rm.dispose();
+  });
+
+  it('returns finished match to lobby on host returnToLobby and resets non-host ready flags', () => {
+    const rm = createRoomManager();
+    const room = rm.createRoom('s1', { id: 'u1', name: 'Host' }, { roomSize: 4 });
+    rm.joinRoom('s2', { id: 'u2', name: 'Two' }, room.code);
+    rm.toggleReady('s2');
+    rm.startMatch('s1');
+    room.match = {
+      over: false,
+      isOver() {
+        return this.over;
+      },
+      dispose: vi.fn()
+    };
+
+    expect(rm.returnToLobby('s2').error).toBe('Host only');
+    expect(rm.returnToLobby('s1').error).toBe('Match not over');
+
+    room.match.over = true;
+    const prevMatch = room.match;
+    const res = rm.returnToLobby('s1');
+    expect(res.error).toBeUndefined();
+    expect(prevMatch.dispose).toHaveBeenCalledTimes(1);
+    expect(room.status).toBe('lobby');
+    expect(room.match).toBeNull();
+    expect(room.seats.find((s) => s.id === 'u1')?.ready).toBe(true);
+    expect(room.seats.find((s) => s.id === 'u2')?.ready).toBe(false);
+    expect(rm.startMatch('s1').error).toBe('Players not ready');
+
+    rm.updateSettings('s1', { startingCards: 10 });
+    expect(room.settings.startingCards).toBe(10);
+    rm.toggleReady('s2');
+    expect(rm.startMatch('s1').room.status).toBe('playing');
+    rm.dispose();
+  });
 });
