@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PatternBackdrop } from '@/components/layout/PatternBackdrop.jsx';
 import { PushButton } from '@/components/ui/PushButton.jsx';
+import { PwaInstallModal } from '@/components/ui/PwaInstallModal.jsx';
 import { Spinner } from '@/components/ui/Spinner.jsx';
 import { useAppSession } from '@/hooks/useAppSession.js';
 import { trackAppOpen } from '@/net/telemetry.js';
@@ -11,6 +12,7 @@ import { JoinRoomPage } from '@/pages/JoinRoomPage.jsx';
 import { RoomSession } from '@/pages/RoomSession.jsx';
 import { useProfileStore } from '@/store/useProfileStore.js';
 import { eventBus } from '@/utils/eventBus.js';
+import { setPwaIdleHome } from '@/utils/pwa.js';
 
 export default function App() {
   const [closedNotice, setClosedNotice] = useState(null);
@@ -38,6 +40,13 @@ export default function App() {
     reclaimTab,
     openScreen
   } = useAppSession();
+
+  const isHomeScreen = !tabDisplaced && !autoJoinCode && !currentRoom && screen === 'home';
+
+  useEffect(() => {
+    setPwaIdleHome(isHomeScreen);
+    return () => setPwaIdleHome(false);
+  }, [isHomeScreen]);
 
   useEffect(() => {
     if (tabDisplaced) return;
@@ -88,6 +97,7 @@ export default function App() {
         }}
         onOpenAvatar={() => openScreen('avatar')}
       />
+      <PwaInstallModal active={!closedNotice} />
       {closedNotice && (
         <div
           role="status"

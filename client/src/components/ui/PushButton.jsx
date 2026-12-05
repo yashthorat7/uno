@@ -14,6 +14,7 @@ export function PushButton({
   type = 'button',
   disabled = false,
   keepOpacity = false,
+  immediate = false,
   onClick,
   shadowClass = '',
   className = 'w-full',
@@ -43,7 +44,7 @@ export function PushButton({
     tapHaptic(8);
     if (!onClick) return;
     const elapsed = downAtRef.current ? performance.now() - downAtRef.current : 70;
-    const hold = Math.max(0, 65 - elapsed);
+    const hold = immediate ? 0 : Math.max(0, 65 - elapsed);
     downAtRef.current = 0;
     if (hold > 10) {
       setPressed(true);

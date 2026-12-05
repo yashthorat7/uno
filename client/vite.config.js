@@ -10,26 +10,31 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'robots.txt', 'icons/*.png', 'svg/**/*.svg'],
       manifest: {
-        name: 'Uno',
-        short_name: 'Uno',
+        id: '/',
+        name: 'UNO',
+        short_name: 'UNO',
         description:
           'Grab a spot in a cozy 3D card room with friends. Make your own avatar, hop on voice chat, and play classic or chaotic UNO together.',
+        start_url: '/',
+        scope: '/',
         theme_color: '#F6F7FB',
         background_color: '#F6F7FB',
         display: 'standalone',
         orientation: 'any',
+        categories: ['games', 'entertainment'],
         icons: [
           {
             src: '/icons/icon-192.png',
             sizes: '192x192',
-            type: 'image/png'
+            type: 'image/png',
+            purpose: 'any'
           },
           {
             src: '/icons/icon-512.png',
             sizes: '512x512',
-            type: 'image/png'
+            type: 'image/png',
+            purpose: 'any'
           },
           {
             src: '/icons/icon-maskable-512.png',
@@ -43,7 +48,15 @@ export default defineConfig({
         clientsClaim: true,
         skipWaiting: true,
         cleanupOutdatedCaches: true,
-        globPatterns: ['**/*.{js,css,html,svg,png,woff,woff2}']
+        globPatterns: ['**/*.{js,css,html,svg,png,woff,woff2}'],
+        navigateFallback: 'index.html',
+        navigateFallbackDenylist: [/^\/api(?:\/|$)/, /^\/health(?:\/|$)/, /^\/socket\.io(?:\/|$)/],
+        runtimeCaching: [
+          {
+            urlPattern: /^\/(?:api|health|socket\.io)(?:\/|$)/,
+            handler: 'NetworkOnly'
+          }
+        ]
       }
     })
   ],

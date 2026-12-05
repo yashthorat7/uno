@@ -26,7 +26,7 @@ export function injectOpenGraphOrigin(html, req) {
   const rawUrl = String(req.originalUrl || '/');
   const pagePath = rawUrl.startsWith('/') ? rawUrl : '/';
   const ogUrl = escapeAttr(`${origin}${pagePath}`);
-  const ogImg = escapeAttr(`${origin}/icons/icon-512.png`);
+  const ogImg = escapeAttr(`${origin}/icons/og-thumb.png`);
   const secureTag = origin.startsWith('https://')
     ? `\n    <meta property="og:image:secure_url" content="${ogImg}" />`
     : '';
@@ -34,11 +34,11 @@ export function injectOpenGraphOrigin(html, req) {
   return html
     .replace('<meta property="og:url" content="/" />', `<meta property="og:url" content="${ogUrl}" />`)
     .replace(
-      '<meta property="og:image" content="/icons/icon-512.png" />',
+      '<meta property="og:image" content="/icons/og-thumb.png" />',
       `<meta property="og:image" content="${ogImg}" />${secureTag}`
     )
     .replace(
-      '<meta name="twitter:image" content="/icons/icon-512.png" />',
+      '<meta name="twitter:image" content="/icons/og-thumb.png" />',
       `<meta name="twitter:image" content="${ogImg}" />`
     );
 }

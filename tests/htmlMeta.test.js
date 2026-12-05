@@ -5,8 +5,8 @@ const SAMPLE_HTML = `<!doctype html>
 <html>
   <head>
     <meta property="og:url" content="/" />
-    <meta property="og:image" content="/icons/icon-512.png" />
-    <meta name="twitter:image" content="/icons/icon-512.png" />
+    <meta property="og:image" content="/icons/og-thumb.png" />
+    <meta name="twitter:image" content="/icons/og-thumb.png" />
   </head>
 </html>`;
 
@@ -19,11 +19,11 @@ describe('injectOpenGraphOrigin', () => {
     });
 
     expect(out).toContain('<meta property="og:url" content="https://uno-app.onrender.com/lobby?room=AB123" />');
-    expect(out).toContain('<meta property="og:image" content="https://uno-app.onrender.com/icons/icon-512.png" />');
+    expect(out).toContain('<meta property="og:image" content="https://uno-app.onrender.com/icons/og-thumb.png" />');
     expect(out).toContain(
-      '<meta property="og:image:secure_url" content="https://uno-app.onrender.com/icons/icon-512.png" />'
+      '<meta property="og:image:secure_url" content="https://uno-app.onrender.com/icons/og-thumb.png" />'
     );
-    expect(out).toContain('<meta name="twitter:image" content="https://uno-app.onrender.com/icons/icon-512.png" />');
+    expect(out).toContain('<meta name="twitter:image" content="https://uno-app.onrender.com/icons/og-thumb.png" />');
   });
 
   it('escapes untrusted query characters and ignores invalid host headers', () => {

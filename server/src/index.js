@@ -100,7 +100,12 @@ if (process.env.NODE_ENV === 'production' && existsSync(clientDistDir)) {
     express.static(clientDistDir, {
       index: false,
       setHeaders: (res, filePath) => {
-        if (filePath.endsWith('sw.js') || filePath.endsWith('index.html')) {
+        if (
+          filePath.endsWith('sw.js') ||
+          filePath.endsWith('registerSW.js') ||
+          filePath.endsWith('manifest.webmanifest') ||
+          filePath.endsWith('index.html')
+        ) {
           res.setHeader('Cache-Control', 'no-cache');
         }
       }
