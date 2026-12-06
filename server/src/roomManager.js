@@ -462,13 +462,13 @@ export function createRoomManager({
     return { empty: false, retained: false, reset: false, expired: false, removed };
   }
 
-  function leaveRoom(socketId, options = {}) {
+  function leaveRoom(socketId) {
     const ref = socketIndex.get(socketId);
     if (!ref) return null;
     socketIndex.delete(socketId);
     const room = rooms.get(ref.code);
     if (!room) return null;
-    const res = removePlayerFromRoom(room, ref.playerId, options);
+    const res = removePlayerFromRoom(room, ref.playerId);
     return { room, playerId: ref.playerId, ...res };
   }
 

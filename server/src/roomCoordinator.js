@@ -90,7 +90,9 @@ export function createRoomCoordinator({
         const durationSeconds = room.matchStartedAt
           ? Math.max(0, Math.round((Date.now() - room.matchStartedAt) / 1000))
           : null;
-        const winners = result.podium.map((p) => p.name).filter(Boolean);
+        const winners = result.podium
+          .filter((p) => p?.id && p?.name)
+          .map((p) => ({ id: p.id, name: p.name, rank: p.rank }));
         const actorMeta = result.actorId ? room.seatMeta?.get(result.actorId) || {} : {};
         telemetry.runSafe(() =>
           telemetry.recordMatchEnd({
@@ -100,7 +102,7 @@ export function createRoomCoordinator({
             endReason: 'podium',
             winners,
             actor: result.actorId
-              ? { id: result.actorId, name: result.actorName || winners[0] || null }
+              ? { id: result.actorId, name: result.actorName || winners[0]?.name || null }
               : null,
             meta: actorMeta
           })
@@ -168,6 +170,7 @@ export function createRoomCoordinator({
     }
     roomManager.disposeRoom(room);
     cleanupRoomResources(room);
+    telemetry.runSafe(() => roomStore.deleteRoom?.(code));
     broadcastRecentRooms();
   }
 

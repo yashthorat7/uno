@@ -31,10 +31,12 @@ export function emptyStatsData() {
   return {
     uniquePlayers: 0,
     uniqueIps: 0,
+    pwaOpens: 0,
     roomsCreated: 0,
     roomsJoined: 0,
     devices: {},
     countries: {},
+    settings: {},
     mp: {
       started: 0,
       finished: 0,
@@ -51,6 +53,7 @@ export function emptyStatsData() {
       started: 0,
       finished: 0,
       abandoned: 0,
+      humanWins: 0,
       sec: 0,
       min: 0,
       maxSec: 0,
@@ -62,26 +65,38 @@ export function emptyStatsData() {
   };
 }
 
+function incNested(obj, group, key) {
+  if (!key) return;
+  if (!obj[group] || typeof obj[group] !== 'object') obj[group] = {};
+  obj[group][key] = (Number(obj[group][key]) || 0) + 1;
+}
+
 export function applyStatsDelta(existingRow = {}, delta = {}) {
   const raw = existingRow?.data && typeof existingRow.data === 'object' ? existingRow.data : {};
   const base = emptyStatsData();
   const data = {
     uniquePlayers: Number(raw.uniquePlayers) || 0,
     uniqueIps: Number(raw.uniqueIps) || 0,
+    pwaOpens: Number(raw.pwaOpens) || 0,
     roomsCreated: Number(raw.roomsCreated) || 0,
     roomsJoined: Number(raw.roomsJoined) || 0,
     devices: { ...(raw.devices && typeof raw.devices === 'object' ? raw.devices : {}) },
     countries: { ...(raw.countries && typeof raw.countries === 'object' ? raw.countries : {}) },
+    settings: structuredClone(
+      raw.settings && typeof raw.settings === 'object' ? raw.settings : {}
+    ),
     mp: { ...base.mp, ...(raw.mp && typeof raw.mp === 'object' ? raw.mp : {}) },
     bots: { ...base.bots, ...(raw.bots && typeof raw.bots === 'object' ? raw.bots : {}) }
   };
 
   let opens = (Number(existingRow?.opens) || 0) + (Number(delta.opens) || 0);
+  let started = (Number(existingRow?.started) || 0) + (delta.matchStart ? 1 : 0);
   let games = Number(existingRow?.games) || 0;
   let playSec = Number(existingRow?.play_sec ?? existingRow?.playSec) || 0;
 
   data.uniquePlayers += Number(delta.newPlayer) || 0;
   data.uniqueIps += Number(delta.newIp) || 0;
+  data.pwaOpens += Number(delta.pwaOpen) || 0;
   data.roomsCreated += Number(delta.roomsCreated) || 0;
   data.roomsJoined += Number(delta.roomsJoined) || 0;
 
@@ -95,18 +110,37 @@ export function applyStatsDelta(existingRow = {}, delta = {}) {
   if (delta.matchStart) {
     const bucket = delta.matchStart === 'bots' ? data.bots : data.mp;
     bucket.started = (Number(bucket.started) || 0) + 1;
+    if (delta.settings && typeof delta.settings === 'object') {
+      const s = delta.settings;
+      if (s.mistakeMode) incNested(data.settings, 'mistakeMode', String(s.mistakeMode));
+      if (s.stackDraw !== undefined) {
+        incNested(data.settings, 'stackDraw', s.stackDraw ? 'on' : 'off');
+      }
+      if (s.turnTimeout !== undefined) {
+        incNested(data.settings, 'turnTimeout', String(s.turnTimeout));
+      }
+      if (s.startingCards !== undefined) {
+        incNested(data.settings, 'startingCards', String(s.startingCards));
+      }
+    }
   }
 
   if (delta.matchEnd) {
-    const { mode, status, durationSec, playerCount } = delta.matchEnd;
+    const { mode, status, durationSec, playerCount, humanWon } = delta.matchEnd;
     const dur = Math.max(0, Math.round(Number(durationSec) || 0));
     const cnt = Math.max(0, Math.round(Number(playerCount) || 0));
     games += 1;
     playSec += dur;
 
     const bucket = mode === 'bots' ? data.bots : data.mp;
-    if (status === 'finished') bucket.finished = (Number(bucket.finished) || 0) + 1;
-    else bucket.abandoned = (Number(bucket.abandoned) || 0) + 1;
+    if (status === 'finished') {
+      bucket.finished = (Number(bucket.finished) || 0) + 1;
+      if (mode === 'bots' && humanWon) {
+        bucket.humanWins = (Number(bucket.humanWins) || 0) + 1;
+      }
+    } else {
+      bucket.abandoned = (Number(bucket.abandoned) || 0) + 1;
+    }
 
     bucket.sec = (Number(bucket.sec) || 0) + dur;
     bucket.min = roundTo(bucket.sec / 60, 2);
@@ -126,12 +160,13 @@ export function applyStatsDelta(existingRow = {}, delta = {}) {
     }
   }
 
-  return { opens, games, playSec, data };
+  return { opens, started, games, playSec, data };
 }
 
 function hasAnyDelta(delta = {}) {
   return Boolean(
     delta.opens ||
+      delta.pwaOpen ||
       delta.newPlayer ||
       delta.newIp ||
       delta.roomsCreated ||
@@ -165,19 +200,20 @@ export function createStatsUpdater({ db = defaultDb, getStatsTz = () => config.s
             [day]
           );
           const res = await client.query(
-            'SELECT day, opens, games, play_sec, data FROM stats WHERE day = $1::text FOR UPDATE;',
+            'SELECT day, opens, started, games, play_sec, data FROM stats WHERE day = $1::text FOR UPDATE;',
             [day]
           );
           const next = applyStatsDelta(res?.rows?.[0] || {}, delta);
           await client.query(
             `UPDATE stats
              SET opens = $2::integer,
-                 games = $3::integer,
-                 play_sec = $4::bigint,
-                 data = $5::jsonb,
+                 started = $3::integer,
+                 games = $4::integer,
+                 play_sec = $5::bigint,
+                 data = $6::jsonb,
                  updated_at = NOW()
              WHERE day = $1::text;`,
-            [day, next.opens, next.games, next.playSec, JSON.stringify(next.data)]
+            [day, next.opens, next.started, next.games, next.playSec, JSON.stringify(next.data)]
           );
         }
       };
@@ -199,6 +235,7 @@ export function createStatsUpdater({ db = defaultDb, getStatsTz = () => config.s
     eventType,
     deviceType = null,
     countryCode = null,
+    pwa = false,
     newPlayerToday = false,
     newPlayerTotal = false,
     newIpToday = false,
@@ -206,14 +243,16 @@ export function createStatsUpdater({ db = defaultDb, getStatsTz = () => config.s
   }) {
     if (!db.isDbEnabled()) return;
     const opens = eventType === 'app_open' ? 1 : 0;
+    const pwaOpen = eventType === 'app_open' && pwa ? 1 : 0;
     const roomsCreated = eventType === 'room_create' ? 1 : 0;
     const roomsJoined = eventType === 'room_join' ? 1 : 0;
+    const allowEnv = eventType === 'app_open' || newPlayerTotal;
     const device =
-      eventType === 'app_open' && deviceType && deviceType !== 'unknown'
+      allowEnv && deviceType && deviceType !== 'unknown'
         ? String(deviceType).slice(0, 32)
         : null;
     const country =
-      eventType === 'app_open' && countryCode && countryCode !== 'LOCAL'
+      allowEnv && countryCode && countryCode !== 'LOCAL'
         ? String(countryCode).slice(0, 16)
         : null;
 
@@ -222,6 +261,7 @@ export function createStatsUpdater({ db = defaultDb, getStatsTz = () => config.s
         day: statDate,
         delta: {
           opens,
+          pwaOpen,
           newPlayer: newPlayerToday ? 1 : 0,
           newIp: newIpToday ? 1 : 0,
           roomsCreated,
@@ -234,6 +274,7 @@ export function createStatsUpdater({ db = defaultDb, getStatsTz = () => config.s
         day: TOTAL_STAT_KEY,
         delta: {
           opens,
+          pwaOpen,
           newPlayer: newPlayerTotal ? 1 : 0,
           newIp: newIpTotal ? 1 : 0,
           roomsCreated,
@@ -245,12 +286,12 @@ export function createStatsUpdater({ db = defaultDb, getStatsTz = () => config.s
     ]);
   }
 
-  async function recordMatchStartStats({ statDate = statDateFor(), mode }) {
+  async function recordMatchStartStats({ statDate = statDateFor(), mode, settings = null }) {
     if (!db.isDbEnabled()) return;
     const matchStart = mode === 'bots' ? 'bots' : 'multiplayer';
     await applyStatsMutations([
-      { day: statDate, delta: { matchStart } },
-      { day: TOTAL_STAT_KEY, delta: { matchStart } }
+      { day: statDate, delta: { matchStart, settings } },
+      { day: TOTAL_STAT_KEY, delta: { matchStart, settings } }
     ]);
   }
 
@@ -260,17 +301,20 @@ export function createStatsUpdater({ db = defaultDb, getStatsTz = () => config.s
     status = 'finished',
     durationSeconds = 0,
     playerCount = 0,
-    includeStart = false
+    humanWon = false,
+    includeStart = false,
+    settings = null
   }) {
     if (!db.isDbEnabled()) return;
     const cleanMode = mode === 'bots' ? 'bots' : 'multiplayer';
     const delta = {
-      ...(includeStart ? { matchStart: cleanMode } : {}),
+      ...(includeStart ? { matchStart: cleanMode, settings } : {}),
       matchEnd: {
         mode: cleanMode,
         status: status === 'abandoned' ? 'abandoned' : 'finished',
         durationSec: durationSeconds,
-        playerCount
+        playerCount,
+        humanWon: Boolean(humanWon)
       }
     };
     await applyStatsMutations([

@@ -1,6 +1,8 @@
-import { getClientId } from '@/utils/storage.js';
+import { getClientId, readStorage, removeStorage, writeStorage } from '@/utils/storage.js';
 
 const TELEMETRY_URL = '/api/telemetry';
+const PENDING_BOT_KEY = 'pendingBotMatch';
+const SESSION_OPEN_KEY = 'uno:appOpenSent';
 let appOpenSent = false;
 
 export function createUuid() {
@@ -17,6 +19,10 @@ export function createUuid() {
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function isAutomatedBrowser() {
+  return typeof navigator !== 'undefined' && Boolean(navigator.webdriver);
 }
 
 function getClientContext() {
@@ -43,7 +49,7 @@ function getClientContext() {
 }
 
 function sendTelemetry(payload, { beacon = false } = {}) {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || isAutomatedBrowser()) return;
   let body;
   try {
     body = JSON.stringify({
@@ -77,8 +83,40 @@ function sendTelemetry(payload, { beacon = false } = {}) {
   }
 }
 
+export function flushPendingBotMatch() {
+  const pending = readStorage(PENDING_BOT_KEY, null);
+  if (!pending?.matchId) return;
+  removeStorage(PENDING_BOT_KEY);
+  const startedAt = Number(pending.startedAt) || Date.now();
+  const lastSeenAt = Math.max(startedAt, Number(pending.lastSeenAt) || startedAt);
+  const durationSec = Math.max(0, Math.round((lastSeenAt - startedAt) / 1000));
+  sendTelemetry({
+    type: 'bot_match_end',
+    matchId: pending.matchId,
+    name: pending.name,
+    nameVersion: pending.nameVersion,
+    roomSize: pending.roomSize,
+    settings: pending.settings,
+    durationSec,
+    finished: false,
+    humanWon: false,
+    endReason: 'left'
+  });
+}
+
 export function trackAppOpen({ name, nameVersion } = {}) {
+  if (isAutomatedBrowser()) return;
+  flushPendingBotMatch();
   if (appOpenSent) return;
+  try {
+    if (window.sessionStorage?.getItem(SESSION_OPEN_KEY)) {
+      appOpenSent = true;
+      return;
+    }
+    window.sessionStorage?.setItem(SESSION_OPEN_KEY, '1');
+  } catch {
+    // ignore unavailable sessionStorage
+  }
   appOpenSent = true;
   sendTelemetry({ type: 'app_open', name, nameVersion, ...getClientContext() });
 }
@@ -88,9 +126,37 @@ export function trackNameChange({ name, nameVersion }) {
   sendTelemetry({ type: 'name_change', name, nameVersion });
 }
 
-export function trackBotMatchStart({ matchId, name, nameVersion, roomSize }) {
+export function trackBotMatchStart({ matchId, name, nameVersion, roomSize, settings }) {
   if (!matchId) return;
-  sendTelemetry({ type: 'bot_match_start', matchId, name, nameVersion, roomSize, ...getClientContext() });
+  flushPendingBotMatch();
+  const now = Date.now();
+  writeStorage(PENDING_BOT_KEY, {
+    matchId,
+    startedAt: now,
+    lastSeenAt: now,
+    name,
+    nameVersion,
+    roomSize,
+    settings
+  });
+  sendTelemetry({
+    type: 'bot_match_start',
+    matchId,
+    name,
+    nameVersion,
+    roomSize,
+    settings,
+    ...getClientContext()
+  });
+}
+
+export function trackBotMatchPing({ matchId, beacon = false } = {}) {
+  if (!matchId) return;
+  const pending = readStorage(PENDING_BOT_KEY, null);
+  if (pending?.matchId === matchId) {
+    writeStorage(PENDING_BOT_KEY, { ...pending, lastSeenAt: Date.now() });
+  }
+  sendTelemetry({ type: 'bot_match_ping', matchId }, { beacon });
 }
 
 export function trackBotMatchEnd({
@@ -100,10 +166,15 @@ export function trackBotMatchEnd({
   durationSec,
   finished,
   humanWon,
+  rank = null,
+  endReason = null,
   roomSize,
+  settings = null,
   beacon = false
 }) {
   if (!matchId) return;
+  const pending = readStorage(PENDING_BOT_KEY, null);
+  if (pending?.matchId === matchId) removeStorage(PENDING_BOT_KEY);
   sendTelemetry(
     {
       type: 'bot_match_end',
@@ -113,7 +184,10 @@ export function trackBotMatchEnd({
       durationSec,
       finished: Boolean(finished),
       humanWon: Boolean(humanWon),
-      roomSize
+      ...(Number.isInteger(rank) && rank >= 1 ? { rank } : {}),
+      ...(endReason ? { endReason } : {}),
+      roomSize,
+      ...(settings ? { settings } : {})
     },
     { beacon }
   );

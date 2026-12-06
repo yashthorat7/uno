@@ -813,6 +813,11 @@ describe('roomManager', () => {
           if (settingsJson) row.settings = JSON.parse(settingsJson);
           return { rows: [], rowCount: 1 };
         }
+        if (sql.includes('DELETE FROM rooms WHERE code')) {
+          const [code] = params;
+          const deleted = rows.delete(code) ? 1 : 0;
+          return { rows: [], rowCount: deleted };
+        }
         if (sql.includes('DELETE FROM rooms')) {
           let deleted = 0;
           for (const [code, row] of rows) {
@@ -866,6 +871,9 @@ describe('roomManager', () => {
       playerCount: 0,
       roomSize: 8
     });
+
+    await store.deleteRoom(created.code);
+    expect(rows.has(created.code)).toBe(false);
 
     const hangingDb = {
       isDbEnabled: () => true,

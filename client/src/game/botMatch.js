@@ -12,7 +12,12 @@ import {
   isStackPlayable,
   sanitizeRoomSettings
 } from '@uno/shared';
-import { createUuid, trackBotMatchEnd, trackBotMatchStart } from '@/net/telemetry.js';
+import {
+  createUuid,
+  trackBotMatchEnd,
+  trackBotMatchPing,
+  trackBotMatchStart
+} from '@/net/telemetry.js';
 import { eventBus } from '@/utils/eventBus.js';
 
 const THINK_BIASES = ['aggressive', 'saver', 'balanced'];
@@ -222,9 +227,10 @@ export function createBotMatch({
     if (matchEndedLogged) return;
     matchEndedLogged = true;
     const durationSec = Math.max(0, Math.round((Date.now() - startedAtMs) / 1000));
-    const humanWon = finished
-      ? match.getSnapshotFor(playerId).podium?.[0]?.id === playerId
-      : false;
+    const podium = finished ? match.getSnapshotFor(playerId).podium : null;
+    const humanEntry = podium?.find((p) => p.id === playerId) || null;
+    const humanWon = Boolean(finished && podium?.[0]?.id === playerId);
+    const rank = humanEntry?.rank ?? null;
     trackBotMatchEnd({
       matchId,
       name: playerName || 'Panda',
@@ -232,7 +238,10 @@ export function createBotMatch({
       durationSec,
       finished,
       humanWon,
+      rank,
+      endReason: finished ? 'podium' : 'left',
       roomSize: count,
+      settings: matchSettings,
       beacon
     });
   }
@@ -465,11 +474,32 @@ export function createBotMatch({
     matchId,
     name: playerName || 'Panda',
     nameVersion: playerNameVersion,
-    roomSize: count
+    roomSize: count,
+    settings: matchSettings
   });
   const onPageHide = () => finalizeBotTelemetry({ finished: match.isOver(), beacon: true });
+  const onVisibilityChange = () => {
+    if (
+      !matchEndedLogged &&
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'hidden'
+    ) {
+      trackBotMatchPing({ matchId, beacon: true });
+    }
+  };
+  const pingTimer = setInterval(() => {
+    if (matchEndedLogged) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    trackBotMatchPing({ matchId });
+  }, 45_000);
+  pingTimer.unref?.();
+
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('beforeunload', onPageHide);
+  }
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
   }
   scheduleNextBotTurn();
 
@@ -488,8 +518,13 @@ export function createBotMatch({
       if (res) emitHumanDelta(res);
     },
     dispose: () => {
+      clearInterval(pingTimer);
       if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
         window.removeEventListener('pagehide', onPageHide);
+        window.removeEventListener('beforeunload', onPageHide);
+      }
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
       }
       finalizeBotTelemetry({ finished: match.isOver() });
       clearTimeout(botTimer);

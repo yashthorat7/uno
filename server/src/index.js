@@ -17,7 +17,9 @@ import { registerSocketHandlers } from './socketHandlers.js';
 import {
   extractClientMeta,
   handleClientTelemetry,
+  reconcileStaleMatches,
   reconcileStaleMatchesOnBoot,
+  runSafe,
   sanitizeTelemetryPayload
 } from './telemetry.js';
 import { createVoiceRoomRegistry, registerVoiceRoutes } from './voice.js';
@@ -149,5 +151,16 @@ voteManager = createVoteManager({
 registerSocketHandlers(io, roomManager, voteManager, voiceRegistry, coordinator);
 
 await hydrateActiveRooms(roomManager);
+
+const staleSweepTimer = setInterval(() => {
+  const activeMatchIds = [];
+  for (const room of roomManager.rooms.values()) {
+    if (room.status === 'playing' && room.matchId) activeMatchIds.push(room.matchId);
+  }
+  void runSafe(() =>
+    reconcileStaleMatches({ maxIdleMs: 4 * 60 * 1000, activeMatchIds })
+  );
+}, 2 * 60 * 1000);
+staleSweepTimer.unref?.();
 
 httpServer.listen(config.port);

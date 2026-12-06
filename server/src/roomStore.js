@@ -72,6 +72,14 @@ export function createRoomStore({ db = defaultDb } = {}) {
     return res?.rowCount || 0;
   }
 
+  async function deleteRoom(code) {
+    if (!db.isDbEnabled() || !code) return false;
+    const cleanCode = normalizeRoomCode(code);
+    if (!cleanCode) return false;
+    await db.query('DELETE FROM rooms WHERE code = $1::text;', [cleanCode]);
+    return true;
+  }
+
   async function hydrateActiveRooms(roomManager, { timeoutMs = HYDRATE_TIMEOUT_MS } = {}) {
     if (!db.isDbEnabled() || !roomManager?.hydrateRoom) return 0;
     let timer = null;
@@ -109,6 +117,7 @@ export function createRoomStore({ db = defaultDb } = {}) {
   return {
     saveRoom,
     touchRoom,
+    deleteRoom,
     deleteExpiredRooms,
     hydrateActiveRooms
   };
@@ -116,4 +125,5 @@ export function createRoomStore({ db = defaultDb } = {}) {
 
 const defaultRoomStore = createRoomStore();
 
-export const { saveRoom, touchRoom, deleteExpiredRooms, hydrateActiveRooms } = defaultRoomStore;
+export const { saveRoom, touchRoom, deleteRoom, deleteExpiredRooms, hydrateActiveRooms } =
+  defaultRoomStore;

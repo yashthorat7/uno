@@ -130,13 +130,13 @@ export function registerSocketHandlers(
 
     socket.on(EVENTS.ROOM_CREATE, ({ settings, profile } = {}) => {
       const meta = getSocketMeta(socket);
-      const prev = roomManager.leaveRoom(socket.id, { keepEmptyLobby: true });
+      const prev = roomManager.leaveRoom(socket.id);
       if (prev) {
         socket.leave(prev.room.code);
         activeCoordinator.finalizeDeparture(prev);
         logDepartureAsync(prev, clientId, meta);
       }
-      for (const old of roomManager.leaveRoomByPlayerId?.(clientId, { keepEmptyLobby: true }) || []) {
+      for (const old of roomManager.leaveRoomByPlayerId?.(clientId) || []) {
         activeCoordinator.finalizeDeparture(old);
         logDepartureAsync(old, clientId, meta);
       }
@@ -172,7 +172,7 @@ export function registerSocketHandlers(
       const cleanCode = normalizeRoomCode(code);
       const current = roomManager.getRoomBySocket(socket.id);
       if (current && current.room.code !== cleanCode) {
-        const prev = roomManager.leaveRoom(socket.id, { keepEmptyLobby: true });
+        const prev = roomManager.leaveRoom(socket.id);
         if (prev) {
           socket.leave(prev.room.code);
           activeCoordinator.finalizeDeparture(prev);
@@ -188,8 +188,7 @@ export function registerSocketHandlers(
       }
 
       for (const old of roomManager.leaveRoomByPlayerId?.(clientId, {
-        excludeCode: res.room.code,
-        keepEmptyLobby: true
+        excludeCode: res.room.code
       }) || []) {
         activeCoordinator.finalizeDeparture(old);
         logDepartureAsync(old, clientId, meta);
@@ -249,7 +248,7 @@ export function registerSocketHandlers(
     });
 
     socket.on(EVENTS.ROOM_LEAVE, () => {
-      const res = roomManager.leaveRoom(socket.id, { keepEmptyLobby: true });
+      const res = roomManager.leaveRoom(socket.id);
       if (!res) return;
       socket.leave(res.room.code);
       activeCoordinator.finalizeDeparture(res);
@@ -370,6 +369,7 @@ export function registerSocketHandlers(
       const found = roomManager.getRoomBySocket(socket.id);
       if (found?.room.match) {
         roomManager.touchRoomActivity?.(found.room.code);
+        telemetry.touchMatchActivity?.(found.room.matchId);
         rejectOrEmitPlay(socket, found.room, found.playerId, payload);
       }
     });
@@ -378,6 +378,7 @@ export function registerSocketHandlers(
       const found = roomManager.getRoomBySocket(socket.id);
       if (found?.room.match) {
         roomManager.touchRoomActivity?.(found.room.code);
+        telemetry.touchMatchActivity?.(found.room.matchId);
         rejectOrEmitPlay(socket, found.room, found.playerId, payload);
       }
     });
@@ -386,6 +387,7 @@ export function registerSocketHandlers(
       const found = roomManager.getRoomBySocket(socket.id);
       if (!found?.room.match) return;
       roomManager.touchRoomActivity?.(found.room.code);
+      telemetry.touchMatchActivity?.(found.room.matchId);
       const res = found.room.match.draw(found.playerId);
       if (res) activeCoordinator.emitDelta(found.room, res);
     });
@@ -394,6 +396,7 @@ export function registerSocketHandlers(
       const found = roomManager.getRoomBySocket(socket.id);
       if (!found?.room.match) return;
       roomManager.touchRoomActivity?.(found.room.code);
+      telemetry.touchMatchActivity?.(found.room.matchId);
       const res = found.room.match.pass(found.playerId);
       if (res) activeCoordinator.emitDelta(found.room, res);
     });
@@ -402,6 +405,7 @@ export function registerSocketHandlers(
       const found = roomManager.getRoomBySocket(socket.id);
       if (!found?.room.match) return;
       roomManager.touchRoomActivity?.(found.room.code);
+      telemetry.touchMatchActivity?.(found.room.matchId);
       const res = found.room.match.callUno(found.playerId);
       if (!res) return;
       if (res.kind === 'uno') {
@@ -423,6 +427,7 @@ export function registerSocketHandlers(
       const found = roomManager.getRoomBySocket(socket.id);
       if (!found?.room.match) return;
       roomManager.touchRoomActivity?.(found.room.code);
+      telemetry.touchMatchActivity?.(found.room.matchId);
       const res = found.room.match.catchUno(found.playerId);
       if (res) activeCoordinator.emitDelta(found.room, res);
     });

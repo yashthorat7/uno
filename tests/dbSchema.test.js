@@ -87,6 +87,9 @@ describe('database pool & flat schema bootstrap', () => {
     expect(joined).toContain('CREATE TABLE IF NOT EXISTS games');
     expect(joined).toContain('CREATE TABLE IF NOT EXISTS logs');
     expect(joined).toContain('CREATE TABLE IF NOT EXISTS stats');
+    expect(joined).toContain('host TEXT');
+    expect(joined).toContain('last_seen_at TIMESTAMPTZ');
+    expect(joined).toContain('started INTEGER NOT NULL DEFAULT 0');
     expect(joined).toContain('GENERATED ALWAYS AS (ROUND(play_sec / 60.0, 2)) STORED');
     expect(joined).not.toContain('CREATE SCHEMA');
     expect(joined).not.toContain('logs.');
@@ -178,7 +181,15 @@ describe('database pool & flat schema bootstrap', () => {
       async query(sql) {
         queries.push(sql);
         return {
-          rows: [{ has_schemas: false, has_legacy_rooms: false, needs_players_ip: false }],
+          rows: [
+            {
+              has_schemas: false,
+              has_legacy_rooms: false,
+              needs_players_ip: false,
+              needs_v3_games: false,
+              needs_v3_stats: false
+            }
+          ],
           rowCount: 1
         };
       }
