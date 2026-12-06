@@ -14,11 +14,8 @@ import { readStorage, writeStorage } from '@/utils/storage.js';
 
 const PROFILE_KEY = 'profile';
 
-const isMobile =
-  typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-
 const DEFAULT_SETTINGS = {
-  gyro: isMobile,
+  gyro: false,
   sfx: true,
   graphics: 'med'
 };

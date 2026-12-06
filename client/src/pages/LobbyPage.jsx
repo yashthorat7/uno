@@ -4,6 +4,7 @@ import { CheckIcon, InfoIcon, ShareIcon } from '@/components/icons/index.js';
 import { LobbyBackdrop } from '@/components/layout/LobbyBackdrop.jsx';
 import { HeaderBar, PageShell } from '@/components/layout/PageShell.jsx';
 import { PushButton } from '@/components/ui/PushButton.jsx';
+import { PwaInstallModal } from '@/components/ui/PwaInstallModal.jsx';
 import { useCyclingDots } from '@/hooks/useCyclingDots.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
 import { requestGameFullscreen } from '@/utils/fullscreen.js';
@@ -393,6 +394,7 @@ export function LobbyPage({ onOpenClothes, initialTheme }) {
         playerCount={seats.length}
         onChange={updateLiveSettings}
       />
+      <PwaInstallModal active={!modalOpen} />
     </div>
   );
 }

@@ -30,8 +30,13 @@ describe('profile & settings persistence', () => {
   });
 
   it('persists graphics, sfx, gyro, and roomPrefs across store reloads', async () => {
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Mobile Safari/537.36'
+    });
     const raw = setupStorageGlobals();
     const { useProfileStore } = await import('../client/src/store/useProfileStore.js');
+
+    expect(useProfileStore.getState().settings.gyro).toBe(false);
 
     useProfileStore.getState().updateSettings({ graphics: 'high', sfx: false, gyro: true });
     useProfileStore.getState().updateRoomPrefs({
