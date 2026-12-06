@@ -5,7 +5,7 @@
 </a>
 
 <p>
-  <a href="https://github.com/yashthorat7/uno/stargazers"><strong>⭐ Star on GitHub</strong></a> to support <strong>UNO</strong>, a warm, cozy 3D card room built for <strong>2 to 10 family members and friends</strong> to customize playful avatars, talk over live voice chat, and throw cards across the rug together.
+  ⭐ <a href="https://github.com/yashthorat7/uno/stargazers"><strong>Star on GitHub</strong></a> to support <strong>UNO</strong>, a warm, cozy 3D card room built for <strong>2 to 10 family members and friends</strong> to customize playful avatars, talk over live voice chat, and throw cards across the rug together.
 </p>
 
 <p>
@@ -38,7 +38,7 @@
 </p>
 
 <p align="center">
-  ⚠️ <strong>Caution:</strong> UNO is not my original game and I do not own or hold copyright to UNO. This is purely a fun, non-commercial practice project built to learn and play with friends and family, with no intention of making money from it.
+  ⚠️ <strong>Caution:</strong> UNO is not my original game and I do not own or hold copyright to UNO. This is purely a fun, <strong>non-commercial practice project</strong> built to learn and play with friends and family, with no intention of making money from it.
 </p>
 
 ---
@@ -57,19 +57,19 @@
   <img src="shared/readme-images/bento-twin.webp" alt="Play matching twin cards all at once" width="258" /> &nbsp; <img src="shared/readme-images/bento-uno.webp" alt="Call UNO early or catch sleepy friends" width="258" /> &nbsp; <img src="shared/readme-images/bento-bots.webp" alt="Practice solo anytime against smart bots" width="258" />
 </p>
 
-- Spin up a private room in one tap and drop a 5-letter code or a WhatsApp invite link straight into the family group chat.
-- Spot your 3 most recent rooms on the Join screen with live status squares showing who is waiting in the lobby or already playing.
-- Drag seats around the lobby circle to sit beside your favorite people, or let the room shuffle everyone automatically.
-- Pick Strict rules for classic play, forgiving Free-Form where a mistake draws two cards, or Full Freedom where friends vote `+2` penalties on each other.
-- Stack `+2` and `+4` draws across turns to build hilarious tension while the shoe quietly scales to one or two full decks for larger circles.
-- Toggle 15s, 30s, or 45s turn timers to keep fast-paced rounds moving, or leave timers off for relaxed late-night conversations.
-- Tap the discard pile anytime to browse turn-grouped move history with mini pictorial UNO cards showing plays, wild picks, skips, and catches.
-- Celebrate top three finishers with gold, silver, and bronze 3D paper crowns on the podium while everyone votes out idle seats or jumps into a rematch.
-- Switch smoothly between Eco for long battery life, Med for the full textured living room, and High for warm lamp bloom, fireplace embers, and dust motes.
-- Hear crisp procedural Web Audio card snaps paired with gentle mobile haptics, all toggleable from the top-right corner.
-- Install UNO straight onto your phone or desktop home screen as a lightweight PWA so game night opens fullscreen without browser bars.
-- Keep rooms alive for up to 48 hours and reclaim your exact seat automatically if mobile internet blips mid-match.
-- Jump straight in with zero sign-up or login walls, rolling from 200 cute animal names and instant outfit presets in seconds.
+- Spin up a private room in one tap and drop a **5-letter code or WhatsApp invite link** straight into the family group chat.
+- Spot your 3 most recent rooms on the Join screen with **live status squares** showing who is waiting in the lobby or already playing.
+- Drag seats around the lobby circle to sit beside your favorite people, or let the room **shuffle everyone automatically**.
+- Pick Strict rules for classic play, forgiving **Free-Form** where a mistake draws two cards, or Full Freedom where friends vote `+2` penalties on each other.
+- Stack `+2` and `+4` draws across turns to build hilarious tension while the shoe quietly scales to **one or two full decks** for larger circles.
+- Toggle 15s, 30s, or 45s turn timers to keep fast-paced rounds moving, or **leave timers off** for relaxed late-night conversations.
+- Tap the discard pile anytime to browse turn-grouped **move history with mini UNO cards** showing plays, wild picks, skips, and catches.
+- Celebrate top three finishers with **gold, silver, and bronze 3D paper crowns** on the podium while everyone votes out idle seats or jumps into a rematch.
+- Switch smoothly between **Eco, Med, and High** graphics for long battery life or warm lamp bloom, fireplace embers, and dust motes.
+- Hear crisp procedural Web Audio card snaps paired with **gentle mobile haptics**, all toggleable from the top-right corner.
+- Install UNO straight onto your phone or desktop home screen as a **lightweight PWA** so game night opens fullscreen without browser bars.
+- Keep rooms alive for up to 48 hours and **reclaim your exact seat automatically** if mobile internet blips mid-match.
+- Jump straight in with **zero sign-up or login walls**, rolling from 200 cute animal names and instant outfit presets in seconds.
 
 ---
 
@@ -81,7 +81,9 @@
   <img src="shared/readme-images/device-portrait.webp" alt="UNO Mobile View" width="140" />
 </p>
 
-On desktop, you get the full cozy living room perspective with smooth mouse parallax, hover card previews, and upward drag-to-throw controls. Tablets balance wide 4:3 circular seating with crisp card scaling and touch throws, while phones lift the shingled hand fan toward your thumb, add swipe-to-throw controls, and let you look around the circle naturally using your phone's gyroscope.
+- Enjoy the full cozy living room perspective on desktop with **smooth mouse parallax**, hover card previews, and upward drag-to-throw controls.
+- Balance wide 4:3 circular seating on tablets with **crisp card scaling** and natural touch throws across every seat.
+- Hold your hand comfortably on phones as cards **lift toward your thumb**, adding swipe-to-throw controls and **gyroscope look-around** around the circle.
 
 ---
 
@@ -96,7 +98,7 @@ pnpm install
 pnpm dev
 ```
 
-That launches both the Vite client (`http://localhost:5173`) and the Express + Socket.IO server (`http://localhost:3001`) side by side. When you want to customize ports, add optional PostgreSQL persistence, or configure a TURN relay for strict mobile networks, expand the interactive panels below.
+That launches both the Vite client (`http://localhost:5173`) and the Express + Socket.IO server (`http://localhost:3001`) side by side. Expand the panels below when you want custom ports, **optional PostgreSQL persistence**, or a TURN relay for strict mobile networks.
 
 <details>
 <summary><strong>Environment Variables (.env)</strong> (all optional, zero database needed)</summary>
@@ -111,9 +113,9 @@ METERED_TURN_DOMAIN=
 METERED_TURN_API_KEY=
 ```
 
-- Leaving `DATABASE_URL` empty runs UNO completely in memory with zero database setup. Adding a PostgreSQL connection string is optional and enables 48-hour room survival across server restarts plus match duration rollups.
+- Leaving `DATABASE_URL` empty runs UNO completely in memory with **zero database setup**. Adding PostgreSQL is optional and unlocks **48-hour room survival** across server restarts plus match duration rollups.
 - `PORT` defaults to `3001` and `STATS_TZ` defaults to `Asia/Kolkata` for daily stats rollups.
-- `METERED_TURN_DOMAIN` and `METERED_TURN_API_KEY` (or `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`) add an optional WebRTC relay fallback on top of built-in Cloudflare and Google STUN servers for strict carrier NATs.
+- `METERED_TURN_DOMAIN` and `METERED_TURN_API_KEY` (or `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`) add an optional **WebRTC relay fallback** on top of built-in Cloudflare and Google STUN servers for strict carrier NATs.
 
 </details>
 
@@ -140,7 +142,7 @@ Includes [`render.yaml`](render.yaml) for single-service Node deployment (`pnpm 
 <details>
 <summary><strong>Tech Stack, Folder Structure &amp; Engine Notes</strong></summary>
 
-UNO is built in plain ESM JavaScript (`pnpm` workspaces) with React 19, Vite 6 (`vite-plugin-pwa`), Three.js `0.174`, Zustand 5, Tailwind CSS v4, and bundled Fredoka and Archivo fonts on the client, backed by Node.js 22+, Express 4, Helmet, Compression, Socket.IO `4.8`, native WebRTC P2P voice (`Perfect Negotiation`), and optional `pg`.
+UNO is built in **plain ESM JavaScript** (`pnpm` workspaces) with React 19, Vite 6 (`vite-plugin-pwa`), Three.js `0.174`, Zustand 5, Tailwind CSS v4, and bundled Fredoka and Archivo fonts on the client, backed by Node.js 22+, Express 4, Helmet, Compression, Socket.IO `4.8`, native WebRTC P2P voice (`Perfect Negotiation`), and optional `pg`.
 
 ```text
 uno/
@@ -164,7 +166,7 @@ uno/
 └── package.json                # pnpm workspace scripts & dev tooling
 ```
 
-Both online rooms and offline bot games share the pure `unoMatch.js` engine in `@uno/shared`, while the 3D renderer keeps 60 to 120 FPS on phones using zero-GC scratch math objects, single-atlas card UVs, `InstancedMesh` opponent hands, adaptive DPR scaling, and clean WebGL disposal.
+Both online rooms and offline bot games share the pure `unoMatch.js` engine in `@uno/shared`, while the 3D renderer sustains **60 to 120 FPS on phones** using zero-GC scratch math objects, single-atlas card UVs, `InstancedMesh` opponent hands, adaptive DPR scaling, and clean WebGL disposal.
 
 </details>
 
@@ -172,6 +174,6 @@ Both online rooms and offline bot games share the pure `unoMatch.js` engine in `
 
 <div align="center">
 
-Made with love for family & friends by **[Yash Thorat](https://github.com/yashthorat7)** · **[⭐ Star this repository](https://github.com/yashthorat7/uno/stargazers)** if it brought smiles to your game night!
+Made with love for family & friends by **[Yash Thorat](https://github.com/yashthorat7)** · ⭐ **[Star this repository](https://github.com/yashthorat7/uno/stargazers)** if it brought smiles to your game night!
 
 </div>
