@@ -180,6 +180,7 @@ export function createRoomManager({
     room.matchStartedAt = null;
     room.matchLoggedEnded = false;
     room.lastConnectedAt = null;
+    room.kickedIds?.clear?.();
     room.seatMeta?.clear?.();
     return { expired: false, reset: true };
   }
@@ -275,6 +276,7 @@ export function createRoomManager({
       lastActiveAt,
       lastConnectedAt: null,
       expiresAt,
+      kickedIds: new Set(),
       ghostTimer: null
     };
 
@@ -320,6 +322,7 @@ export function createRoomManager({
       lastActiveAt: now,
       lastConnectedAt: null,
       expiresAt: now + LIMITS.ROOM_TTL_MS,
+      kickedIds: new Set(),
       ghostTimer: null
     };
 
@@ -340,6 +343,7 @@ export function createRoomManager({
 
     const playerId = playerInfo.id || socketId;
     const hostKey = sanitizeHostKey(playerInfo.hostKey);
+    if (room.kickedIds?.has(playerId)) return { error: 'Kicked from room' };
 
     let existing = room.seats.find((s) => s.id === playerId);
     if (!existing && hostKey && room.hostKey && hostKey === room.hostKey) {
@@ -548,8 +552,16 @@ export function createRoomManager({
     if (!targetId || targetId === playerId) return null;
     const target = room.seats.find((s) => s.id === targetId);
     if (!target) return null;
+    if (!room.kickedIds) room.kickedIds = new Set();
+    room.kickedIds.add(targetId);
     const res = removePlayerFromRoom(room, targetId);
     return { room, target, ...res };
+  }
+
+  function markPlayerKicked(room, targetId) {
+    if (!room || !targetId) return;
+    if (!room.kickedIds) room.kickedIds = new Set();
+    room.kickedIds.add(targetId);
   }
 
   function reorderSeats(socketId, { activeId, overId, toSlot } = {}) {
@@ -618,6 +630,7 @@ export function createRoomManager({
     room.matchId = null;
     room.matchStartedAt = null;
     room.matchLoggedEnded = false;
+    room.kickedIds?.clear?.();
     room.lastActiveAt = Date.now();
     room.lastConnectedAt = hasConnectedPlayers(room) ? null : Date.now();
 
@@ -681,6 +694,7 @@ export function createRoomManager({
     updateSettings,
     updateProfile,
     kickPlayer,
+    markPlayerKicked,
     reorderSeats,
     toggleReady,
     startMatch,

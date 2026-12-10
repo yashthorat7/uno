@@ -44,7 +44,6 @@ export function GameHud({ onCatch }) {
   const callUno = useGameStore((s) => s.callUno);
   const sendEmote = useGameStore((s) => s.sendEmote);
   const startVoteKick = useGameStore((s) => s.startVoteKick);
-  const castVote = useGameStore((s) => s.castVote);
 
   const currentRoom = useRoomStore((s) => s.currentRoom);
   const myId = useRoomStore((s) => s.myId);
@@ -108,8 +107,16 @@ export function GameHud({ onCatch }) {
     });
   }, [myId]);
 
+  const activeVotes = activeVote?.votes || (activeVote?.targetId ? [activeVote] : []);
+  const kickVotes = activeVotes.filter((v) => v.kind !== 'penalty');
+  const hasIncomingKickVote = kickVotes.some(
+    (v) => v.targetId !== myId && v.expiresAt > nowMs
+  );
+
   useEffect(() => {
-    const needVoteAnim = voiceOpen && activeVote?.expiresAt;
+    const votes = activeVote?.votes || (activeVote?.targetId ? [activeVote] : []);
+    const needVoteAnim =
+      voiceOpen && votes.some((v) => v.kind !== 'penalty' && v.expiresAt > Date.now());
     if (!hasTurnTimer && !needVoteAnim) return undefined;
     setNowMs(Date.now());
 
@@ -189,10 +196,16 @@ export function GameHud({ onCatch }) {
                 tapHaptic(6);
                 setVoiceOpen((v) => !v);
               }}
-              className={`${
+              className={`relative ${
                 voiceCall ? 'w-[30px] h-[30px]' : 'w-9 h-9'
               } shrink-0 rounded-full flex items-center justify-center text-white/85 cursor-pointer outline-none active:scale-90 transition-transform`}
             >
+              {!voiceOpen && hasIncomingKickVote && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#FF6B6B] animate-pulse"
+                />
+              )}
               {voiceCall || voiceOpen ? (
                 <ChevronDownIcon
                   className={`w-3.5 h-3.5 transition-transform duration-200 ${
@@ -209,9 +222,12 @@ export function GameHud({ onCatch }) {
             <div className="min-h-0 flex-1 flex flex-col gap-1 px-[3px] pt-1 pb-[3px] overflow-y-auto no-scrollbar">
               {opponents.map((p) => {
                 const peerMuted = Boolean(voice.mutedPeers?.[p.id]);
-                const voteOnPeer = activeVote?.targetId === p.id && activeVote.expiresAt > nowMs;
+                const voteOnPeer = kickVotes.find(
+                  (v) => v.targetId === p.id && v.expiresAt > nowMs
+                );
+                const myVotedKick = Boolean(voteOnPeer?.yesIds?.includes(myId));
                 const voteRatio = voteOnPeer
-                  ? Math.max(0, (activeVote.expiresAt - nowMs) / LIMITS.VOTE_WINDOW_MS)
+                  ? Math.max(0, (voteOnPeer.expiresAt - nowMs) / LIMITS.VOTE_WINDOW_MS)
                   : 0;
                 const voteOffset = KICK_C * (1 - voteRatio);
 
@@ -265,13 +281,17 @@ export function GameHud({ onCatch }) {
                         <button
                           type="button"
                           aria-label={`Kick ${p.name}`}
+                          aria-pressed={myVotedKick}
                           onClick={() => {
                             tapHaptic(6);
-                            if (voteOnPeer) castVote(true);
-                            else startVoteKick(p, 'kick');
+                            startVoteKick(p, 'kick');
                           }}
                           className={`relative w-[22px] h-[22px] shrink-0 rounded-full flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-colors ${
-                            voteOnPeer ? 'text-[#FF6B6B]' : 'text-white/75'
+                            myVotedKick
+                              ? 'bg-[#FF6B6B]/20 text-[#FF6B6B]'
+                              : voteOnPeer
+                                ? 'text-[#FF6B6B]'
+                                : 'text-white/75'
                           }`}
                         >
                           {voteOnPeer && (

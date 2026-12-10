@@ -174,6 +174,11 @@ export function LobbyPage({ onOpenClothes, initialTheme }) {
       if (!sess.dragging && canManualDrag && Math.hypot(dx, dy) > 5) {
         sess.dragging = true;
         justStarted = true;
+        try {
+          stageRef.current?.setPointerCapture?.(e.pointerId);
+        } catch {
+          // ignore synthetic events without capture support
+        }
         setSelectedId(null);
         tapHaptic(6);
       }

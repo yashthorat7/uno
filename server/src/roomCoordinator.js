@@ -219,6 +219,7 @@ export function createRoomCoordinator({
   function handleKickPassed(code, targetId) {
     const room = roomManager.rooms.get(code);
     if (!room) return;
+    roomManager.markPlayerKicked?.(room, targetId);
     const seat = room.seats.find((s) => s.id === targetId);
     const targetMeta = room.seatMeta?.get(targetId) || {};
     const matchId = room.matchId || null;

@@ -112,45 +112,40 @@ export function VoteKickModal() {
   const castVote = useGameStore((s) => s.castVote);
   const myId = useRoomStore((s) => s.myId);
 
-  if (!activeVote || activeVote.targetId === myId) return null;
+  const votes = activeVote?.votes || (activeVote?.targetId ? [activeVote] : []);
+  const penaltyVote = votes.find((v) => v.kind === 'penalty' && v.targetId !== myId);
+  if (!penaltyVote) return null;
 
-  const isPenalty = activeVote.kind === 'penalty';
-  const needed = activeVote.needed ?? Math.floor(activeVote.totalActive / 2) + 1;
-  const votedYes = activeVote.yesIds.includes(myId);
-  const votedNo = activeVote.noIds.includes(myId);
+  const needed = penaltyVote.needed ?? Math.floor(penaltyVote.totalActive / 2) + 1;
+  const votedYes = penaltyVote.yesIds.includes(myId);
+  const votedNo = penaltyVote.noIds.includes(myId);
 
   return (
-    <GlassModal
-      open
-      ariaLabel={isPenalty ? 'Vote Penalty' : 'Vote Kick'}
-      maxWidth="w-[min(88vw,286px)]"
-    >
+    <GlassModal open ariaLabel="Vote Penalty" maxWidth="w-[min(88vw,286px)]">
       <div className="p-4 flex flex-col items-center gap-3 text-center">
         <span className="text-[16px] font-medium text-white/95">
-          {isPenalty ? `Penalty ${activeVote.targetName}?` : `Kick ${activeVote.targetName}?`}
+          Penalty {penaltyVote.targetName}?
         </span>
         <span className="text-[13px] text-white/60 tabular-nums">
-          {activeVote.yesIds.length} / {needed}
+          {penaltyVote.yesIds.length} / {needed}
         </span>
         <div className="grid grid-cols-2 gap-2 w-full">
           <button
             type="button"
-            onClick={() => castVote(false)}
+            onClick={() => castVote(false, penaltyVote.targetId, 'penalty')}
             className={`h-10 rounded-[12px] text-[14px] font-medium cursor-pointer outline-none active:scale-95 transition-transform ${
               votedNo ? 'bg-[#1E88E5] text-white' : 'bg-white/10 text-white/85'
             }`}
           >
-            {isPenalty ? 'Allow' : 'Keep'}
+            Allow
           </button>
           <button
             type="button"
             disabled={votedYes}
-            onClick={() => castVote(true)}
-            className={`h-10 rounded-[12px] text-[14px] font-medium cursor-pointer outline-none active:scale-95 transition-transform disabled:opacity-45 ${
-              isPenalty ? 'bg-[#F7B500] text-[#1E202B]' : 'bg-[#E53935] text-white'
-            }`}
+            onClick={() => castVote(true, penaltyVote.targetId, 'penalty')}
+            className="h-10 rounded-[12px] text-[14px] font-medium cursor-pointer outline-none active:scale-95 transition-transform disabled:opacity-45 bg-[#F7B500] text-[#1E202B]"
           >
-            {isPenalty ? '+2' : 'Kick'}
+            +2
           </button>
         </div>
       </div>

@@ -474,8 +474,12 @@ export const useGameStore = create((set, get) => ({
     emitSocket(EVENTS.VOTE_START, { targetId: opponent.id, kind });
   },
 
-  castVote(approve) {
-    emitSocket(EVENTS.VOTE_CAST, { approve });
+  castVote(approve, targetId = null, kind = null) {
+    emitSocket(EVENTS.VOTE_CAST, {
+      approve,
+      ...(targetId ? { targetId } : {}),
+      ...(kind ? { kind } : {})
+    });
   },
 
   setActiveVote(activeVote) {

@@ -22,13 +22,6 @@ export function LobbySeatOverlay({
 }) {
   function startPointerSession(e, seatId, fromIndex) {
     if (e.button !== undefined && e.button !== 0) return;
-    if (canManualDrag) {
-      try {
-        stageRef.current?.setPointerCapture?.(e.pointerId);
-      } catch {
-        // ignore synthetic events without capture support
-      }
-    }
     const stageRect = stageRef.current.getBoundingClientRect();
     ptrSessionRef.current = {
       pointerId: e.pointerId,
@@ -72,9 +65,15 @@ export function LobbySeatOverlay({
         const muted = Boolean(voiceCall) && (isMe ? voice.muted : Boolean(voice.mutedPeers?.[seat.id]));
         const speaking = Boolean(voiceCall && voice.speakers[seat.id] && !muted);
         const isSelected = selectedId === seat.id && !dragState;
-        const inwardDist = Math.max(42, layout.r - layout.hitSize * 0.56 - 18);
-        const popX = Math.min(layout.w - 54, Math.max(54, layout.cx + inwardDist * pt.cos));
-        const popY = Math.min(layout.h - 28, Math.max(28, layout.cy + inwardDist * pt.sin));
+        const inwardDist = Math.max(48, layout.r - layout.hitSize * 0.56 - 18);
+        let popX = Math.min(layout.w - 54, Math.max(54, layout.cx + inwardDist * pt.cos));
+        let popY = Math.min(layout.h - 28, Math.max(28, layout.cy + inwardDist * pt.sin));
+        // keep seat popover clear of the center room code pill
+        if (Math.abs(popX - layout.cx) < 82 && Math.abs(popY - layout.cy) < 42) {
+          const outDist = layout.r + layout.hitSize * 0.54 + 26;
+          popX = Math.min(layout.w - 54, Math.max(54, layout.cx + outDist * pt.cos));
+          popY = Math.min(layout.h - 28, Math.max(28, layout.cy + outDist * pt.sin));
+        }
 
         return (
           <div key={seat.id}>

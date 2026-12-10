@@ -443,10 +443,16 @@ export function registerSocketHandlers(
       );
     });
 
-    socket.on(EVENTS.VOTE_CAST, ({ approve } = {}) => {
+    socket.on(EVENTS.VOTE_CAST, ({ approve, targetId, kind } = {}) => {
       const found = roomManager.getRoomBySocket(socket.id);
       if (!found) return;
-      voteManager.castVote(found.room, found.playerId, Boolean(approve));
+      voteManager.castVote(
+        found.room,
+        found.playerId,
+        Boolean(approve),
+        targetId || null,
+        kind || null
+      );
     });
 
     socket.on(EVENTS.AVATAR_LOOK, (payload) => {

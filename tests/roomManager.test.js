@@ -45,6 +45,9 @@ describe('roomManager', () => {
 
     const kicked = rm.kickPlayer('s1', 'u3');
     expect(kicked?.target.id).toBe('u3');
+    expect(rm.joinRoom('s3_retry', { id: 'u3', name: 'Three' }, room.code).error).toBe(
+      'Kicked from room'
+    );
     rm.updateSettings('s1', { roomSize: 2 });
     expect(room.settings.roomSize).toBe(2);
   });
