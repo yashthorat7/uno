@@ -23,12 +23,7 @@ const DEFAULT_SETTINGS = {
 function sanitizeRoomPrefs(raw = {}) {
   const sanitized = sanitizeRoomSettings(raw, DEFAULT_ROOM_SETTINGS);
   return {
-    roomSize: sanitized.roomSize,
-    startingCards: sanitized.startingCards,
-    turnTimeout: sanitized.turnTimeout,
-    seatingMode: sanitized.seatingMode,
-    mistakeMode: sanitized.mistakeMode,
-    stackDraw: sanitized.stackDraw,
+    ...sanitized,
     voiceCall:
       raw.voiceDefaulted && typeof raw.voiceCall === 'boolean'
         ? raw.voiceCall

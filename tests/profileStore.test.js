@@ -44,6 +44,8 @@ describe('profile & settings persistence', () => {
       startingCards: 9,
       turnTimeout: 30,
       mistakeMode: MISTAKE_MODES.FULL_FREEDOM,
+      showTurnRing: false,
+      skipAfterDrawPenalty: false,
       voiceCall: true
     });
 
@@ -58,6 +60,9 @@ describe('profile & settings persistence', () => {
       startingCards: 9,
       turnTimeout: 30,
       mistakeMode: MISTAKE_MODES.FULL_FREEDOM,
+      gameMode: 'custom',
+      showTurnRing: false,
+      skipAfterDrawPenalty: false,
       voiceCall: true
     });
   });

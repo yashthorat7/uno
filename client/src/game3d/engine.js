@@ -551,11 +551,13 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
     const mySeat0 = seatLayouts.find((s) => s.id === myId) || seatLayouts[0];
     const activeSeat0 = seatLayouts.find((s) => s.id === initialGame.turnSeatId) || mySeat0;
     indicators.snapPointerAngle(activeSeat0?.ringAngle ?? 0);
+    const showRing0 = useRoomStore.getState().currentRoom?.settings?.showTurnRing !== false;
     indicators.update(0, 0, {
       activeColor: initialGame.activeColor,
       direction: initialGame.direction,
       targetAngle: activeSeat0?.ringAngle ?? 0,
       gameOver: initialGame.podium.length > 0,
+      showTurnRing: showRing0,
       avatars
     });
     gazeController.update(0, 0, {
@@ -910,12 +912,14 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
       hoveringDraw: rayState.hoveringDraw
     });
 
+    const showTurnRing = useRoomStore.getState().currentRoom?.settings?.showTurnRing !== false;
     indicators.update(dt, sec, {
       activeColor: g.activeColor,
       direction: g.direction,
       targetAngle: activeSeat.ringAngle,
       activeSeatId: g.turnSeatId,
       gameOver: g.podium.length > 0,
+      showTurnRing,
       avatars
     });
 

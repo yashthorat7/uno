@@ -41,6 +41,8 @@ export function SegmentedControl({
   disabled = false,
   scrubbable = false,
   tabular = false,
+  compact = false,
+  className = '',
   ariaLabel
 }) {
   const trackRef = useRef(null);
@@ -99,7 +101,7 @@ export function SegmentedControl({
       }}
       className={`relative grid p-1 rounded-[12px] bg-[#F2F4F9] ${
         scrubbable ? 'touch-none' : ''
-      } ${scrubbing ? 'scrubbing' : ''} ${disabled ? 'pointer-events-none opacity-70' : ''}`}
+      } ${scrubbing ? 'scrubbing' : ''} ${disabled ? 'pointer-events-none opacity-70' : ''} ${className}`}
     >
       <span
         aria-hidden="true"
@@ -117,7 +119,9 @@ export function SegmentedControl({
             type="button"
             disabled={disabled || opt.disabled}
             onClick={() => !disabled && !opt.disabled && onChange(opt.value)}
-            className={`relative z-10 h-9 rounded-[9px] font-medium text-[14px] outline-none transition-colors duration-150 ${
+            className={`relative z-10 rounded-[9px] font-medium outline-none transition-colors duration-150 ${
+              compact ? 'h-8 px-2 text-[12.5px] whitespace-nowrap' : 'h-9 text-[14px]'
+            } ${
               opt.disabled ? 'cursor-not-allowed' : 'cursor-pointer'
             } ${tabular ? 'tabular-nums' : ''} ${
               on ? 'text-white' : opt.disabled ? 'text-[#1E202B]/22' : 'text-[#1E202B]/55'

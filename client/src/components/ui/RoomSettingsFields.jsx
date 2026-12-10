@@ -1,10 +1,19 @@
-import { LIMITS, MISTAKE_MODES, SEATING_MODES, TURN_TIMEOUTS } from '@uno/shared';
+import { useState } from 'react';
+import {
+  GAME_MODES,
+  LIMITS,
+  SEATING_MODES,
+  TURN_TIMEOUTS,
+  resolveGameMode
+} from '@uno/shared';
+import { LockIcon } from '@/components/icons/index.js';
 import {
   SegmentedControl,
   SettingCard,
   SliderControl,
   ToggleSwitch
 } from '@/components/ui/FormControls.jsx';
+import { RulesAccordion } from '@/components/ui/RulesAccordion.jsx';
 
 const PLAYER_OPTIONS = Array.from({ length: 9 }, (_, i) => ({
   value: i + 2,
@@ -21,10 +30,10 @@ const SEATING_OPTIONS = [
   { value: SEATING_MODES.MANUAL, label: 'Manual' }
 ];
 
-const RULE_OPTIONS = [
-  { value: MISTAKE_MODES.FREE_FORM, label: 'Free-Form', hint: 'Wrong card draws +2' },
-  { value: MISTAKE_MODES.STRICT, label: 'Strict', hint: 'Only valid cards' },
-  { value: MISTAKE_MODES.FULL_FREEDOM, label: 'Full Freedom', hint: 'Play any · Others call' }
+const GAME_MODE_OPTIONS = [
+  { value: GAME_MODES.FREE_FORM, label: 'Free-Form' },
+  { value: GAME_MODES.STRICT, label: 'Strict' },
+  { value: GAME_MODES.CUSTOM, label: 'Custom' }
 ];
 
 export function RoomSettingsFields({
@@ -36,12 +45,19 @@ export function RoomSettingsFields({
   playerCount = LIMITS.MIN_PLAYERS,
   compact = false
 }) {
-  const ruleHint = RULE_OPTIONS.find((r) => r.value === settings.mistakeMode)?.hint || '';
+  const [rulesOpen, setRulesOpen] = useState(() => settings.gameMode === GAME_MODES.CUSTOM);
+
+  const activeGameMode = settings.gameMode || resolveGameMode(settings);
   const minPlayers = inLobby ? Math.max(LIMITS.MIN_PLAYERS, playerCount) : LIMITS.MIN_PLAYERS;
   const playerOptions = PLAYER_OPTIONS.map((opt) => ({
     ...opt,
     disabled: opt.value < minPlayers
   }));
+
+  function handleGameModeSelect(mode) {
+    if (mode === GAME_MODES.CUSTOM) setRulesOpen(true);
+    onChange({ gameMode: mode });
+  }
 
   return (
     <div className="flex flex-col gap-3 w-full mland:grid mland:grid-cols-2 mland:gap-2.5">
@@ -76,7 +92,11 @@ export function RoomSettingsFields({
         />
       </SettingCard>
 
-      <div className={`grid grid-cols-1 gap-3 mland:gap-2.5 mland:col-span-2 ${!isBots ? 'sm:grid-cols-2' : ''}`}>
+      <div
+        className={`grid grid-cols-1 gap-3 mland:gap-2.5 mland:col-span-2 ${
+          !isBots ? 'sm:grid-cols-2' : ''
+        }`}
+      >
         <SettingCard label="Turn Timer" locked={readOnly} compact={compact}>
           <SegmentedControl
             ariaLabel="Turn Timer"
@@ -100,22 +120,6 @@ export function RoomSettingsFields({
         )}
       </div>
 
-      <SettingCard
-        label="Mistake Rule"
-        locked={readOnly}
-        compact={compact}
-        className="mland:col-span-2"
-        rightSlot={<span className="text-[14px] mland:text-[13px] text-[#1E202B]/50 leading-snug">{ruleHint}</span>}
-      >
-        <SegmentedControl
-          ariaLabel="Mistake Rule"
-          options={RULE_OPTIONS}
-          value={settings.mistakeMode}
-          onChange={(mistakeMode) => onChange({ mistakeMode })}
-          disabled={readOnly}
-        />
-      </SettingCard>
-
       {!isBots && (
         <ToggleSwitch
           label="Voice Call"
@@ -127,6 +131,46 @@ export function RoomSettingsFields({
           className="mland:col-span-2"
         />
       )}
+
+      <div
+        aria-disabled={readOnly || undefined}
+        className={`mland:col-span-2 flex flex-wrap items-center justify-between gap-2.5 border-2 border-[#E3E7F0] ${
+          compact
+            ? 'px-3.5 py-2.5 rounded-[16px]'
+            : 'px-4 py-3 mland:px-3.5 mland:py-2.5 rounded-[18px]'
+        } ${readOnly ? 'bg-[#F9FAFD] cursor-not-allowed' : 'bg-white'}`}
+      >
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span
+            className={`font-medium text-[16px] leading-snug ${
+              readOnly ? 'text-[#1E202B]/65' : 'text-[#1E202B]'
+            }`}
+          >
+            Game Mode
+          </span>
+          {readOnly && <LockIcon className="w-4 h-4 text-[#1E202B]/40 shrink-0" />}
+        </div>
+
+        <SegmentedControl
+          ariaLabel="Game Mode"
+          options={GAME_MODE_OPTIONS}
+          value={activeGameMode}
+          onChange={handleGameModeSelect}
+          disabled={readOnly}
+          compact
+          className="shrink-0 ml-auto"
+        />
+      </div>
+
+      <RulesAccordion
+        open={rulesOpen}
+        onToggle={() => setRulesOpen((v) => !v)}
+        settings={{ ...settings, gameMode: activeGameMode }}
+        onChange={onChange}
+        readOnly={readOnly}
+        compact={compact}
+        className="mland:col-span-2"
+      />
     </div>
   );
 }

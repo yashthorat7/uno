@@ -221,11 +221,12 @@ export const useGameStore = create((set, get) => ({
           }))
       : state.opponents;
 
+    const roomSettings = useRoomStore.getState().currentRoom?.settings;
     const newlyDrawn = delta.hand ? delta.hand.filter((c) => !prevHandIds.has(c.id)) : [];
     const nextTurnSeatId = delta.turnSeatId || state.turnSeatId;
     const shouldResetTwin =
       (delta.actorId === myId && (delta.kind === 'play' || delta.kind === 'pass')) ||
-      !hasTwinPair(nextHand);
+      !hasTwinPair(nextHand, roomSettings);
 
     const turnExpiresAt =
       delta.turnExpiresAt !== undefined ? delta.turnExpiresAt : state.turnExpiresAt;
@@ -306,19 +307,20 @@ export const useGameStore = create((set, get) => ({
     const card = state.hand.find((c) => c.id === cardId);
     if (!card) return;
 
+    const roomSettings = useRoomStore.getState().currentRoom?.settings;
     const played = [card];
-    if (state.mergeTwins) {
-      const twin = state.hand.find((c) => canTwinMerge(card, c));
+    if (state.mergeTwins && roomSettings?.allowTwins !== false) {
+      const twin = state.hand.find((c) => canTwinMerge(card, c, roomSettings));
       if (twin) played.push(twin);
     }
     const cardIds = played.map((c) => c.id);
-    const roomSettings = useRoomStore.getState().currentRoom?.settings;
     const legal = isPlayLegalForSettings(
       card,
       state.discardTop,
       state.activeColor,
       state.pendingDraw,
-      roomSettings
+      roomSettings,
+      state.hand
     );
 
     const bot = activeBot();
@@ -416,13 +418,16 @@ export const useGameStore = create((set, get) => ({
 
   toggleMergeTwins() {
     const state = get();
-    if (!state.mergeTwins && (state.over || !hasTwinPair(state.hand))) return;
+    const roomSettings = useRoomStore.getState().currentRoom?.settings;
+    if (!state.mergeTwins && (state.over || !hasTwinPair(state.hand, roomSettings))) return;
     tapHaptic(6);
     set({ mergeTwins: !state.mergeTwins });
   },
 
   callUno() {
     const state = get();
+    const roomSettings = useRoomStore.getState().currentRoom?.settings;
+    if (roomSettings?.unoRule === false) return;
     const myId = useRoomStore.getState().myId;
     const eligible =
       !state.over &&
@@ -447,6 +452,7 @@ export const useGameStore = create((set, get) => ({
   },
 
   catchUno() {
+    if (useRoomStore.getState().currentRoom?.settings?.unoRule === false) return;
     tapHaptic(8);
     const bot = activeBot();
     if (bot) bot.catchUno();

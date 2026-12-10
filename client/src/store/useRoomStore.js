@@ -299,15 +299,11 @@ export const useRoomStore = create((set, get) => ({
     if (!room || room.hostId !== get().myId || !patch || typeof patch !== 'object') return;
     const minRoomSize = Math.max(LIMITS.MIN_PLAYERS, get().seats.length);
     const cur = room.settings || {};
-    const nextRoomSize =
-      patch.roomSize !== undefined
-        ? clampInt(patch.roomSize, minRoomSize, LIMITS.MAX_PLAYERS, cur.roomSize)
-        : cur.roomSize;
+    const nextSettings = sanitizeRoomSettings(patch, cur, minRoomSize);
     const nextSeats = normalizeSeatSlots(
       get().seats.map((s) => ({ ...s })),
-      nextRoomSize
+      nextSettings.roomSize
     );
-    const nextSettings = { ...cur, ...patch, roomSize: nextRoomSize };
     set({
       seats: nextSeats,
       currentRoom: {
@@ -315,7 +311,7 @@ export const useRoomStore = create((set, get) => ({
         settings: nextSettings
       }
     });
-    useProfileStore.getState().updateRoomPrefs({ ...patch, roomSize: nextRoomSize });
+    useProfileStore.getState().updateRoomPrefs(nextSettings);
     emitSocket(EVENTS.ROOM_UPDATE_SETTINGS, patch);
   },
 

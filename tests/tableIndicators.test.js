@@ -386,4 +386,38 @@ describe('tableIndicators ring redesign & head badge timings', () => {
 
     indicators.dispose();
   });
+
+  it('hides the center turn ring when showTurnRing is false while preserving error flash', () => {
+    const scene = new THREE.Scene();
+    const glow = new THREE.PointLight(0xffffff, 0, 2.6, 1.3);
+    const indicators = createTableIndicators(scene, glow);
+
+    indicators.update(0.016, 0.5, {
+      activeColor: 'blue',
+      direction: 1,
+      targetAngle: 0,
+      gameOver: false,
+      showTurnRing: false,
+      avatars: []
+    });
+
+    const ringMesh = indicators.dirRingGroup.children[0];
+    const triMesh = indicators.trianglesGroup.children[0];
+    expect(indicators.dirRingGroup.visible).toBe(false);
+    expect(ringMesh.material.opacity).toBe(0);
+    expect(triMesh.material.opacity).toBe(0);
+
+    indicators.triggerRedFlash(1.2);
+    indicators.update(0.016, 0.52, {
+      activeColor: 'blue',
+      direction: 1,
+      targetAngle: 0,
+      gameOver: false,
+      showTurnRing: false,
+      avatars: []
+    });
+    expect(indicators.dirRingGroup.visible).toBe(true);
+    expect(ringMesh.material.opacity).toBeGreaterThan(0.5);
+    indicators.dispose();
+  });
 });

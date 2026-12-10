@@ -64,18 +64,22 @@ export function GameHud({ onCatch }) {
 
   const voiceCall = Boolean(currentRoom?.settings?.voiceCall);
   const isBotMatch = Boolean(currentRoom?.isBotMatch);
-  const fullFreedom = currentRoom?.settings?.mistakeMode === MISTAKE_MODES.FULL_FREEDOM;
+  const roomSettings = currentRoom?.settings;
+  const fullFreedom = roomSettings?.mistakeMode === MISTAKE_MODES.FULL_FREEDOM;
+  const unoRuleOn = roomSettings?.unoRule !== false;
+  const allowTwins = roomSettings?.allowTwins !== false;
   const isMyTurn = turnSeatId === myId && !over && podium.length === 0;
   const hasTurnTimer = turnLimit > 0 && Boolean(turnExpiresAt) && !over && podium.length === 0;
   const gameEnded = over || podium.length > 0;
   const spectating = gameEnded || hand.length === 0;
-  const showStickers = !spectating;
+  const showStickers = !spectating && (allowTwins || unoRuleOn);
   const canEmote = !gameEnded && (hand.length > 0 || opponents.length > 0);
   const canCallUno =
+    unoRuleOn &&
     !over &&
     ((hand.length === 2 && turnSeatId === myId) ||
       (hand.length === 1 && postTurnUnoId === myId && unoVulnerableId === myId));
-  const canTwin = !over && hasTwinPair(hand);
+  const canTwin = allowTwins && !over && hasTwinPair(hand, roomSettings);
 
   useEffect(() => {
     const onDown = (e) => {
@@ -429,45 +433,51 @@ export function GameHud({ onCatch }) {
 
               {showStickers && (
                 <div className="act-reveal flex flex-col gap-1 px-1 mland:col-start-1 mland:row-span-2 mland:pl-1.5 mland:pr-0.5">
-                  <button
-                    type="button"
-                    aria-label="Twin"
-                    aria-pressed={mergeTwins}
-                    onClick={() => {
-                      if (!canTwin && !mergeTwins) return;
-                      toggleMergeTwins();
-                      setActOpen(false);
-                    }}
-                    className="sticker-btn w-full h-[39px] mland:h-[38px] flex items-center justify-center cursor-pointer"
-                  >
-                    <TwinSticker />
-                  </button>
+                  {allowTwins && (
+                    <button
+                      type="button"
+                      aria-label="Twin"
+                      aria-pressed={mergeTwins}
+                      onClick={() => {
+                        if (!canTwin && !mergeTwins) return;
+                        toggleMergeTwins();
+                        setActOpen(false);
+                      }}
+                      className="sticker-btn w-full h-[39px] mland:h-[38px] flex items-center justify-center cursor-pointer"
+                    >
+                      <TwinSticker />
+                    </button>
+                  )}
 
-                  <button
-                    type="button"
-                    aria-label="Caught"
-                    onClick={() => {
-                      tapHaptic(8);
-                      setActOpen(false);
-                      onCatch?.();
-                    }}
-                    className="sticker-btn w-full h-[39px] mland:h-[38px] flex items-center justify-center cursor-pointer"
-                  >
-                    <CaughtSticker />
-                  </button>
+                  {unoRuleOn && (
+                    <>
+                      <button
+                        type="button"
+                        aria-label="Caught"
+                        onClick={() => {
+                          tapHaptic(8);
+                          setActOpen(false);
+                          onCatch?.();
+                        }}
+                        className="sticker-btn w-full h-[39px] mland:h-[38px] flex items-center justify-center cursor-pointer"
+                      >
+                        <CaughtSticker />
+                      </button>
 
-                  <button
-                    type="button"
-                    aria-label="UNO"
-                    onClick={() => {
-                      if (!canCallUno) return;
-                      callUno();
-                      setActOpen(false);
-                    }}
-                    className="sticker-btn w-full h-[39px] mland:h-[38px] flex items-center justify-center cursor-pointer"
-                  >
-                    <UnoSticker />
-                  </button>
+                      <button
+                        type="button"
+                        aria-label="UNO"
+                        onClick={() => {
+                          if (!canCallUno) return;
+                          callUno();
+                          setActOpen(false);
+                        }}
+                        className="sticker-btn w-full h-[39px] mland:h-[38px] flex items-center justify-center cursor-pointer"
+                      >
+                        <UnoSticker />
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
 

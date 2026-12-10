@@ -576,7 +576,7 @@ export function createTableIndicators(scene, wildGlowLight) {
   function update(
     dt,
     sec,
-    { activeColor, direction, targetAngle, gameOver, avatars }
+    { activeColor, direction, targetAngle, gameOver, showTurnRing = true, avatars }
   ) {
     const smoothPtr = 1 - Math.exp(-TURN_SMOOTH_RATE * dt);
     const smoothBadge = 1 - Math.exp(-9 * dt);
@@ -633,15 +633,20 @@ export function createTableIndicators(scene, wildGlowLight) {
     const shakeZ = shakeAmp > 0 ? Math.cos(ringShakePhase * 34) * shakeAmp * 0.45 : 0;
     const shakeRot = shakeAmp > 0 ? Math.sin(ringShakePhase * 52) * shakeNorm * 0.07 : 0;
 
+    dirRingGroup.visible = !gameOver && (showTurnRing || ringErrorSec > 0);
     dirRingGroup.position.set(shakeX, 0.006, PILE_Z + shakeZ);
     dirRingGroup.scale.setScalar(ringScale);
     dirRingGroup.rotation.y = pointerAngle + shakeRot;
-    ringMat.opacity = gameOver ? 0 : Math.min(0.92, 0.52 + redBlend * 0.4);
+    ringMat.opacity = gameOver
+      ? 0
+      : showTurnRing
+        ? Math.min(0.92, 0.52 + redBlend * 0.4)
+        : redBlend * 0.9;
 
     trianglesGroup.scale.set(direction, 1, 1);
     // counter parent rotation so circles glide smoothly
     trianglesGroup.rotation.y = spinAngle - pointerAngle;
-    triMat.opacity = gameOver ? 0 : 0.4;
+    triMat.opacity = gameOver || !showTurnRing ? 0 : 0.4;
 
     let activeWildAlpha = 0;
     let wildOwner = null;
