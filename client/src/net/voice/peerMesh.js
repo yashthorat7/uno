@@ -10,6 +10,64 @@ import { getLocalAudioTrack, getLocalStream } from './micStream.js';
 
 const OFFER_FALLBACK_MS = 1500;
 const ICE_DISCONNECT_RESTART_MS = 3000;
+const VOICE_MAX_BITRATE = 32000;
+
+export function tuneOpusSdp(desc) {
+  const sdp = desc?.sdp;
+  if (!sdp || !sdp.includes('opus/48000')) return desc;
+  const match = sdp.match(/a=rtpmap:(\d+)\s+opus\/48000/i);
+  if (!match) return desc;
+  const pt = match[1];
+  const fmtpRe = new RegExp(`(a=fmtp:${pt}\\s+)([^\\r\\n]+)`, 'i');
+  let nextSdp = sdp;
+  if (fmtpRe.test(sdp)) {
+    nextSdp = sdp.replace(fmtpRe, (_, prefix, params) => {
+      const additions = [];
+      if (!/minptime=/.test(params)) additions.push('minptime=10');
+      if (!/useinbandfec=/.test(params)) additions.push('useinbandfec=1');
+      if (!/usedtx=1/.test(params)) additions.push('usedtx=1');
+      if (!/stereo=/.test(params)) additions.push('stereo=0');
+      if (!/sprop-stereo=/.test(params)) additions.push('sprop-stereo=0');
+      if (!/maxaveragebitrate=/.test(params)) additions.push(`maxaveragebitrate=${VOICE_MAX_BITRATE}`);
+      return additions.length ? `${prefix}${params};${additions.join(';')}` : `${prefix}${params}`;
+    });
+  } else {
+    nextSdp = sdp.replace(
+      match[0],
+      `${match[0]}\r\na=fmtp:${pt} minptime=10;useinbandfec=1;usedtx=1;stereo=0;sprop-stereo=0;maxaveragebitrate=${VOICE_MAX_BITRATE}`
+    );
+  }
+  return { type: desc.type, sdp: nextSdp };
+}
+
+function tuneVoiceSender(sender) {
+  if (!sender || typeof sender.getParameters !== 'function' || typeof sender.setParameters !== 'function') {
+    return;
+  }
+  try {
+    const params = sender.getParameters();
+    if (!params) return;
+    if (!Array.isArray(params.encodings) || params.encodings.length === 0) {
+      params.encodings = [{}];
+    }
+    params.encodings[0].maxBitrate = VOICE_MAX_BITRATE;
+    params.encodings[0].priority = 'high';
+    params.encodings[0].networkPriority = 'high';
+    Promise.resolve(sender.setParameters(params)).catch(() => {});
+  } catch {
+    // ignore unsupported sender tuning parameters
+  }
+}
+
+function tuneVoiceReceiver(receiver) {
+  if (!receiver || typeof receiver !== 'object') return;
+  try {
+    if ('playoutDelayHint' in receiver) receiver.playoutDelayHint = 0;
+    if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = 0;
+  } catch {
+    // ignore read-only receiver timing properties
+  }
+}
 
 export function createPeerMesh({ emitSignal, getIceConfig, getSessionIds }) {
   const peers = new Map();
@@ -66,7 +124,7 @@ export function createPeerMesh({ emitSignal, getIceConfig, getSessionIds }) {
     try {
       entry.makingOffer = true;
       await pc.setLocalDescription();
-      emitSignal(peerId, { description: pc.localDescription });
+      emitSignal(peerId, { description: tuneOpusSdp(pc.localDescription) });
     } catch {
       // ignore aborted negotiation during teardown
     } finally {
@@ -99,7 +157,7 @@ export function createPeerMesh({ emitSignal, getIceConfig, getSessionIds }) {
     const track = getLocalAudioTrack();
     const localStream = getLocalStream();
     if (track && localStream) {
-      pc.addTrack(track, localStream);
+      tuneVoiceSender(pc.addTrack(track, localStream));
     } else if (isOfferer && !fromOffer) {
       pc.addTransceiver('audio', { direction: 'recvonly' });
     }
@@ -158,6 +216,7 @@ export function createPeerMesh({ emitSignal, getIceConfig, getSessionIds }) {
     };
 
     pc.ontrack = (event) => {
+      tuneVoiceReceiver(event.receiver);
       const stream = event.streams?.[0] || new MediaStream([event.track]);
       if (!entry.audioEl) {
         const el = document.createElement('audio');
@@ -225,7 +284,7 @@ export function createPeerMesh({ emitSignal, getIceConfig, getSessionIds }) {
 
         entry.isSettingRemoteAnswerPending = description.type === 'answer';
         try {
-          await pc.setRemoteDescription(description);
+          await pc.setRemoteDescription(tuneOpusSdp(description));
         } finally {
           entry.isSettingRemoteAnswerPending = false;
         }
@@ -234,7 +293,7 @@ export function createPeerMesh({ emitSignal, getIceConfig, getSessionIds }) {
 
         if (description.type === 'offer') {
           await pc.setLocalDescription();
-          emitSignal(senderId, { description: pc.localDescription });
+          emitSignal(senderId, { description: tuneOpusSdp(pc.localDescription) });
         }
       } catch {
         // ignore stale SDP during peer departure
@@ -263,8 +322,9 @@ export function createPeerMesh({ emitSignal, getIceConfig, getSessionIds }) {
       if (audioTransceiver) {
         audioTransceiver.direction = 'sendrecv';
         await audioTransceiver.sender.replaceTrack(track).catch(() => {});
+        tuneVoiceSender(audioTransceiver.sender);
       } else if (stream) {
-        entry.pc.addTrack(track, stream);
+        tuneVoiceSender(entry.pc.addTrack(track, stream));
       }
     }
   }

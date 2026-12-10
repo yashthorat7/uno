@@ -31,6 +31,7 @@ vi.mock('@/net/socket.js', () => ({
   }
 }));
 
+import { tuneOpusSdp } from '../client/src/net/voice/peerMesh.js';
 import { joinVoiceRoom, leaveVoiceRoom } from '../client/src/net/voiceClient.js';
 import { useRoomStore } from '../client/src/store/useRoomStore.js';
 
@@ -188,5 +189,44 @@ describe('voiceClient P2P WebRTC', () => {
     }));
     await joinVoiceRoom({ roomCode: 'ABCD1', playerId: 'u_a' });
     expect(useRoomStore.getState().voice.connected).toBe(true);
+  });
+
+  it('requests noise cancellation + mono speech hint on mic and injects Opus DTX + mono tuning in SDP', async () => {
+    const track = {
+      kind: 'audio',
+      readyState: 'live',
+      enabled: true,
+      contentHint: '',
+      stop: stopMock
+    };
+    navigator.mediaDevices.getUserMedia = vi.fn(async () => ({
+      getTracks: () => [track],
+      getAudioTracks: () => [track]
+    }));
+
+    await joinVoiceRoom({ roomCode: 'ABCD2', playerId: 'u_a' });
+    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledWith({
+      audio: {
+        echoCancellation: { ideal: true },
+        noiseSuppression: { ideal: true },
+        autoGainControl: { ideal: true },
+        channelCount: { ideal: 1 },
+        sampleRate: { ideal: 48000 }
+      },
+      video: false
+    });
+    expect(track.contentHint).toBe('speech');
+
+    const rawOffer = {
+      type: 'offer',
+      sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 useinbandfec=1\r\n'
+    };
+    const tuned = tuneOpusSdp(rawOffer);
+    expect(tuned.sdp).toContain('minptime=10');
+    expect(tuned.sdp).toContain('useinbandfec=1');
+    expect(tuned.sdp).toContain('usedtx=1');
+    expect(tuned.sdp).toContain('stereo=0');
+    expect(tuned.sdp).toContain('sprop-stereo=0');
+    expect(tuned.sdp).toContain('maxaveragebitrate=32000');
   });
 });
