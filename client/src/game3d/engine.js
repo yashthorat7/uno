@@ -13,6 +13,7 @@ import { eventBus } from '@/utils/eventBus.js';
 import { canBindGyroSilently } from '@/utils/gyro.js';
 import { createFriendAvatar, createPaperCap } from './avatar/avatarBuilder.js';
 import { getAvatarSharedSet } from './avatar/avatarGeos.js';
+import { createWinnerStage } from './avatar/winnerStage.js';
 import { createCardAtlas } from './cards/cardAtlas.js';
 import { createCardSystem } from './cards/cardSystem.js';
 import { PANINI_SHADER, computePaniniMetrics } from './core/panini.js';
@@ -125,7 +126,11 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   let seatLayouts = computeSeatingLayout(players, myId, currentCfg, totalSeats, circleRotation);
 
   const roomCtrl = buildCozyLivingRoom(scene);
-  const { updateSeatShadows, updateDeckShadows } = buildPropsAndShadows(scene, seatLayouts, myId);
+  const { updateSeatShadows, updateDeckShadows, setTableShadowsVisible } = buildPropsAndShadows(
+    scene,
+    seatLayouts,
+    myId
+  );
 
   let avatars = seatLayouts
     .filter((s) => s.id !== myId)
@@ -141,6 +146,36 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   const indicators = createTableIndicators(scene, wildGlowLight);
   const gazeController = createGazeController(camera);
   const emoteSystem = createEmoteSystem();
+  const winnerStage = createWinnerStage(scene, sharedGeoSet);
+  let playedWinnerFanfare = false;
+
+  function syncWinnerStage(podium = useGameStore.getState().podium) {
+    const cw = container.clientWidth || window.innerWidth || 800;
+    const ch = container.clientHeight || window.innerHeight || 600;
+    const { players: resolved } = resolvePlayers();
+    const rsSeats = useRoomStore.getState().seats || [];
+    const mergedPlayers = [...rsSeats, ...resolved];
+    const wasActive = winnerStage.isActive();
+    const nowActive = winnerStage.syncPodium(
+      podium,
+      mergedPlayers,
+      cw / Math.max(1, ch),
+      ch,
+      currentGraphics === 'high'
+    );
+    cardSystem.setTableCardsVisible(!nowActive);
+    setTableShadowsVisible(!nowActive);
+    for (const av of avatars) av.root.visible = !nowActive;
+    if (nowActive) {
+      indicators.clearWildOrbs(avatars);
+      if (!wasActive && !playedWinnerFanfare) {
+        playedWinnerFanfare = true;
+        playSound('win');
+      }
+    } else {
+      playedWinnerFanfare = false;
+    }
+  }
 
   const departedPoses = new Map();
 
@@ -296,6 +331,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
 
     const g = useGameStore.getState();
     cardSystem.syncPlayerHand(g.hand, g.mergeTwins, snap);
+    if (g.podium?.length) syncWinnerStage(g.podium);
   }
 
   let currentGraphics = useProfileStore.getState().settings.graphics || 'med';
@@ -510,6 +546,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   restoreDiscardPile(initialGame);
   cardSystem.updateOpponentFans(avatars, initialGame.opponents, true);
   syncWinnerCaps(initialGame.opponents);
+  syncWinnerStage(initialGame.podium);
   {
     const mySeat0 = seatLayouts.find((s) => s.id === myId) || seatLayouts[0];
     const activeSeat0 = seatLayouts.find((s) => s.id === initialGame.turnSeatId) || mySeat0;
@@ -602,6 +639,9 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
     if (state.opponents !== prev.opponents) {
       syncTableSeats();
     }
+    if (state.podium !== prev.podium) {
+      syncWinnerStage(state.podium);
+    }
   });
 
   const unsubs = [
@@ -624,6 +664,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
         scheduleReadyPaint();
       }
       syncWinnerCaps(snap.opponents || []);
+      syncWinnerStage(snap.podium || []);
     }),
     eventBus.on('game:play', (payload) => {
       if (!payload) return;
@@ -825,30 +866,36 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
     const headGazeReady = readyNotified && now >= gazeUnlockAt;
     if (!readyNotified) gazeController.recenter();
 
-    gazeController.update(dt, sec, {
-      dragging: readyNotified && rayState.dragging && !rayState.draggedSlotKey,
-      avatars,
-      focusSeatIdx: activeSeat.seatIndex,
-      focusSeat: activeSeat,
-      keys: readyNotified ? rayState.keys : null,
-      headGazeReady
-    });
+    if (winnerStage.isActive()) {
+      const cw = container.clientWidth || window.innerWidth || 800;
+      const ch = container.clientHeight || window.innerHeight || 600;
+      winnerStage.update(dt, sec, camera, cw / Math.max(1, ch), ch);
+    } else {
+      gazeController.update(dt, sec, {
+        dragging: readyNotified && rayState.dragging && !rayState.draggedSlotKey,
+        avatars,
+        focusSeatIdx: activeSeat.seatIndex,
+        focusSeat: activeSeat,
+        keys: readyNotified ? rayState.keys : null,
+        headGazeReady
+      });
 
-    if (headGazeReady) {
-      const curYaw = gazeController.camCtrl.yaw;
-      const curPitchDelta = gazeController.camCtrl.pitch - DEFAULT_PITCH;
-      if (
-        now - lastGazeSentAt >= GAZE_INTERVAL_MS &&
-        (Math.abs(curYaw - lastGazeYaw) >= GAZE_DEADBAND_RAD ||
-          Math.abs(curPitchDelta - lastGazePitch) >= GAZE_DEADBAND_RAD)
-      ) {
-        lastGazeSentAt = now;
-        lastGazeYaw = curYaw;
-        lastGazePitch = curPitchDelta;
-        emitVolatile(EVENTS.AVATAR_LOOK, {
-          yaw: Number(curYaw.toFixed(3)),
-          pitch: Number(curPitchDelta.toFixed(3))
-        });
+      if (headGazeReady) {
+        const curYaw = gazeController.camCtrl.yaw;
+        const curPitchDelta = gazeController.camCtrl.pitch - DEFAULT_PITCH;
+        if (
+          now - lastGazeSentAt >= GAZE_INTERVAL_MS &&
+          (Math.abs(curYaw - lastGazeYaw) >= GAZE_DEADBAND_RAD ||
+            Math.abs(curPitchDelta - lastGazePitch) >= GAZE_DEADBAND_RAD)
+        ) {
+          lastGazeSentAt = now;
+          lastGazeYaw = curYaw;
+          lastGazePitch = curPitchDelta;
+          emitVolatile(EVENTS.AVATAR_LOOK, {
+            yaw: Number(curYaw.toFixed(3)),
+            pitch: Number(curPitchDelta.toFixed(3))
+          });
+        }
       }
     }
 
@@ -875,21 +922,23 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
     emoteSystem.update(dt, avatars);
     roomCtrl.updateLights(sec, fireLight, currentGraphics);
 
-    for (const av of avatars) {
-      if (currentGraphics !== 'eco') {
-        av.upper.scale.y = 1 + Math.sin(sec * 2.1 + av.phase) * 0.018;
-      }
-      av.lean = THREE.MathUtils.lerp(av.lean, 0, 1 - Math.exp(-6 * dt));
-      av.upper.rotation.x = av.lean * 0.24;
-      av.updateArms?.(dt, sec);
+    if (!winnerStage.isActive()) {
+      for (const av of avatars) {
+        if (currentGraphics !== 'eco') {
+          av.upper.scale.y = 1 + Math.sin(sec * 2.1 + av.phase) * 0.018;
+        }
+        av.lean = THREE.MathUtils.lerp(av.lean, 0, 1 - Math.exp(-6 * dt));
+        av.upper.rotation.x = av.lean * 0.24;
+        av.updateArms?.(dt, sec);
 
-      if (av.hasCap && av.capPop < 1) {
-        av.capPop = Math.min(1, av.capPop + dt * 3.4);
-        const s =
-          av.capPop < 0.72
-            ? (1 - Math.pow(1 - av.capPop / 0.72, 3)) * 1.15
-            : THREE.MathUtils.lerp(1.15, 1, (av.capPop - 0.72) / 0.28);
-        av.capMount.scale.setScalar(Math.max(0.001, s));
+        if (av.hasCap && av.capPop < 1) {
+          av.capPop = Math.min(1, av.capPop + dt * 3.4);
+          const s =
+            av.capPop < 0.72
+              ? (1 - Math.pow(1 - av.capPop / 0.72, 3)) * 1.15
+              : THREE.MathUtils.lerp(1.15, 1, (av.capPop - 0.72) / 0.28);
+          av.capMount.scale.setScalar(Math.max(0.001, s));
+        }
       }
     }
 
@@ -917,6 +966,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
       cardSystem.dispose();
       indicators.dispose();
       emoteSystem.dispose();
+      winnerStage.dispose();
       cardAtlas.dispose();
       disposeSceneObject(scene, sharedGeoSet);
       renderer.dispose();

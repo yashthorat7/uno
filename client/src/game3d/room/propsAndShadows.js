@@ -61,7 +61,13 @@ export function buildPropsAndShadows(scene, seatLayouts = [], localId = null) {
     seatShadowInst.instanceMatrix.needsUpdate = true;
   }
 
+  function setTableShadowsVisible(visible) {
+    const show = Boolean(visible);
+    seatShadowInst.visible = show;
+    deckShadowInst.visible = show;
+  }
+
   updateDeckShadows(1);
   updateSeatShadows(seatLayouts, localId);
-  return { updateSeatShadows, updateDeckShadows };
+  return { updateSeatShadows, updateDeckShadows, setTableShadowsVisible };
 }

@@ -889,6 +889,14 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     stepCardTweens(activeTweens, dt, scene, getPlayerCardWorld);
   }
 
+  function setTableCardsVisible(visible) {
+    const show = Boolean(visible);
+    handPivot.visible = show;
+    drawPileGroup.visible = show;
+    discardGroup.visible = show;
+    oppCardsInst.visible = show;
+  }
+
   function dispose() {
     disposed = true;
     clearAnimations();
@@ -907,6 +915,7 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     setDraggedSlot,
     setDrawPilePose,
     setFraming,
+    setTableCardsVisible,
     clearAnimations,
     clearDiscardPile,
     pushDiscardCard,

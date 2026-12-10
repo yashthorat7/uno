@@ -13,7 +13,7 @@ const SWEAT_BOT = (() => {
 })();
 const TMP_SWEAT_POS = new THREE.Vector3();
 
-function resetFaceParts(rig, resetEyeScale = false) {
+export function resetFaceParts(rig, resetEyeScale = false) {
   if (!rig) return;
 
   for (let i = 0; i < rig.eyes.length; i++) {
@@ -68,7 +68,7 @@ function resetFaceParts(rig, resetEyeScale = false) {
   laughDropMat.opacity = 0;
 }
 
-function applyFaceEmote(rig, id, elapsed, mix) {
+export function applyFaceEmote(rig, id, elapsed, mix) {
   if (!rig) return;
   resetFaceParts(rig, false);
 

@@ -7,6 +7,7 @@ import { createPatternMaterial } from './avatarPatterns.js';
 import presets from './data/avatarPresets.json' with { type: 'json' };
 import { buildArticulatedArmSide, populateBody, populateLegs } from './parts/bodyParts.js';
 import { populateDynamicFace, populateFace, populateHead } from './parts/headParts.js';
+import { applyCelebrationPose } from './avatarDance.js';
 
 const UP_Y = new THREE.Vector3(0, 1, 0);
 const POLE_L = new THREE.Vector3(0.85, -0.55, -0.2).normalize();
@@ -434,6 +435,33 @@ export function buildStylizedAvatar(
     applyArmPositions(sec);
   }
 
+  function setFaceOnly(enabled) {
+    const hideBody = Boolean(enabled);
+    legsGrp.visible = !hideBody;
+    armPivot.visible = !hideBody;
+    for (const child of upperGrp.children) {
+      if (child !== headGrp && child !== armPivot) {
+        child.visible = !hideBody;
+      }
+    }
+  }
+
+  function updateCelebration(mode, sec, phase = 0) {
+    return applyCelebrationPose({
+      mode,
+      sec,
+      phase,
+      upper: upperGrp,
+      armPivot,
+      leftArm,
+      rightArm,
+      headGrp,
+      faceRig: dynamicFace.faceRig,
+      solveArmIK,
+      wristVec: TMP_WRIST
+    });
+  }
+
   applyArmPositions(0);
 
   function updatePatternMat(mesh, kind, cssHex, nextDim, side = THREE.FrontSide) {
@@ -501,6 +529,8 @@ export function buildStylizedAvatar(
     setColors,
     setCardHold,
     updateArms,
+    setFaceOnly,
+    updateCelebration,
     configKey: JSON.stringify([
       cfg.skin.s,
       cfg.head.s,

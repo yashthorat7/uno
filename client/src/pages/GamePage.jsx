@@ -4,10 +4,10 @@ import { GameHud } from '@/components/game/GameHud.jsx';
 import {
   MoveHistoryModal,
   OppActionModal,
-  PodiumModal,
   VoteKickModal,
   WildColorPicker
 } from '@/components/game/GameModals.jsx';
+import { WinnerOverlay } from '@/components/game/WinnerOverlay.jsx';
 import { CaughtSticker, UnoSticker } from '@/components/icons/index.js';
 import { Spinner } from '@/components/ui/Spinner.jsx';
 import { emitSocket } from '@/net/socket.js';
@@ -202,7 +202,7 @@ export function GamePage() {
       <MoveHistoryModal open={historyOpen} onClose={() => setHistoryOpen(false)} />
       <VoteKickModal />
       <OppActionModal opponent={oppAction} onClose={() => setOppAction(null)} />
-      <PodiumModal />
+      <WinnerOverlay />
     </main>
   );
 }
