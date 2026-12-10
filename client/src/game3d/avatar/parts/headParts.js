@@ -380,12 +380,6 @@ export function populateFace(emit, style, geos) {
   } else if (style === 15) {
     emit('face', geos.box, 0, -0.008, 0.21, 0.088, 0.026, 0.012, 0, 0, 0.12);
     emit('faceTrim', geos.box, 0, -0.008, 0.214, 0.032, 0.022, 0.008, 0, 0, 0.12);
-  } else if (style === 10) {
-    emit('face', geos.surgicalMaskShell, 0, 0, 0);
-    emit('faceTrim', geos.box, 0, -0.012, 0.214, 0.095, 0.008, 0.008);
-    [-1, 1].forEach((side) => {
-      emit('white', geos.box, side * 0.168, -0.036, 0.088, 0.007, 0.006, 0.145, 0, -side * 0.56, 0);
-    });
   } else if (style === 11) {
     emit('face', geos.oxygenCup, 0, -0.056, 0.186, 1.05, 1.05, 1.05, Math.PI / 2 - 0.16, 0, 0);
     emit('white', geos.cyl, 0, -0.048, 0.256, 0.024, 0.02, 0.024, Math.PI / 2, 0, 0);
@@ -413,11 +407,6 @@ export function populateFace(emit, style, geos) {
     emit('dark', geos.box, 0, 0.018, 0.221, 0.232, 0.036, 0.014);
     [-1, 1].forEach((side) => {
       emit('face', geos.box, side * 0.158, 0.02, 0.125, 0.012, 0.014, 0.165, 0, -side * 0.42, 0);
-    });
-  } else if (style === 21) {
-    [-1, 1].forEach((side) => {
-      emit('white', geos.cone, side * 0.118, 0.185, 0.115, 0.046, 0.088, 0.038, 0.18, 0, -side * 0.3);
-      emit('face', geos.cone, side * 0.122, 0.202, 0.118, 0.028, 0.052, 0.024, 0.18, 0, -side * 0.3);
     });
   }
 }
@@ -456,12 +445,7 @@ function getSweatTintTex() {
 
 export function populateDynamicFace(headCenterGrp, cfg, colors, mats, batched, geos) {
   const hidesEyes = isEyesHiddenByFace(cfg.face.s);
-  const hidesMouth =
-    cfg.face.s === 10 ||
-    cfg.face.s === 11 ||
-    cfg.face.s === 12 ||
-    cfg.face.s === 20 ||
-    cfg.face.s === 21;
+  const hidesMouth = cfg.face.s === 11;
 
   const skinMat = batched
     ? new THREE.MeshStandardMaterial({ color: colors.skin, roughness: 0.78, metalness: 0.02 })

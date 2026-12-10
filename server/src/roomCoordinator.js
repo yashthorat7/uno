@@ -33,7 +33,8 @@ export function createRoomCoordinator({
       roomStore.touchRoom(room.code, status, {
         incrementGames,
         settings,
-        lastActiveAt: room.lastActiveAt
+        lastActiveAt: room.lastActiveAt,
+        room
       })
     );
   }
@@ -77,6 +78,21 @@ export function createRoomCoordinator({
         playerName: result.actorName,
         color: result.activeColor
       });
+    }
+
+    if (result.winnerRank && result.actorId && room.matchId && !result.over) {
+      const winnerId = result.actorId;
+      const rank = result.winnerRank;
+      const mId = room.matchId;
+      telemetry.runSafe(() =>
+        telemetry.recordPlayerMatchFinish?.({
+          matchId: mId,
+          playerId: winnerId,
+          outcome: rank === 1 ? 'won' : 'lost',
+          rank,
+          won: rank === 1
+        })
+      );
     }
 
     if (result.over && result.podium?.length) {
@@ -176,6 +192,16 @@ export function createRoomCoordinator({
 
   function handlePlayerRemoval(room, playerId, reason = 'left') {
     syncVoiceLeave(room.code, playerId);
+    if (room.matchId && !room.matchLoggedEnded && (reason === 'left' || reason === 'kicked')) {
+      const mId = room.matchId;
+      telemetry.runSafe(() =>
+        telemetry.recordPlayerMatchFinish?.({
+          matchId: mId,
+          playerId,
+          outcome: reason
+        })
+      );
+    }
     const matchUpdate = room.match ? room.match.removePlayer(playerId, reason) : null;
     if (reason === 'kicked') {
       io.to(room.code).emit(EVENTS.PLAYER_KICKED, { playerId });

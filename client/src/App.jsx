@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PatternBackdrop } from '@/components/layout/PatternBackdrop.jsx';
 import { PushButton } from '@/components/ui/PushButton.jsx';
 import { PwaInstallModal } from '@/components/ui/PwaInstallModal.jsx';
 import { Spinner } from '@/components/ui/Spinner.jsx';
 import { useAppSession } from '@/hooks/useAppSession.js';
-import { trackAppOpen } from '@/net/telemetry.js';
+import { trackAppOpen, trackPageOpen } from '@/net/telemetry.js';
 import { AvatarPage } from '@/pages/AvatarPage.jsx';
 import { CreateRoomPage } from '@/pages/CreateRoomPage.jsx';
 import { HomePage } from '@/pages/HomePage.jsx';
@@ -48,11 +48,43 @@ export default function App() {
     return () => setPwaIdleHome(false);
   }, [isHomeScreen]);
 
+  const appOpenCalledRef = useRef(false);
+
   useEffect(() => {
-    if (tabDisplaced) return;
+    if (tabDisplaced || appOpenCalledRef.current) return;
+    appOpenCalledRef.current = true;
     const { name, nameVersion } = useProfileStore.getState();
-    trackAppOpen({ name, nameVersion });
-  }, [tabDisplaced]);
+    const initPage = autoJoinCode
+      ? '/lobby'
+      : screen === 'avatar'
+        ? '/avatar'
+        : screen === 'create'
+          ? '/create'
+          : screen === 'bots'
+            ? '/bots'
+            : screen === 'join'
+              ? '/join'
+              : '/';
+    const initRoom = autoJoinCode || (screen === 'bots' ? 'BOTS' : null);
+    trackAppOpen({ name, nameVersion, page: initPage, room: initRoom });
+  }, [tabDisplaced, autoJoinCode, screen]);
+
+  useEffect(() => {
+    if (tabDisplaced || autoJoinCode || currentRoom) return;
+    const { name, nameVersion } = useProfileStore.getState();
+    const page =
+      screen === 'avatar'
+        ? '/avatar'
+        : screen === 'create'
+          ? '/create'
+          : screen === 'bots'
+            ? '/bots'
+            : screen === 'join'
+              ? '/join'
+              : '/';
+    const room = screen === 'bots' ? 'BOTS' : null;
+    trackPageOpen({ page, room, name, nameVersion });
+  }, [tabDisplaced, autoJoinCode, currentRoom, screen]);
 
   if (tabDisplaced) {
     return (

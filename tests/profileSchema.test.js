@@ -56,33 +56,31 @@ describe('avatar and animal name randomizers', () => {
     ]);
     const faceCat = AVATAR_CATEGORIES.find((c) => c.id === 'face');
     expect(faceCat.hasNone).toBe(true);
-    expect(getCategoryStyleIds(faceCat)).toEqual([
-      0, 6, 7, 8, 9, 13, 14, 15, 10, 11, 16, 17, 18, 19, 12, 20, 21
-    ]);
+    expect(getCategoryStyleIds(faceCat)).toEqual([0, 6, 7, 8, 9, 13, 14, 15, 11, 16, 17, 18, 19]);
     expect(DEFAULT_AVATAR_CONFIG.face.s).toBe(0);
 
-    for (const legacyFace of [1, 2, 3, 4, 5]) {
+    for (const removedFace of [1, 2, 3, 4, 5, 10, 12, 20, 21]) {
       const cleaned = sanitizeAvatarConfig({
-        face: { s: legacyFace, c: '#D9536F' },
+        face: { s: removedFace, c: '#D9536F' },
         eyes: { s: 9, c: '#E53935' }
       });
       expect(cleaned.face.s).toBe(0);
       expect(cleaned.eyes).toEqual({ s: 1, c: '#1A1C24' });
     }
 
-    expect(sanitizeAvatarConfig({ face: { s: 10, c: '#226CE0' } }).face).toEqual({
-      s: 10,
-      c: '#226CE0'
+    expect(sanitizeAvatarConfig({ face: { s: 11, c: '#5CC8E8' } }).face).toEqual({
+      s: 11,
+      c: '#5CC8E8'
     });
-    expect(isEyesHiddenByFace(12)).toBe(true);
     expect(isEyesHiddenByFace(16)).toBe(true);
     expect(isEyesHiddenByFace(19)).toBe(true);
-    expect(isEyesHiddenByFace(20)).toBe(true);
-    expect(isEyesHiddenByFace(21)).toBe(true);
     expect(isEyesHiddenByFace(17)).toBe(false);
     expect(isEyesHiddenByFace(18)).toBe(false);
     expect(isEyesHiddenByFace(10)).toBe(false);
     expect(isEyesHiddenByFace(11)).toBe(false);
+    expect(isEyesHiddenByFace(12)).toBe(false);
+    expect(isEyesHiddenByFace(20)).toBe(false);
+    expect(isEyesHiddenByFace(21)).toBe(false);
     expect(isEyesHiddenByFace(0)).toBe(false);
     expect(getAvailableColors('face', 0)).toEqual([]);
     expect(getAvailableColors('head', 0)).toEqual([]);

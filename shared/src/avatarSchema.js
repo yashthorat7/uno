@@ -1,7 +1,7 @@
 import animalNames from './data/animalNames.json' with { type: 'json' };
 import catalog from './data/avatarCatalog.json' with { type: 'json' };
 
-export const AVATAR_VERSION = 2;
+export const AVATAR_VERSION = 3;
 
 const P = catalog.palettes;
 const freezeList = (list) => Object.freeze([...list]);
@@ -13,11 +13,10 @@ export const HAT_PALETTE = freezeList(P.hat);
 export const HEAD_PALETTE = mergePalettes('hair', 'hat');
 
 export const FACE_HAIR_COLORS = freezeList(P.faceHair);
-export const MASK_COLORS = freezeList(P.mask);
 export const EYEWEAR_COLORS = freezeList(P.eyewear);
 export const FACE_PROP_COLORS = freezeList(P.faceProp);
 export const OXYGEN_COLORS = freezeList(P.oxygen);
-export const FACE_PALETTE = mergePalettes('faceHair', 'mask', 'eyewear', 'faceProp', 'oxygen');
+export const FACE_PALETTE = mergePalettes('faceHair', 'eyewear', 'faceProp', 'oxygen');
 
 export const TEE_COLORS = freezeList(P.tee);
 export const HOODIE_COLORS = freezeList(P.hoodie);
@@ -98,9 +97,7 @@ const HEAD_STYLE_IDS = Object.freeze([
   0, 1, 2, 3, 4, 16, 17, 18, 5, 6, 25, 26, 27, 7, 28, 29, 8, 30, 13, 14, 19, 31, 20, 9, 21, 10, 11,
   15, 12, 22, 23, 24
 ]);
-const FACE_STYLE_IDS = Object.freeze([
-  0, 6, 7, 8, 9, 13, 14, 15, 10, 11, 16, 17, 18, 19, 12, 20, 21
-]);
+const FACE_STYLE_IDS = Object.freeze([0, 6, 7, 8, 9, 13, 14, 15, 11, 16, 17, 18, 19]);
 const BODY_STYLE_IDS = Object.freeze([
   1, 2, 11, 5, 6, 4, 8, 3, 12, 7, 9, 13, 14, 15, 16, 10
 ]);

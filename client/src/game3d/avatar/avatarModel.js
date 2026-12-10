@@ -210,10 +210,6 @@ export function buildStylizedAvatar(
   const hasLegPattern = showLegs && !ghost && (legS === 8 || legS === 12);
   const bodyPatternKind =
     showTorso && !ghost && (bodyS === 13 ? 'hawaiian' : bodyS === 14 ? 'superhero' : null);
-  const facePatternKind =
-    showHead &&
-    !ghost &&
-    (faceS === 12 ? 'spiderMask' : faceS === 20 ? 'luchadorMask' : faceS === 21 ? 'kitsuneMask' : null);
 
   if (showLegs) {
     const legsBatch = batched ? createColorBatcher() : null;
@@ -289,7 +285,6 @@ export function buildStylizedAvatar(
 
   let capY = 0.385;
   let dynamicFace = { eyeGrps: [], faceRig: null };
-  let facePatternMesh = null;
   if (showHead) {
     const headBatch = batched ? createColorBatcher() : null;
     const headEmit = createEmitter(batched, headBatch, headCenterGrp, mats, colors);
@@ -320,14 +315,6 @@ export function buildStylizedAvatar(
     if (batched) {
       const m = headBatch.buildMesh(batchMat);
       if (m) headCenterGrp.add(m);
-    }
-
-    if (facePatternKind) {
-      facePatternMesh = new THREE.Mesh(
-        geos.frontMaskGeo,
-        createPatternMaterial(facePatternKind, cfg.face.c, mutedDim, THREE.DoubleSide)
-      );
-      headCenterGrp.add(facePatternMesh);
     }
 
     if (!ghost && !mannequin) {
@@ -495,9 +482,6 @@ export function buildStylizedAvatar(
     mats.wrist.color.set(next.wrist.c).multiplyScalar(nextDim);
     mats.wristTrim.color.set(next.wrist.c).multiplyScalar(nextDim * 0.8);
 
-    if (facePatternMesh && facePatternKind) {
-      updatePatternMat(facePatternMesh, facePatternKind, next.face.c, nextDim, THREE.DoubleSide);
-    }
     if (bodyPatternMesh && bodyPatternKind) {
       updatePatternMat(bodyPatternMesh, bodyPatternKind, next.body.c, nextDim);
     }

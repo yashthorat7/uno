@@ -246,6 +246,44 @@ export function applyFaceEmote(rig, id, elapsed, mix) {
       rig.drops.laughDropR.scale.setScalar(ts);
       rig.drops.laughDropMat.opacity = (1 - loop * 0.55) * mix;
     }
+    return;
+  }
+
+  if (id === 'cry') {
+    for (let i = 0; i < rig.eyes.length; i++) {
+      const e = rig.eyes[i];
+      e.pill.visible = false;
+      e.sclera.visible = true;
+      e.sclera.scale.set(1.04, 0.94, 1);
+      e.pupil.visible = true;
+      e.pupil.position.set(0, -0.004, 0.007);
+      e.pupil.scale.set(0.86, 0.86, 1);
+      e.lidTop.visible = true;
+      e.lidTop.position.set(0, 0.029 - 0.016 * mix, 0.0115);
+      e.lidTop.rotation.z = e.side * 0.28 * mix;
+    }
+    for (let i = 0; i < rig.brows.length; i++) {
+      const b = rig.brows[i];
+      b.pivot.visible = true;
+      b.mesh.position.set(0, 0.01 * mix, 0);
+      b.mesh.rotation.set(0, 0, b.side * 0.34 * mix);
+    }
+    if (rig.mouth) {
+      rig.mouth.smile.visible = false;
+      rig.mouth.frown.visible = true;
+      rig.mouth.frown.scale.set(1.06, 0.92 + Math.abs(Math.sin(elapsed * 8)) * 0.14, 1);
+    }
+    if (rig.drops.laughDropL && rig.drops.laughDropR) {
+      const loop = (elapsed * 1.35) % 1;
+      const ts = (0.72 + Math.sin(loop * Math.PI) * 0.22) * mix;
+      rig.drops.laughDropL.visible = true;
+      rig.drops.laughDropR.visible = true;
+      rig.drops.laughDropL.position.set(0.088, -0.012 - loop * 0.056, 0.184);
+      rig.drops.laughDropR.position.set(-0.088, -0.012 - loop * 0.056, 0.184);
+      rig.drops.laughDropL.scale.setScalar(ts);
+      rig.drops.laughDropR.scale.setScalar(ts);
+      rig.drops.laughDropMat.opacity = (1 - loop * 0.45) * mix;
+    }
   }
 }
 

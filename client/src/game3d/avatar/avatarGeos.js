@@ -397,93 +397,6 @@ function makeWizardBeardGeo() {
   return geo;
 }
 
-function makeHeadShellGeo({
-  yMin,
-  yMax,
-  thMax = 0.8,
-  thickness = 0.014,
-  innerOffset = -0.002,
-  segsU = 16,
-  segsV = 10,
-  jawCurve = 0
-}) {
-  const pos = [];
-  const uv = [];
-  const idx = [];
-  const stride = segsU + 1;
-
-  const buildLayer = (isOuter) => {
-    const base = pos.length / 3;
-    for (let v = 0; v <= segsV; v++) {
-      const tv = v / segsV;
-      for (let u = 0; u <= segsU; u++) {
-        const tu = u / segsU;
-        const s = (tu - 0.5) * 2;
-        const th = s * thMax;
-        const yTop = jawCurve ? THREE.MathUtils.lerp(yMax, jawCurve, Math.pow(Math.abs(s), 1.5)) : yMax;
-        const y = THREE.MathUtils.lerp(yMin, yTop, tv);
-        const f = getHeadSurfaceFrame(y, th);
-        const edgeFade = jawCurve ? 1 - Math.pow(Math.abs(s), 2.4) * 0.65 : 1;
-        const chinBulge = jawCurve ? (1 - s * s) * (1 - tv) * 0.012 : 0;
-        const off = isOuter ? innerOffset + thickness * edgeFade + chinBulge : innerOffset;
-        const p = f.pos.addScaledVector(f.normal, off);
-        pos.push(p.x, p.y, p.z);
-        uv.push(tu, tv);
-      }
-    }
-    return base;
-  };
-
-  const frontB = buildLayer(true);
-  const backB = buildLayer(false);
-
-  for (let v = 0; v < segsV; v++) {
-    for (let u = 0; u < segsU; u++) {
-      const a = frontB + v * stride + u;
-      const b = a + 1;
-      const c = a + stride;
-      const d = c + 1;
-      idx.push(a, b, d, a, d, c);
-      const ba = backB + v * stride + u;
-      const bb = ba + 1;
-      const bc = ba + stride;
-      const bd = bc + 1;
-      idx.push(ba, bd, bb, ba, bc, bd);
-    }
-  }
-  for (let u = 0; u < segsU; u++) {
-    const ta = frontB + segsV * stride + u;
-    const tb = ta + 1;
-    const ba = backB + segsV * stride + u;
-    const bb = ba + 1;
-    idx.push(ta, tb, bb, ta, bb, ba);
-    const da = frontB + u;
-    const db = da + 1;
-    const bda = backB + u;
-    const bdb = bda + 1;
-    idx.push(da, bdb, db, da, bda, bdb);
-  }
-  for (let v = 0; v < segsV; v++) {
-    const la = frontB + v * stride;
-    const lc = la + stride;
-    const bla = backB + v * stride;
-    const blc = bla + stride;
-    idx.push(la, lc, blc, la, blc, bla);
-    const ra = frontB + v * stride + segsU;
-    const rc = ra + stride;
-    const bra = backB + v * stride + segsU;
-    const brc = bra + stride;
-    idx.push(ra, brc, rc, ra, bra, brc);
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geo.setIndex(idx);
-  geo.computeVertexNormals();
-  return geo;
-}
-
 function makeCurvedKangarooPocket() {
   const segsU = 10;
   const segsV = 5;
@@ -875,15 +788,6 @@ export function getAvatarGeos() {
     shinLSlices,
 
     eyeArc: new THREE.TorusGeometry(0.024, 0.0065, 6, 12, Math.PI * 0.85),
-    surgicalMaskShell: makeHeadShellGeo({
-      yMin: -0.142,
-      yMax: -0.008,
-      thMax: 0.66,
-      thickness: 0.011,
-      innerOffset: 0.001,
-      segsU: 12,
-      segsV: 8
-    }),
     beardShell: makePillowBeardGeo({
       thMax: 1.08,
       yBotCenter: -0.205,
@@ -903,15 +807,6 @@ export function getAvatarGeos() {
       segsV: 10
     }),
     wizardBeardFull: makeWizardBeardGeo(),
-    frontMaskGeo: makeHeadShellGeo({
-      yMin: -0.185,
-      yMax: 0.215,
-      thMax: 1.12,
-      thickness: 0.014,
-      innerOffset: 0.002,
-      segsU: 18,
-      segsV: 14
-    }),
     strap: new THREE.TorusGeometry(0.048, 0.012, 7, 12),
     shadowPlane: new THREE.PlaneGeometry(1.02, 0.88)
   };

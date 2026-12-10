@@ -272,7 +272,7 @@ export function AvatarPage({ onBack }) {
             onBack();
           }}
           centerSlot={
-            <div className="relative flex items-center justify-center gap-0.5">
+            <div className="relative min-w-0 flex items-center justify-center gap-0.5">
               <span
                 ref={measureRef}
                 aria-hidden="true"
@@ -312,7 +312,7 @@ export function AvatarPage({ onBack }) {
                 tapHaptic(10);
                 updateAvatar(createRandomAvatarConfig());
               }}
-              className="w-[46px] h-[46px] mland:w-[38px] mland:h-[38px] flex items-center justify-end text-[#1E202B] cursor-pointer outline-none active:scale-90 transition-transform duration-100"
+              className="w-[46px] h-[46px] mland:w-[38px] mland:h-[38px] shrink-0 flex items-center justify-end text-[#1E202B] cursor-pointer outline-none active:scale-90 transition-transform duration-100"
             >
               <DiceIcon className="w-6 h-6" />
             </button>

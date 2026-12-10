@@ -27,6 +27,15 @@ function applyCheerFace(faceRig, mode, sec) {
       faceRig.mouth.smile.visible = true;
     }
   }
+  if (mode === 'third') {
+    for (let i = 0; i < faceRig.eyes.length; i++) {
+      faceRig.eyes[i].pill.visible = true;
+      faceRig.eyes[i].arc.visible = false;
+    }
+    if (faceRig.mouth) {
+      faceRig.mouth.smile.visible = true;
+    }
+  }
 }
 
 export function applyCelebrationPose({
@@ -49,8 +58,17 @@ export function applyCelebrationPose({
     upper.position.y = 0.118;
     upper.scale.y = 1;
     upper.rotation.set(0, 0, 0);
-    headGrp.rotation.set(0.08 + Math.sin(t * 1.4) * 0.025, Math.sin(t * 0.9) * 0.06, 0);
-    applyFaceEmote(faceRig, Math.round(phase) % 2 === 0 ? 'sweat' : 'sus', sec, 1);
+    headGrp.rotation.set(0.14 + Math.sin(t * 1.8) * 0.03, Math.sin(t * 5.2) * 0.045, Math.sin(t * 2.1) * 0.035);
+    applyFaceEmote(faceRig, 'cry', sec, 1);
+    return true;
+  }
+
+  if (mode === 'neutral') {
+    upper.position.y = 0.118;
+    upper.scale.y = 1;
+    upper.rotation.set(0, 0, 0);
+    headGrp.rotation.set(Math.sin(t * 1.4) * 0.02, Math.sin(t * 0.9) * 0.045, 0);
+    resetFaceParts(faceRig, true);
     return true;
   }
 
@@ -58,7 +76,7 @@ export function applyCelebrationPose({
 
   if (mode === 'first') {
     const hop = Math.abs(Math.sin(t * 6.8));
-    const sway = Math.sin(t * 3.4);
+    const sway = Math.sin(t * 3.8);
     upper.position.y = 0.118 + hop * 0.036;
     upper.scale.y = 1 + Math.sin(t * 6.8) * 0.048;
     upper.rotation.set(0.04 * hop, sway * 0.22, sway * 0.14);
@@ -80,7 +98,7 @@ export function applyCelebrationPose({
     rightArm.handGrp.position.set(rx, ry, rz);
     rightArm.handGrp.rotation.set(-0.32, 0.18, -0.36 + sway * 0.2);
 
-    headGrp.rotation.set(-0.06 + Math.sin(t * 6.8) * 0.08, sway * 0.18, Math.cos(t * 3.4) * 0.11);
+    headGrp.rotation.set(-0.06 + Math.sin(t * 7.2) * 0.1, sway * 0.24, Math.cos(t * 7.2) * 0.14);
     return true;
   }
 

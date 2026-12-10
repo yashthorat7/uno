@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { trackPageOpen } from '@/net/telemetry.js';
 import { joinVoiceRoom, leaveVoiceRoom } from '@/net/voiceClient.js';
 import { AvatarPage } from '@/pages/AvatarPage.jsx';
 import { GamePage } from '@/pages/GamePage.jsx';
@@ -30,6 +31,14 @@ export function RoomSession() {
   useEffect(() => {
     if (status === 'playing') setEditingAvatar(false);
   }, [status]);
+
+  useEffect(() => {
+    if (!roomCode) return;
+    const page = status === 'playing' ? '/game' : editingAvatar ? '/avatar' : '/lobby';
+    const room = status === 'playing' && isBotMatch ? 'BOTS' : roomCode;
+    const profile = useProfileStore.getState();
+    trackPageOpen({ page, room, name: profile.name, nameVersion: profile.nameVersion });
+  }, [roomCode, status, isBotMatch, editingAvatar]);
 
   useEffect(() => {
     if (!editingAvatar || status !== 'lobby') return undefined;

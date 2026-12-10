@@ -15,152 +15,6 @@ function drawPolygon(ctx, pts) {
   ctx.closePath();
 }
 
-function paintSpiderMask(ctx, size, baseHex) {
-  ctx.fillStyle = baseHex;
-  ctx.fillRect(0, 0, size, size);
-
-  // center web hub sits near nose bridge (u=0.5, v from bottom=0.41 => y=0.59)
-  const cx = size * 0.5;
-  const cy = size * 0.59;
-  ctx.strokeStyle = '#14151D';
-  ctx.lineWidth = 2.4;
-
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + Math.cos(a) * size * 0.8, cy + Math.sin(a) * size * 0.8);
-    ctx.stroke();
-  }
-
-  for (const r of [0.11, 0.21, 0.32, 0.44, 0.58]) {
-    ctx.beginPath();
-    for (let i = 0; i <= 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      const rad = r * size * (i % 2 === 0 ? 1 : 0.94);
-      const px = cx + Math.cos(a) * rad;
-      const py = cy + Math.sin(a) * rad;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
-    ctx.stroke();
-  }
-
-  // bold angular white comic lenses aligned to eye centers (u=0.5 +- 0.144, y=0.49)
-  const eyeY = size * 0.5;
-  for (const side of [-1, 1]) {
-    const ex = cx + side * size * 0.155;
-    const pts = [
-      [ex - side * size * 0.078, eyeY + size * 0.024],
-      [ex - side * size * 0.015, eyeY - size * 0.068],
-      [ex + side * size * 0.105, eyeY - size * 0.092],
-      [ex + side * size * 0.082, eyeY + size * 0.048],
-      [ex - side * size * 0.025, eyeY + size * 0.062]
-    ];
-    drawPolygon(ctx, pts);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fill();
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = '#14151D';
-    ctx.stroke();
-  }
-}
-
-function paintLuchadorMask(ctx, size, baseHex) {
-  ctx.fillStyle = baseHex;
-  ctx.fillRect(0, 0, size, size);
-
-  const accent = baseHex.toUpperCase() === '#E59F1F' ? '#EAE6DD' : '#F4C430';
-  const cx = size * 0.5;
-
-  // forehead flame / crown stripes
-  ctx.fillStyle = accent;
-  drawPolygon(ctx, [
-    [cx, size * 0.12],
-    [cx + size * 0.065, size * 0.28],
-    [cx + size * 0.14, size * 0.2],
-    [cx + size * 0.095, size * 0.37],
-    [cx, size * 0.34],
-    [cx - size * 0.095, size * 0.37],
-    [cx - size * 0.14, size * 0.2],
-    [cx - size * 0.065, size * 0.28]
-  ]);
-  ctx.fill();
-
-  // eye trims & dark eye masks
-  const eyeY = size * 0.48;
-  for (const side of [-1, 1]) {
-    const ex = cx + side * size * 0.15;
-    ctx.beginPath();
-    ctx.ellipse(ex, eyeY, size * 0.088, size * 0.064, side * -0.18, 0, Math.PI * 2);
-    ctx.fillStyle = accent;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(ex, eyeY, size * 0.06, size * 0.042, side * -0.18, 0, Math.PI * 2);
-    ctx.fillStyle = '#181A24';
-    ctx.fill();
-  }
-
-  // mouth band trim
-  ctx.fillStyle = accent;
-  ctx.beginPath();
-  ctx.ellipse(cx, size * 0.72, size * 0.115, size * 0.048, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#181A24';
-  ctx.beginPath();
-  ctx.ellipse(cx, size * 0.72, size * 0.08, size * 0.028, 0, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function paintKitsuneMask(ctx, size, accentHex) {
-  ctx.fillStyle = '#FAF7F0';
-  ctx.fillRect(0, 0, size, size);
-
-  const cx = size * 0.5;
-  ctx.fillStyle = accentHex;
-
-  // forehead diamond
-  drawPolygon(ctx, [
-    [cx, size * 0.16],
-    [cx + size * 0.055, size * 0.25],
-    [cx, size * 0.34],
-    [cx - size * 0.055, size * 0.25]
-  ]);
-  ctx.fill();
-
-  // whisker & cheek flame markings + slanted fox eye slits
-  const eyeY = size * 0.48;
-  for (const side of [-1, 1]) {
-    const ex = cx + side * size * 0.155;
-    ctx.strokeStyle = accentHex;
-    ctx.lineWidth = 6;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(ex - side * size * 0.04, eyeY - size * 0.045);
-    ctx.lineTo(ex + side * size * 0.11, eyeY - size * 0.095);
-    ctx.stroke();
-
-    ctx.fillStyle = '#181A24';
-    drawPolygon(ctx, [
-      [ex - side * size * 0.07, eyeY + size * 0.015],
-      [ex + side * size * 0.08, eyeY - size * 0.045],
-      [ex + side * size * 0.05, eyeY + size * 0.025]
-    ]);
-    ctx.fill();
-
-    ctx.strokeStyle = accentHex;
-    ctx.lineWidth = 5;
-    for (let k = 0; k < 2; k++) {
-      const y = size * (0.63 + k * 0.055);
-      ctx.beginPath();
-      ctx.moveTo(cx + side * size * 0.14, y);
-      ctx.lineTo(cx + side * size * 0.29, y - size * 0.025);
-      ctx.stroke();
-    }
-  }
-}
-
 function paintBoxers(ctx, size, baseHex) {
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, size, size);
@@ -282,16 +136,13 @@ function getPatternCanvas(kind, hexColor) {
   const key = `${kind}|${hexColor}`;
   if (CANVAS_CACHE.has(key)) return CANVAS_CACHE.get(key);
 
-  const size = kind.includes('Mask') || kind === 'superhero' ? 256 : 128;
+  const size = kind === 'superhero' ? 256 : 128;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
 
-  if (kind === 'spiderMask') paintSpiderMask(ctx, size, hexColor);
-  else if (kind === 'luchadorMask') paintLuchadorMask(ctx, size, hexColor);
-  else if (kind === 'kitsuneMask') paintKitsuneMask(ctx, size, hexColor);
-  else if (kind === 'boxers') paintBoxers(ctx, size, hexColor);
+  if (kind === 'boxers') paintBoxers(ctx, size, hexColor);
   else if (kind === 'pajama') paintPajama(ctx, size, hexColor);
   else if (kind === 'hawaiian') paintHawaiian(ctx, size, hexColor);
   else if (kind === 'superhero') paintSuperhero(ctx, size, hexColor);

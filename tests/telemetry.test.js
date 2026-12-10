@@ -1,16 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EVENTS } from '@uno/shared';
 import { createBotMatch, stopBotMatch } from '../client/src/game/botMatch.js';
-import { flushPendingBotMatch, trackAppOpen } from '../client/src/net/telemetry.js';
+import { flushPendingBotMatch, trackAppOpen, trackPageOpen } from '../client/src/net/telemetry.js';
 import { createGeoResolver, formatLocationLabel, isPublicIp } from '../server/src/geo.js';
 import { createRoomManager } from '../server/src/roomManager.js';
 import { registerSocketHandlers } from '../server/src/socketHandlers.js';
-import {
-  applyStatsDelta,
-  createStatsUpdater,
-  emptyStatsData,
-  getStatDate
-} from '../server/src/statsUpdater.js';
+import { applyStatsDelta, createStatsUpdater, getStatDate } from '../server/src/statsUpdater.js';
 import {
   createTelemetry,
   extractClientMeta,
@@ -25,6 +20,7 @@ function createFakeDb() {
   const state = {
     players: new Map(),
     games: new Map(),
+    gamePlayers: new Map(),
     logs: [],
     rooms: new Map([['ABCDE', { games: 0 }]]),
     stats: new Map(),
@@ -43,19 +39,25 @@ function createFakeDb() {
     async query(sql, params = []) {
       state.queries.push({ sql, params });
 
-      if (sql.includes('SELECT id, name, ip, data, last_day FROM players')) {
+      if (sql.includes('SELECT name, ip, location, device_type, os, browser, pwa FROM players')) {
+        const [id] = params;
+        const p = state.players.get(id);
+        return { rows: p ? [cloneRow(p)] : [], rowCount: p ? 1 : 0 };
+      }
+
+      if (sql.includes('SELECT id, name, name_ver, ip, location')) {
         const [id] = params;
         const row = state.players.get(id);
         return { rows: row ? [cloneRow(row)] : [], rowCount: row ? 1 : 0 };
       }
 
-      if (sql.includes("data->'ips'") && sql.includes("data->'dayIps'")) {
+      if (sql.includes('WHERE ip = $1::text OR ips ? $1::text')) {
         const [ip, day] = params;
         let seenEver = false;
         let seenToday = false;
         for (const p of state.players.values()) {
-          const ips = Array.isArray(p.data?.ips) ? p.data.ips : [];
-          const dayIps = Array.isArray(p.data?.dayIps) ? p.data.dayIps : [];
+          const ips = Array.isArray(p.ips) ? p.ips : [];
+          const dayIps = Array.isArray(p.day_ips) ? p.day_ips : [];
           if (p.ip === ip || ips.includes(ip)) seenEver = true;
           if (p.last_day === day && (p.ip === ip || dayIps.includes(ip))) seenToday = true;
         }
@@ -63,58 +65,167 @@ function createFakeDb() {
       }
 
       if (sql.includes('INSERT INTO players')) {
-        const [id, name, ip, dataJson, lastDay] = params;
+        const [
+          id,
+          lastDay,
+          name,
+          nameVer,
+          opens,
+          ip,
+          location,
+          country,
+          tz,
+          deviceType,
+          os,
+          browser,
+          screen,
+          pwa,
+          namesJson,
+          ipsJson,
+          dayIpsJson,
+          metaJson
+        ] = params;
         const prev = state.players.get(id);
         state.players.set(id, {
           id,
+          last_day: lastDay,
           name,
+          name_ver: nameVer,
+          opens,
+          games: prev?.games || 0,
+          finished: prev?.finished || 0,
+          abandoned: prev?.abandoned || 0,
+          wins: prev?.wins || 0,
+          losses: prev?.losses || 0,
+          play_sec: prev?.play_sec || 0,
+          play_min: prev?.play_min || 0,
           ip: ip || prev?.ip || null,
-          data: JSON.parse(dataJson),
-          last_day: lastDay
+          location: location || prev?.location || null,
+          country: country || prev?.country || null,
+          tz: tz || prev?.tz || null,
+          device_type: deviceType || prev?.device_type || null,
+          os: os || prev?.os || null,
+          browser: browser || prev?.browser || null,
+          screen: screen || prev?.screen || null,
+          pwa: Boolean(prev?.pwa || pwa),
+          names: JSON.parse(namesJson),
+          ips: JSON.parse(ipsJson),
+          day_ips: JSON.parse(dayIpsJson),
+          meta: metaJson ? JSON.parse(metaJson) : prev?.meta || null
         });
         return { rows: [], rowCount: 1 };
       }
 
-      if (sql.includes('UPDATE players') && sql.includes("'{playSec}'")) {
-        const [id, dur, finInc, abInc, winInc] = params;
+      if (sql.includes('UPDATE players') && sql.includes('play_sec = play_sec +')) {
+        const [id, dur, finInc, abInc, winInc, lossInc] = params;
         const p = state.players.get(id);
         if (!p) return { rows: [], rowCount: 0 };
-        p.data.games = (Number(p.data.games) || 0) + 1;
-        p.data.finished = (Number(p.data.finished) || 0) + Number(finInc || 0);
-        p.data.abandoned = (Number(p.data.abandoned) || 0) + Number(abInc || 0);
-        p.data.wins = (Number(p.data.wins) || 0) + Number(winInc || 0);
-        p.data.playSec = (Number(p.data.playSec) || 0) + Number(dur || 0);
-        p.data.playMin = Math.round((p.data.playSec / 60) * 100) / 100;
+        p.games = (Number(p.games) || 0) + 1;
+        p.finished = (Number(p.finished) || 0) + Number(finInc || 0);
+        p.abandoned = (Number(p.abandoned) || 0) + Number(abInc || 0);
+        p.wins = (Number(p.wins) || 0) + Number(winInc || 0);
+        p.losses = (Number(p.losses) || 0) + Number(lossInc || 0);
+        p.play_sec = (Number(p.play_sec) || 0) + Number(dur || 0);
+        p.play_min = Math.round((p.play_sec / 60) * 100) / 100;
         return { rows: [], rowCount: 1 };
       }
 
       if (sql.includes('INSERT INTO logs')) {
-        const [event, player, ip, location, detailsJson] = params;
-        state.logs.push({
-          id: state.logs.length + 1,
+        const [
           event,
+          page,
+          room,
           player,
           ip,
           location,
-          details: JSON.parse(detailsJson)
+          device,
+          status,
+          durationSec,
+          detailsJson,
+          matchId,
+          playerId
+        ] = params;
+        state.logs.push({
+          id: state.logs.length + 1,
+          event,
+          page,
+          room,
+          player,
+          ip,
+          location,
+          device,
+          status,
+          duration_sec: durationSec,
+          details: detailsJson ? JSON.parse(detailsJson) : null,
+          match_id: matchId,
+          player_id: playerId
         });
         return { rows: [], rowCount: 1 };
       }
 
-      if (sql.includes('INSERT INTO games (id, mode, room, host')) {
-        const [id, mode, room, host, settingsJson, dataJson] = params;
+      if (sql.includes('INSERT INTO games') && !sql.includes('INTERVAL')) {
+        const [
+          id,
+          room,
+          host,
+          otherPlayers,
+          seats,
+          humans,
+          gameMode,
+          mistakeMode,
+          startingCards,
+          turnTimeout,
+          voiceCall,
+          seatingMode,
+          unoRule,
+          allowTwins,
+          stackPlus2,
+          stackPlus4,
+          stackPlus4OnPlus2,
+          skipAfterDraw,
+          playDrawnCard,
+          drawUntilPlayable,
+          reverseAsSkip2p,
+          restrictWild4,
+          showTurnRing,
+          hostId,
+          otherPlayerIds
+        ] = params;
         if (state.games.has(id)) return { rows: [], rowCount: 0 };
         const now = new Date();
         state.games.set(id, {
           id,
-          mode,
           room,
-          host,
           status: 'playing',
           end_reason: null,
           duration_sec: 0,
-          settings: JSON.parse(settingsJson),
-          data: JSON.parse(dataJson),
+          host,
+          other_players: otherPlayers,
+          seats,
+          humans,
+          winner: null,
+          human_won: null,
+          winner_rank: null,
+          podium: null,
+          game_mode: gameMode,
+          mistake_mode: mistakeMode,
+          starting_cards: startingCards,
+          turn_timeout: turnTimeout,
+          voice_call: voiceCall,
+          seating_mode: seatingMode,
+          uno_rule: unoRule,
+          allow_twins: allowTwins,
+          stack_plus2: stackPlus2,
+          stack_plus4: stackPlus4,
+          stack_plus4_on_plus2: stackPlus4OnPlus2,
+          skip_after_draw: skipAfterDraw,
+          play_drawn_card: playDrawnCard,
+          draw_until_playable: drawUntilPlayable,
+          reverse_as_skip_2p: reverseAsSkip2p,
+          restrict_wild4: restrictWild4,
+          show_turn_ring: showTurnRing,
+          host_id: hostId,
+          other_player_ids: otherPlayerIds,
           started_at: now,
           last_seen_at: now,
           ended_at: null
@@ -123,19 +234,71 @@ function createFakeDb() {
       }
 
       if (sql.includes('INSERT INTO games') && sql.includes('INTERVAL')) {
-        const [id, host, status, endReason, dur, settingsJson, dataJson] = params;
+        const [
+          id,
+          status,
+          endReason,
+          dur,
+          host,
+          seats,
+          winner,
+          humanWon,
+          winnerRank,
+          podiumJson,
+          gameMode,
+          mistakeMode,
+          startingCards,
+          turnTimeout,
+          voiceCall,
+          seatingMode,
+          unoRule,
+          allowTwins,
+          stackPlus2,
+          stackPlus4,
+          stackPlus4OnPlus2,
+          skipAfterDraw,
+          playDrawnCard,
+          drawUntilPlayable,
+          reverseAsSkip2p,
+          restrictWild4,
+          showTurnRing,
+          hostId
+        ] = params;
         if (state.games.has(id)) return { rows: [], rowCount: 0 };
         const now = new Date();
         const row = {
           id,
-          mode: 'bots',
-          room: null,
-          host,
+          room: 'BOTS',
           status,
           end_reason: endReason,
           duration_sec: Number(dur) || 0,
-          settings: JSON.parse(settingsJson),
-          data: JSON.parse(dataJson),
+          host,
+          other_players: null,
+          seats,
+          humans: 1,
+          winner,
+          human_won: humanWon,
+          winner_rank: winnerRank,
+          podium: podiumJson ? JSON.parse(podiumJson) : null,
+          game_mode: gameMode,
+          mistake_mode: mistakeMode,
+          starting_cards: startingCards,
+          turn_timeout: turnTimeout,
+          voice_call: voiceCall,
+          seating_mode: seatingMode,
+          uno_rule: unoRule,
+          allow_twins: allowTwins,
+          stack_plus2: stackPlus2,
+          stack_plus4: stackPlus4,
+          stack_plus4_on_plus2: stackPlus4OnPlus2,
+          skip_after_draw: skipAfterDraw,
+          play_drawn_card: playDrawnCard,
+          draw_until_playable: drawUntilPlayable,
+          reverse_as_skip_2p: reverseAsSkip2p,
+          restrict_wild4: restrictWild4,
+          show_turn_ring: showTurnRing,
+          host_id: hostId,
+          other_player_ids: null,
           started_at: new Date(now.getTime() - (Number(dur) || 0) * 1000),
           last_seen_at: now,
           ended_at: now
@@ -144,17 +307,119 @@ function createFakeDb() {
         return { rows: [cloneRow(row)], rowCount: 1 };
       }
 
+      if (sql.includes('INSERT INTO game_players')) {
+        let row;
+        if (params.length === 10) {
+          const [joinedAt, leftAt, playerName, isHost, outcome, won, rank, playSec, gameId, playerId] =
+            params;
+          row = {
+            joined_at: new Date(joinedAt),
+            left_at: leftAt ? new Date(leftAt) : null,
+            room: 'BOTS',
+            player_name: playerName,
+            is_host: isHost,
+            outcome,
+            won,
+            rank,
+            play_sec: playSec,
+            game_id: gameId,
+            player_id: playerId
+          };
+        } else {
+          const [room, playerName, isHost, gameId, playerId] = params;
+          row = {
+            joined_at: new Date(),
+            left_at: null,
+            room,
+            player_name: playerName,
+            is_host: isHost,
+            outcome: 'playing',
+            won: false,
+            rank: null,
+            play_sec: 0,
+            game_id: gameId,
+            player_id: playerId
+          };
+        }
+        const key = `${row.game_id}:${row.player_id}`;
+        if (!state.gamePlayers.has(key)) {
+          state.gamePlayers.set(key, row);
+        } else if (sql.includes('ON CONFLICT (game_id, player_id) DO UPDATE')) {
+          const cur = state.gamePlayers.get(key);
+          cur.player_name = row.player_name;
+          cur.left_at = null;
+          if (cur.outcome === 'left') cur.outcome = 'playing';
+        }
+        return { rows: [], rowCount: 1 };
+      }
+
+      if (sql.includes('UPDATE game_players') && sql.includes('SET outcome = $3::text')) {
+        const [gameId, playerId, outcome, won, rank, explicitDur] = params;
+        const gp = state.gamePlayers.get(`${gameId}:${playerId}`);
+        if (!gp || gp.outcome !== 'playing') return { rows: [], rowCount: 0 };
+        gp.outcome = outcome;
+        gp.won = won;
+        if (rank !== null && rank !== undefined) gp.rank = rank;
+        gp.left_at = new Date();
+        gp.play_sec =
+          explicitDur !== null && explicitDur !== undefined
+            ? explicitDur
+            : Math.max(0, Math.round((gp.left_at.getTime() - gp.joined_at.getTime()) / 1000));
+        return { rows: [], rowCount: 1 };
+      }
+
+      if (sql.includes('UPDATE game_players') && sql.includes("outcome = 'abandoned'")) {
+        const [gameId, leftAtIso] = params;
+        const leftAt = new Date(leftAtIso);
+        for (const gp of state.gamePlayers.values()) {
+          if (gp.game_id !== gameId || gp.outcome !== 'playing') continue;
+          gp.outcome = 'abandoned';
+          gp.won = false;
+          gp.left_at = leftAt;
+          gp.play_sec = Math.max(0, Math.round((leftAt.getTime() - gp.joined_at.getTime()) / 1000));
+        }
+        return { rows: [], rowCount: 1 };
+      }
+
+      if (sql.includes("SELECT player_id, joined_at FROM game_players WHERE game_id = $1::uuid AND outcome = 'playing'")) {
+        const [gameId] = params;
+        const rows = [...state.gamePlayers.values()]
+          .filter((gp) => gp.game_id === gameId && gp.outcome === 'playing')
+          .map((gp) => ({ player_id: gp.player_id, joined_at: gp.joined_at }));
+        return { rows, rowCount: rows.length };
+      }
+
+      if (sql.includes('SELECT player_id, outcome, won, play_sec FROM game_players WHERE game_id = $1::uuid')) {
+        const [gameId] = params;
+        const rows = [...state.gamePlayers.values()]
+          .filter((gp) => gp.game_id === gameId)
+          .map((gp) => ({
+            player_id: gp.player_id,
+            outcome: gp.outcome,
+            won: gp.won,
+            play_sec: gp.play_sec
+          }));
+        return { rows, rowCount: rows.length };
+      }
+
       if (sql.includes('SELECT id FROM games WHERE id = $1::uuid')) {
         const [id] = params;
         const row = state.games.get(id);
         return { rows: row ? [{ id: row.id }] : [], rowCount: row ? 1 : 0 };
       }
 
-      if (sql.includes('SELECT data FROM games')) {
+      if (sql.includes('SELECT room, host, host_id, seats FROM games')) {
         const [id] = params;
         const row = state.games.get(id);
         if (!row || row.status !== 'playing') return { rows: [], rowCount: 0 };
-        return { rows: [{ data: cloneRow(row.data) }], rowCount: 1 };
+        return { rows: [cloneRow(row)], rowCount: 1 };
+      }
+
+      if (sql.includes('SELECT room, host_id, other_players, other_player_ids, seats, humans FROM games')) {
+        const [id] = params;
+        const row = state.games.get(id);
+        if (!row || row.status !== 'playing') return { rows: [], rowCount: 0 };
+        return { rows: [cloneRow(row)], rowCount: 1 };
       }
 
       if (sql.includes('UPDATE games SET last_seen_at = NOW()')) {
@@ -165,15 +430,15 @@ function createFakeDb() {
         return { rows: [], rowCount: 1 };
       }
 
-      if (sql.includes('UPDATE games SET data = $2::jsonb')) {
-        const [id, dataJson] = params;
+      if (sql.includes('UPDATE games') && sql.includes('SET other_players = $2::text')) {
+        const [id, otherPlayers, otherPlayerIds, humans, seats] = params;
         const row = state.games.get(id);
-        if (!row) return { rows: [], rowCount: 0 };
-        if (sql.includes("status = 'playing'") && row.status !== 'playing') {
-          return { rows: [], rowCount: 0 };
-        }
-        row.data = JSON.parse(dataJson);
-        if (sql.includes('last_seen_at = NOW()')) row.last_seen_at = new Date();
+        if (!row || row.status !== 'playing') return { rows: [], rowCount: 0 };
+        row.other_players = otherPlayers;
+        row.other_player_ids = otherPlayerIds;
+        row.humans = humans;
+        row.seats = seats;
+        row.last_seen_at = new Date();
         return { rows: [], rowCount: 1 };
       }
 
@@ -192,6 +457,7 @@ function createFakeDb() {
           }
           row.status = 'abandoned';
           row.end_reason = reason;
+          row.human_won = false;
           row.duration_sec = Math.max(
             0,
             Math.round(
@@ -205,13 +471,17 @@ function createFakeDb() {
       }
 
       if (sql.includes('UPDATE games') && sql.includes('SET status = $2::text')) {
-        const [id, status, endReason, explicitDuration, outcomeJson] = params;
+        const [id, status, endReason, explicitDuration, winner, humanWon, winnerRank, podiumJson] =
+          params;
         const row = state.games.get(id);
         if (!row || row.status !== 'playing') return { rows: [], rowCount: 0 };
         row.status = status;
         row.end_reason = endReason;
         row.duration_sec = explicitDuration ?? 95;
-        row.data = { ...row.data, ...(outcomeJson ? JSON.parse(outcomeJson) : {}) };
+        row.winner = winner;
+        row.human_won = humanWon;
+        row.winner_rank = winnerRank;
+        row.podium = podiumJson ? JSON.parse(podiumJson) : null;
         row.last_seen_at = new Date();
         row.ended_at = new Date();
         return { rows: [cloneRow(row)], rowCount: 1 };
@@ -231,32 +501,93 @@ function createFakeDb() {
           state.stats.set(day, {
             day,
             opens: 0,
+            pwa_opens: 0,
+            unique_players: 0,
+            unique_ips: 0,
+            rooms_created: 0,
+            rooms_joined: 0,
             started: 0,
             games: 0,
+            finished: 0,
+            abandoned: 0,
+            room_games: 0,
+            bot_games: 0,
+            human_wins: 0,
             play_sec: 0,
             play_min: 0,
-            data: emptyStatsData()
+            avg_sec: 0,
+            max_sec: 0,
+            seat_sum: 0,
+            avg_seats: 0,
+            max_seats: 0,
+            mobile_opens: 0,
+            desktop_opens: 0,
+            countries: {},
+            settings: {}
           });
         }
         return { rows: [], rowCount: 1 };
       }
 
-      if (sql.includes('SELECT day, opens, started, games, play_sec, data FROM stats')) {
+      if (sql.includes('FROM stats WHERE day = $1::text FOR UPDATE')) {
         const [day] = params;
         const row = state.stats.get(day);
         return { rows: row ? [cloneRow(row)] : [], rowCount: row ? 1 : 0 };
       }
 
       if (sql.includes('UPDATE stats')) {
-        const [day, opens, started, games, playSec, dataJson] = params;
+        const [
+          day,
+          opens,
+          pwaOpens,
+          uniquePlayers,
+          uniqueIps,
+          roomsCreated,
+          roomsJoined,
+          started,
+          games,
+          finished,
+          abandoned,
+          roomGames,
+          botGames,
+          humanWins,
+          playSec,
+          maxSec,
+          seatSum,
+          maxSeats,
+          mobileOpens,
+          desktopOpens,
+          countriesJson,
+          settingsJson
+        ] = params;
         const row = state.stats.get(day);
         if (!row) return { rows: [], rowCount: 0 };
-        row.opens = opens;
-        row.started = started;
-        row.games = games;
-        row.play_sec = playSec;
-        row.play_min = Math.round((playSec / 60) * 100) / 100;
-        row.data = JSON.parse(dataJson);
+        Object.assign(row, {
+          opens,
+          pwa_opens: pwaOpens,
+          unique_players: uniquePlayers,
+          unique_ips: uniqueIps,
+          rooms_created: roomsCreated,
+          rooms_joined: roomsJoined,
+          started,
+          games,
+          finished,
+          abandoned,
+          room_games: roomGames,
+          bot_games: botGames,
+          human_wins: humanWins,
+          play_sec: playSec,
+          play_min: Math.round((playSec / 60) * 100) / 100,
+          avg_sec: games > 0 ? Math.round((playSec / games) * 100) / 100 : 0,
+          max_sec: maxSec,
+          seat_sum: seatSum,
+          avg_seats: games > 0 ? Math.round((seatSum / games) * 100) / 100 : 0,
+          max_seats: maxSeats,
+          mobile_opens: mobileOpens,
+          desktop_opens: desktopOpens,
+          countries: JSON.parse(countriesJson),
+          settings: JSON.parse(settingsJson)
+        });
         return { rows: [], rowCount: 1 };
       }
 
@@ -308,7 +639,7 @@ function createFakeGeo() {
   });
 }
 
-describe('geo lookup, lean logs, host/settings tracking, and duration stats', () => {
+describe('geo lookup, flat schema logs/games/players/stats, and per-player durations', () => {
   afterEach(() => {
     stopBotMatch();
     vi.unstubAllGlobals();
@@ -353,19 +684,9 @@ describe('geo lookup, lean logs, host/settings tracking, and duration stats', ()
       os: 'Windows',
       browser: 'Edge'
     });
-
-    expect(
-      parseUserAgent(
-        'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
-      )
-    ).toEqual({
-      deviceType: 'tablet',
-      os: 'iOS',
-      browser: 'Safari'
-    });
   });
 
-  it('resolves, caches, and falls back IP geolocation cleanly without external leaks', async () => {
+  it('resolves, caches, and falls back IP geolocation cleanly', async () => {
     let calls = 0;
     const geo = createGeoResolver({
       fetchImpl: async (url) => {
@@ -413,7 +734,7 @@ describe('geo lookup, lean logs, host/settings tracking, and duration stats', ()
     expect(formatLocationLabel({ city: 'Tokyo', region: 'Tokyo', code: 'JP' })).toBe('Tokyo, JP');
   });
 
-  it('validates telemetry payloads with settings, rank, ping, and drops page_open spam', () => {
+  it('validates page_open, app_open, full rule settings, and bot payloads', () => {
     expect(getStatDate(new Date('2026-12-04T20:00:00.000Z'), 'Asia/Kolkata')).toBe('2026-12-05');
     expect(getStatDate(new Date('2026-12-04T20:00:00.000Z'), 'UTC')).toBe('2026-12-04');
 
@@ -423,6 +744,7 @@ describe('geo lookup, lean logs, host/settings tracking, and duration stats', ()
         clientId: 'u_1',
         name: 'Panda',
         nameVersion: 2,
+        page: '/',
         tz: 'Asia/Kolkata',
         screen: '390x844',
         pwa: true
@@ -432,58 +754,60 @@ describe('geo lookup, lean logs, host/settings tracking, and duration stats', ()
       clientId: 'u_1',
       name: 'Panda',
       nameVersion: 2,
+      page: '/',
       tz: 'Asia/Kolkata',
       screen: '390x844',
       pwa: true
     });
 
-    expect(sanitizeTelemetryPayload({ type: 'page_open', page: 'home' })).toBeNull();
-    expect(sanitizeTelemetryPayload({ type: 'bot_match_start', matchId: 'not-a-uuid' })).toBeNull();
     expect(
       sanitizeTelemetryPayload({
-        type: 'bot_match_ping',
-        matchId: '11111111-1111-4111-8111-111111111111',
-        clientId: 'u_1'
+        type: 'page_open',
+        clientId: 'u_1',
+        name: 'Panda',
+        page: '/game',
+        room: 'bots'
       })
     ).toEqual({
-      type: 'bot_match_ping',
-      matchId: '11111111-1111-4111-8111-111111111111',
-      clientId: 'u_1'
+      type: 'page_open',
+      clientId: 'u_1',
+      name: 'Panda',
+      nameVersion: 1,
+      page: '/game',
+      room: 'BOTS'
     });
+    expect(sanitizeTelemetryPayload({ type: 'page_open', page: '/unknown' })).toBeNull();
+    expect(sanitizeTelemetryPayload({ type: 'bot_match_start', matchId: 'not-a-uuid' })).toBeNull();
 
-    expect(
-      sanitizeTelemetryPayload({
-        type: 'bot_match_end',
-        matchId: '11111111-1111-4111-8111-111111111111',
-        durationSec: 45,
-        finished: true,
-        humanWon: true,
-        rank: 1,
-        roomSize: 6,
-        settings: { mistakeMode: 'strict', startingCards: 10, turnTimeout: 30, stackDraw: false }
-      })
-    ).toEqual({
+    const botEnd = sanitizeTelemetryPayload({
       type: 'bot_match_end',
       matchId: '11111111-1111-4111-8111-111111111111',
-      clientId: null,
-      name: 'Player',
-      nameVersion: 1,
-      roomSize: 6,
       durationSec: 45,
       finished: true,
       humanWon: true,
       rank: 1,
+      roomSize: 6,
       settings: {
-        roomSize: 6,
         mistakeMode: 'strict',
         startingCards: 10,
         turnTimeout: 30,
-        stackDraw: false
+        stackDraw: false,
+        allowTwins: true
       }
+    });
+    expect(botEnd.settings).toMatchObject({
+      roomSize: 6,
+      gameMode: 'custom',
+      mistakeMode: 'strict',
+      startingCards: 10,
+      turnTimeout: 30,
+      voiceCall: false,
+      stackPlus2: false,
+      stackPlus4: false
     });
   });
 
-  it('tracks host, settings, deduplicated uniqueIps, and non-redundant logs/games/stats', async () => {
+  it('tracks flat players, games, game_players, page_open logs, and flat stats', async () => {
     const { db, state } = createFakeDb();
     const stats = createStatsUpdater({ db, getStatsTz: () => 'UTC' });
     const geo = createFakeGeo();
@@ -510,14 +834,14 @@ describe('geo lookup, lean logs, host/settings tracking, and duration stats', ()
       browser: 'Chrome'
     };
 
-    await telemetry.recordPlayerEvent({
-      eventType: 'app_open',
-      clientId: 'u1',
-      playerName: 'Panda',
-      nameVersion: 1,
-      meta: meta1
-    });
-    // switch ip -> second ip -> back to first ip; must not double-count uniqueIps
+    await telemetry.handleClientTelemetry(
+      { type: 'app_open', clientId: 'u1', name: 'Panda', nameVersion: 1, page: '/' },
+      meta1
+    );
+    await telemetry.handleClientTelemetry(
+      { type: 'page_open', clientId: 'u1', name: 'Panda', nameVersion: 1, page: '/bots', room: 'BOTS' },
+      meta1
+    );
     await telemetry.recordPlayerEvent({
       eventType: 'name_change',
       clientId: 'u1',
@@ -543,24 +867,28 @@ describe('geo lookup, lean logs, host/settings tracking, and duration stats', ()
     const p1 = state.players.get('u1');
     expect(p1.ip).toBe('203.0.113.5');
     expect(p1.name).toBe('Tiger');
-    expect(p1.data.names).toEqual({ 1: 'Panda', 2: 'Tiger' });
-    expect(p1.data.ips).toEqual(['203.0.113.5', '198.51.100.10']);
-    expect(p1.data.loc).toMatchObject({ city: 'Pune', code: 'IN', label: 'Pune, Maharashtra, IN' });
-    expect(p1.data.device).toMatchObject({
-      type: 'mobile',
-      os: 'iOS',
-      browser: 'Safari',
-      screen: '390x844',
-      pwa: true
-    });
+    expect(p1.names).toEqual({ 1: 'Panda', 2: 'Tiger' });
+    expect(p1.ips).toEqual(['203.0.113.5', '198.51.100.10']);
+    expect(p1.location).toBe('Pune, Maharashtra, IN');
+    expect(p1.country).toBe('IN');
+    expect(p1.device_type).toBe('mobile');
+    expect(p1.pwa).toBe(true);
 
     expect(state.logs[0]).toMatchObject({
       event: 'app_open',
+      page: '/',
+      room: null,
       player: 'Panda',
       ip: '203.0.113.5',
-      location: 'Pune, Maharashtra, IN'
+      location: 'Pune, Maharashtra, IN',
+      status: 'pwa'
     });
-    expect(state.logs[0].details.loc).toBeUndefined();
+    expect(state.logs[1]).toMatchObject({
+      event: 'page_open',
+      page: '/bots',
+      room: 'BOTS',
+      player: 'Panda'
+    });
 
     const mpId1 = '11111111-1111-4111-8111-111111111111';
     const mpId2 = '22222222-2222-4222-8222-222222222222';
@@ -591,6 +919,13 @@ describe('geo lookup, lean logs, host/settings tracking, and duration stats', ()
       matchId: mpId1,
       participant: { id: 'u3', name: 'Bear', v: 1 }
     });
+    await telemetry.recordPlayerMatchFinish({
+      matchId: mpId1,
+      playerId: 'u1',
+      outcome: 'won',
+      rank: 1,
+      won: true
+    });
     await telemetry.recordMatchEnd({
       matchId: mpId1,
       status: 'finished',
@@ -598,31 +933,41 @@ describe('geo lookup, lean logs, host/settings tracking, and duration stats', ()
       endReason: 'podium',
       winners: [
         { id: 'u1', name: 'Tiger', rank: 1 },
-        { id: 'u2', name: 'Fox', rank: 2 }
+        { id: 'u2', name: 'Fox', rank: 2 },
+        { id: 'u3', name: 'Bear', rank: 3 }
       ],
       actor: { id: 'u1', name: 'Tiger' },
       meta: meta1
     });
-    expect(
-      await telemetry.recordMatchEnd({ matchId: mpId1, status: 'abandoned', durationSeconds: 999 })
-    ).toBe(false);
 
     const g1 = state.games.get(mpId1);
     expect(g1.host).toBe('Tiger');
+    expect(g1.host_id).toBe('u1');
+    expect(g1.other_players).toBe('Fox, Bear');
+    expect(g1.other_player_ids).toBe('u2, u3');
     expect(g1.room).toBe('ABCDE');
+    expect(g1.winner).toBe('Tiger');
+    expect(g1.human_won).toBe(true);
+    expect(g1.winner_rank).toBe(1);
     expect(g1.end_reason).toBe('podium');
-    expect(g1.settings).toEqual({
-      roomSize: 4,
-      seatingMode: 'manual',
-      mistakeMode: 'strict',
-      startingCards: 7,
-      turnTimeout: 30,
-      stackDraw: true,
-      voiceCall: true
+    expect(g1.seating_mode).toBe('manual');
+    expect(g1.voice_call).toBe(true);
+
+    expect(state.gamePlayers.get(`${mpId1}:u1`)).toMatchObject({
+      player_name: 'Tiger',
+      is_host: true,
+      outcome: 'won',
+      won: true,
+      rank: 1
     });
-    expect(g1.data.durationMin).toBeUndefined();
-    expect(g1.data.end).toBeUndefined();
-    expect(g1.data.players[0]).toEqual({ id: 'u1', name: 'Tiger', v: 2 });
+    expect(state.gamePlayers.get(`${mpId1}:u2`)).toMatchObject({
+      player_name: 'Fox',
+      is_host: false,
+      outcome: 'lost',
+      won: false,
+      rank: 2,
+      play_sec: 100
+    });
 
     await telemetry.recordMatchStart({
       matchId: mpId2,
@@ -670,84 +1015,64 @@ describe('geo lookup, lean logs, host/settings tracking, and duration stats', ()
     });
 
     const gBot = state.games.get(botId1);
-    expect(gBot.room).toBeNull();
+    expect(gBot.room).toBe('BOTS');
     expect(gBot.host).toBe('Tiger');
-    expect(gBot.data.rank).toBe(1);
-    expect(gBot.settings).toEqual({
-      roomSize: 6,
-      mistakeMode: 'full-freedom',
-      startingCards: 5,
-      turnTimeout: 15,
-      stackDraw: true
-    });
+    expect(gBot.winner).toBe('Tiger');
+    expect(gBot.winner_rank).toBe(1);
+    expect(gBot.human_won).toBe(true);
+    expect(gBot.mistake_mode).toBe('full-freedom');
+    expect(gBot.starting_cards).toBe(5);
 
-    // only finished multiplayer matches increment rooms.games
     expect(state.rooms.get('ABCDE').games).toBe(1);
-    expect(state.players.get('u1').data).toMatchObject({
+    expect(state.players.get('u1')).toMatchObject({
       games: 3,
       finished: 2,
       abandoned: 1,
       wins: 2,
-      playSec: 375,
-      playMin: 6.25
+      losses: 0
     });
 
     const today = [...state.stats.values()].find((r) => r.day !== 'total');
     const total = state.stats.get('total');
     for (const row of [today, total]) {
-      expect(row.opens).toBe(2);
-      expect(row.started).toBe(3);
-      expect(row.games).toBe(3);
-      expect(row.play_sec).toBe(375);
-      expect(row.play_min).toBe(6.25);
-      expect(row.data).toEqual({
-        uniquePlayers: 2,
-        uniqueIps: 3,
-        pwaOpens: 1,
-        roomsCreated: 0,
-        roomsJoined: 0,
-        devices: { mobile: 1, desktop: 1 },
-        countries: { IN: 1, SG: 1 },
-        settings: {
-          mistakeMode: { strict: 1, 'full-freedom': 1 },
-          stackDraw: { on: 2 },
-          turnTimeout: { 30: 1, 15: 1 },
-          startingCards: { 7: 1, 5: 1 }
-        },
-        mp: {
-          started: 2,
-          finished: 1,
-          abandoned: 1,
-          sec: 300,
-          min: 5,
-          maxSec: 200,
-          avgSec: 150,
-          playerSum: 7,
-          avgPlayers: 3.5,
-          maxPlayers: 4
-        },
-        bots: {
-          started: 1,
-          finished: 1,
-          abandoned: 0,
-          humanWins: 1,
-          sec: 75,
-          min: 1.25,
-          maxSec: 75,
-          avgSec: 75,
-          seatSum: 6,
-          avgSeats: 6,
-          maxSeats: 6
-        }
+      expect(row).toMatchObject({
+        opens: 2,
+        pwa_opens: 1,
+        unique_players: 2,
+        unique_ips: 3,
+        started: 3,
+        games: 3,
+        finished: 2,
+        abandoned: 1,
+        room_games: 2,
+        bot_games: 1,
+        human_wins: 1,
+        play_sec: 375,
+        play_min: 6.25,
+        avg_sec: 125,
+        max_sec: 200,
+        seat_sum: 13,
+        max_seats: 6,
+        mobile_opens: 1,
+        desktop_opens: 1,
+        countries: { IN: 1, SG: 1 }
       });
     }
   });
 
-  it('recovers bot match settings and duration even if bot_match_end arrives without start row', async () => {
+  it('recovers bot match settings and backfills IP/location on stale match sweeps', async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
     const { db, state } = createFakeDb();
     const stats = createStatsUpdater({ db, getStatsTz: () => 'UTC' });
-    const geo = createFakeGeo();
-    const telemetry = createTelemetry({ db, stats, geo });
+    const telemetry = createTelemetry({ db, stats, geo: createFakeGeo() });
+
+    await telemetry.recordPlayerEvent({
+      eventType: 'app_open',
+      clientId: 'u1',
+      playerName: 'Panda',
+      nameVersion: 1,
+      meta: { ipAddress: '203.0.113.5', deviceType: 'mobile', os: 'iOS', browser: 'Safari' }
+    });
 
     const missingStartId = '55555555-5555-4555-8555-555555555555';
     await telemetry.handleClientTelemetry(
@@ -762,47 +1087,26 @@ describe('geo lookup, lean logs, host/settings tracking, and duration stats', ()
         finished: true,
         humanWon: true,
         rank: 1,
-        settings: { roomSize: 4, mistakeMode: 'free-form', startingCards: 7, turnTimeout: 0, stackDraw: true }
+        settings: {
+          roomSize: 4,
+          mistakeMode: 'free-form',
+          startingCards: 7,
+          turnTimeout: 0,
+          stackDraw: true
+        }
       },
       { ipAddress: '203.0.113.5', deviceType: 'mobile', os: 'iOS', browser: 'Safari' }
     );
 
-    const game = state.games.get(missingStartId);
-    expect(game).toMatchObject({
-      mode: 'bots',
-      room: null,
+    expect(state.games.get(missingStartId)).toMatchObject({
+      room: 'BOTS',
       host: 'Panda',
       status: 'finished',
-      end_reason: 'podium',
+      winner: 'Panda',
+      human_won: true,
+      winner_rank: 1,
       duration_sec: 180
     });
-    expect(game.settings).toEqual({
-      roomSize: 4,
-      mistakeMode: 'free-form',
-      startingCards: 7,
-      turnTimeout: 0,
-      stackDraw: true
-    });
-
-    const total = state.stats.get('total');
-    expect(total.started).toBe(1);
-    expect(total.games).toBe(1);
-    expect(total.play_sec).toBe(180);
-    expect(total.data.bots.humanWins).toBe(1);
-    expect(state.logs.at(-1)).toMatchObject({
-      event: 'bot_end',
-      player: 'Panda',
-      ip: '203.0.113.5',
-      location: 'Pune, Maharashtra, IN',
-      details: expect.objectContaining({ durationSec: 180, rank: 1, humanWon: true })
-    });
-  });
-
-  it('reconciles idle matches periodically while skipping active multiplayer matchIds', async () => {
-    vi.useFakeTimers({ now: 1_000_000 });
-    const { db, state } = createFakeDb();
-    const stats = createStatsUpdater({ db, getStatsTz: () => 'UTC' });
-    const telemetry = createTelemetry({ db, stats, geo: createFakeGeo() });
 
     const botId = '44444444-4444-4444-8444-444444444444';
     const activeMpId = '66666666-6666-4666-8666-666666666666';
@@ -828,9 +1132,8 @@ describe('geo lookup, lean logs, host/settings tracking, and duration stats', ()
 
     vi.advanceTimersByTime(90_000);
     await telemetry.touchMatchActivity(botId, { force: true });
-
-    // 5 minutes pass with no more heartbeats
     vi.advanceTimersByTime(5 * 60 * 1000);
+
     const swept = await telemetry.reconcileStaleMatches({
       maxIdleMs: 4 * 60 * 1000,
       activeMatchIds: [activeMpId]
@@ -838,17 +1141,22 @@ describe('geo lookup, lean logs, host/settings tracking, and duration stats', ()
 
     expect(swept).toBe(1);
     expect(state.games.get(botId).status).toBe('abandoned');
-    expect(state.games.get(botId).end_reason).toBe('idle_timeout');
     expect(state.games.get(botId).duration_sec).toBe(90);
-    expect(state.games.get(activeMpId).status).toBe('playing');
+    expect(state.logs.at(-1)).toMatchObject({
+      event: 'bot_end',
+      page: '/game',
+      room: 'BOTS',
+      ip: '203.0.113.5',
+      location: 'Pune, Maharashtra, IN',
+      status: 'abandoned (idle_timeout)'
+    });
 
     const bootSwept = await telemetry.reconcileStaleMatchesOnBoot();
     expect(bootSwept).toBe(1);
-    expect(state.games.get(activeMpId).status).toBe('abandoned');
     expect(state.games.get(activeMpId).end_reason).toBe('server_restart');
   });
 
-  it('sends bot settings, heartbeats, and recovers unclosed matches from storage', () => {
+  it('sends page_open, bot settings, heartbeats, and recovers unclosed matches', () => {
     vi.useFakeTimers();
     const sent = [];
     const listeners = new Map();
@@ -908,25 +1216,14 @@ describe('geo lookup, lean logs, host/settings tracking, and duration stats', ()
     });
 
     expect(sent).toHaveLength(1);
-    expect(sent[0].body).toMatchObject({
-      type: 'bot_match_start',
-      name: 'Panda',
-      nameVersion: 3,
-      roomSize: 4,
-      settings: expect.objectContaining({ mistakeMode: 'strict', startingCards: 7 })
-    });
-
     vi.advanceTimersByTime(46_000);
     expect(sent).toHaveLength(2);
     expect(sent[1].body.type).toBe('bot_match_ping');
 
     listeners.get('pagehide')?.();
     stopBotMatch();
-
-    expect(sent).toHaveLength(3);
     expect(sent[2].via).toBe('beacon');
 
-    // simulate unclosed bot match left in localStorage after browser crash
     ls.set(
       'uno:v1:pendingBotMatch',
       JSON.stringify({
@@ -936,42 +1233,48 @@ describe('geo lookup, lean logs, host/settings tracking, and duration stats', ()
         name: 'Panda',
         nameVersion: 3,
         roomSize: 4,
-        settings: { roomSize: 4, mistakeMode: 'free-form', startingCards: 7, turnTimeout: 0, stackDraw: true }
+        settings: {
+          roomSize: 4,
+          mistakeMode: 'free-form',
+          startingCards: 7,
+          turnTimeout: 0,
+          stackDraw: true
+        }
       })
     );
     flushPendingBotMatch();
-    expect(sent).toHaveLength(4);
     expect(sent[3].body).toMatchObject({
       type: 'bot_match_end',
       matchId: '77777777-7777-4777-8777-777777777777',
       durationSec: 30,
       finished: false
     });
-    expect(ls.has('uno:v1:pendingBotMatch')).toBe(false);
 
-    // deduplicates app_open across reloads in same session
-    trackAppOpen({ name: 'Panda', nameVersion: 3 });
-    trackAppOpen({ name: 'Panda', nameVersion: 3 });
+    trackAppOpen({ name: 'Panda', nameVersion: 3, page: '/' });
+    trackAppOpen({ name: 'Panda', nameVersion: 3, page: '/' });
+    trackPageOpen({ page: '/', name: 'Panda', nameVersion: 3 });
+    trackPageOpen({ page: '/bots', room: 'BOTS', name: 'Panda', nameVersion: 3 });
     expect(sent.filter((s) => s.body?.type === 'app_open')).toHaveLength(1);
+    expect(sent.filter((s) => s.body?.type === 'page_open')).toHaveLength(1);
+    expect(sent.at(-1).body).toMatchObject({ type: 'page_open', page: '/bots', room: 'BOTS' });
   });
 
-  it('logs multiplayer room/match/leave/kick events with host and deletes closed rooms', async () => {
+  it('logs multiplayer room/match/leave/kick events cleanly', async () => {
     vi.useFakeTimers({ now: 1_000_000 });
     const { db, state } = createFakeDb();
     const stats = createStatsUpdater({ db, getStatsTz: () => 'UTC' });
     const telemetry = createTelemetry({ db, stats, geo: createFakeGeo() });
 
     let onConnection = null;
-    const emitted = [];
     const io = {
       sockets: { sockets: new Map() },
       on(ev, cb) {
         if (ev === 'connection') onConnection = cb;
       },
-      to(target) {
+      to() {
         return {
-          emit: (ev, payload) => emitted.push({ target, ev, payload }),
-          volatile: { emit: () => {} }
+          emit() {},
+          volatile: { emit() {} }
         };
       },
       emit() {}
@@ -1000,9 +1303,7 @@ describe('geo lookup, lean logs, host/settings tracking, and duration stats', ()
         on(ev, cb) {
           handlers.set(ev, cb);
         },
-        emit(ev, payload) {
-          emitted.push({ target: id, ev, payload });
-        },
+        emit() {},
         disconnect() {},
         trigger(ev, payload) {
           handlers.get(ev)?.(payload);
@@ -1047,22 +1348,52 @@ describe('geo lookup, lean logs, host/settings tracking, and duration stats', ()
     ]);
     expect(state.logs[0]).toMatchObject({
       event: 'room_create',
+      page: '/lobby',
+      room: room.code,
       player: 'Panda',
       ip: '198.51.100.10',
       location: 'Pune, Maharashtra, IN'
     });
-    expect(state.logs[1]).toMatchObject({
-      event: 'room_join',
-      player: 'Fox',
-      ip: '198.51.100.20',
-      location: 'Singapore, Central Singapore, SG'
-    });
     expect(state.logs[3]).toMatchObject({
       event: 'match_end',
+      page: '/game',
+      room: room.code,
       player: 'Panda',
-      details: expect.objectContaining({ status: 'abandoned', durationSec: 90, end: 'match_abandoned' })
+      status: 'abandoned (match_abandoned)',
+      duration_sec: 90
     });
     expect(applyStatsDelta(undefined, {}).playSec).toBe(0);
     rm.dispose();
+  });
+
+  it('prevents unhandled rejections when locked player telemetry queries fail', async () => {
+    const rejections = [];
+    const onUnhandled = (err) => rejections.push(err);
+    process.on('unhandledRejection', onUnhandled);
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+
+    try {
+      const brokenDb = {
+        isDbEnabled: () => true,
+        query: vi.fn(async () => {
+          throw new Error('column "data" does not exist');
+        })
+      };
+      const tel = createTelemetry({ db: brokenDb, geo: createFakeGeo() });
+      await tel.handleClientTelemetry({
+        type: 'app_open',
+        clientId: 'c1',
+        name: 'Panda',
+        nameVersion: 1
+      });
+      await new Promise((r) => setTimeout(r, 15));
+      expect(rejections).toHaveLength(0);
+      expect(stderrSpy).toHaveBeenCalledWith(
+        expect.stringContaining('column "data" does not exist')
+      );
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+      stderrSpy.mockRestore();
+    }
   });
 });

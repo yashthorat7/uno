@@ -28,6 +28,9 @@ export function createQualityManager({
   let currentGraphics = initialGraphics || 'med';
   let dprCap = 1.5;
   let adaptiveDpr = 1.5;
+  let lastLandscape = null;
+  let lastShortLandscape = false;
+  let lastPaniniMetrics = null;
   let perfWindowSec = 0;
   let perfWindowFrames = 0;
   let slowWindows = 0;
@@ -38,6 +41,30 @@ export function createQualityManager({
   let outputPass = null;
   let composerHigh = false;
   let composerPanini = false;
+
+  function resolveViewportMetrics(cw, ch) {
+    const width = cw || container.clientWidth || window.innerWidth || 800;
+    const height = ch || container.clientHeight || window.innerHeight || 600;
+    const isLandscape = width > height;
+    const isShortLandscape = isLandscape && height < 520;
+    return { width, height, isLandscape, isShortLandscape };
+  }
+
+  function resolveTargetDpr(graphics, isShortLandscape) {
+    const deviceDpr = window.devicePixelRatio || 1;
+    if (isShortLandscape) {
+      // keep short mobile landscape sharp despite fewer vertical css pixels
+      const cap = graphics === 'eco' ? 1.75 : 3.0;
+      return Math.min(deviceDpr, cap);
+    }
+    return Math.min(deviceDpr, DPR_CAP[graphics] || 2.25);
+  }
+
+  function resolveComposerDpr(paniniMetrics) {
+    if (!paniniMetrics?.active) return adaptiveDpr;
+    const boost = 1 + (paniniMetrics.strength || 0) * 0.22;
+    return Math.min(3.5, Number((adaptiveDpr * boost).toFixed(2)));
+  }
 
   function disposeComposer() {
     if (!composer) return;
@@ -70,21 +97,20 @@ export function createQualityManager({
       disposeComposer();
       return;
     }
+    const { width, height } = resolveViewportMetrics(cw, ch);
+    const composerDpr = resolveComposerDpr(paniniMetrics);
     if (composer && composerHigh === wantHigh && composerPanini === wantPanini) {
-      composer.setPixelRatio(adaptiveDpr);
+      composer.setPixelRatio(composerDpr);
       return;
     }
     disposeComposer();
-    const width = cw || container.clientWidth || window.innerWidth || 800;
-    const height = ch || container.clientHeight || window.innerHeight || 600;
     const samples = renderer.capabilities.isWebGL2 && (wantHigh || currentGraphics !== 'eco') ? 4 : 0;
-    const rt = new THREE.WebGLRenderTarget(
-      Math.max(1, Math.round(width * adaptiveDpr)),
-      Math.max(1, Math.round(height * adaptiveDpr)),
-      { type: THREE.HalfFloatType, samples }
-    );
+    const rt = new THREE.WebGLRenderTarget(1, 1, {
+      type: THREE.HalfFloatType,
+      samples
+    });
     composer = new EffectComposer(renderer, rt);
-    composer.setPixelRatio(adaptiveDpr);
+    composer.setPixelRatio(composerDpr);
     composer.setSize(width, height);
     renderPass = new RenderPass(scene, camera);
     composer.addPass(renderPass);
@@ -104,16 +130,37 @@ export function createQualityManager({
   }
 
   function resize(paniniMetrics, cw, ch) {
-    syncComposer(paniniMetrics, cw, ch);
+    lastPaniniMetrics = paniniMetrics || null;
+    const { width, height, isLandscape, isShortLandscape } = resolveViewportMetrics(cw, ch);
+    const nextCap = resolveTargetDpr(currentGraphics, isShortLandscape);
+    const orientationChanged = lastLandscape !== null && lastLandscape !== isLandscape;
+    lastLandscape = isLandscape;
+    lastShortLandscape = isShortLandscape;
+    dprCap = nextCap;
+    if (orientationChanged || adaptiveDpr > dprCap || isShortLandscape) {
+      adaptiveDpr = dprCap;
+      perfWindowSec = 0;
+      perfWindowFrames = 0;
+      slowWindows = 0;
+    }
+    renderer.setPixelRatio(adaptiveDpr);
+    renderer.setSize(width, height);
+
+    syncComposer(paniniMetrics, width, height);
     if (!composer) return;
-    composer.setSize(cw, ch);
-    bloomPass?.resolution?.set(cw, ch);
+    composer.setPixelRatio(resolveComposerDpr(paniniMetrics));
+    composer.setSize(width, height);
+    bloomPass?.resolution?.set(width, height);
     applyPaniniUniforms(paniniMetrics);
   }
 
   function applyGraphics(graphics, paniniMetrics, avatars) {
+    lastPaniniMetrics = paniniMetrics || null;
     currentGraphics = graphics || 'med';
-    dprCap = Math.min(window.devicePixelRatio || 1, DPR_CAP[currentGraphics] || 2.25);
+    const { width, height, isLandscape, isShortLandscape } = resolveViewportMetrics();
+    lastLandscape = isLandscape;
+    lastShortLandscape = isShortLandscape;
+    dprCap = resolveTargetDpr(currentGraphics, isShortLandscape);
     adaptiveDpr = dprCap;
     perfWindowSec = 0;
     perfWindowFrames = 0;
@@ -135,7 +182,7 @@ export function createQualityManager({
       overheadLight.shadow.map.dispose();
       overheadLight.shadow.map = null;
     }
-    syncComposer(paniniMetrics);
+    syncComposer(paniniMetrics, width, height);
   }
 
   function recordFrame(rawDt) {
@@ -145,13 +192,17 @@ export function createQualityManager({
     if (perfWindowSec < 2.0) return;
 
     const avgMs = (perfWindowSec * 1000) / perfWindowFrames;
-    const minDpr = currentGraphics === 'eco' ? 1.0 : 1.25;
+    const minDpr = lastShortLandscape
+      ? Math.min(dprCap, currentGraphics === 'eco' ? 1.5 : 2.0)
+      : currentGraphics === 'eco'
+        ? 1.0
+        : 1.25;
     if (avgMs > 22) {
       slowWindows++;
       if (slowWindows >= 2 && adaptiveDpr > minDpr) {
         adaptiveDpr = Math.max(minDpr, Number((adaptiveDpr - 0.25).toFixed(2)));
         renderer.setPixelRatio(adaptiveDpr);
-        composer?.setPixelRatio(adaptiveDpr);
+        composer?.setPixelRatio(resolveComposerDpr(lastPaniniMetrics));
         slowWindows = 0;
       }
     } else {

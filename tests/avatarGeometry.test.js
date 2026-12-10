@@ -154,7 +154,7 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
     expect(avgNy / norm.count).toBeGreaterThan(0.3);
   });
 
-  it('separates dynamic 3D faceRig expression groups and respects mask hiding', () => {
+  it('separates dynamic 3D faceRig expression groups and respects eye/oxygen hiding', () => {
     const open = buildStylizedAvatar({ face: { s: 0, c: '#1B1D26' } }, { batched: true });
     expect(open.faceRig).toBeTruthy();
     expect(open.faceRig.eyes).toHaveLength(2);
@@ -168,19 +168,21 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
     expect(glasses.faceRig.eyes).toHaveLength(2);
     expect(glasses.hasEyesOpen).toBe(true);
 
+    const oxygenMask = buildStylizedAvatar({ face: { s: 11, c: '#5CC8E8' } }, { batched: true });
+    expect(oxygenMask.faceRig.eyes).toHaveLength(2);
+    expect(oxygenMask.faceRig.mouth).toBeNull();
+    expect(oxygenMask.hasEyesOpen).toBe(true);
+
     const shades = buildStylizedAvatar({ face: { s: 16, c: '#1E202B' } }, { batched: true });
     expect(shades.faceRig.eyes).toHaveLength(0);
+    expect(shades.faceRig.mouth.smile.visible).toBe(true);
     expect(shades.hasEyesOpen).toBe(false);
 
-    const lowerMasked = buildStylizedAvatar({ face: { s: 10, c: '#226CE0' } }, { batched: true });
-    expect(lowerMasked.faceRig.eyes).toHaveLength(2);
-    expect(lowerMasked.faceRig.mouth).toBeNull();
-
-    const fullMasked = buildStylizedAvatar({ face: { s: 12, c: '#232632' } }, { batched: true });
-    expect(fullMasked.faceRig.eyes).toHaveLength(0);
-    expect(fullMasked.faceRig.brows).toHaveLength(0);
-    expect(fullMasked.faceRig.mouth).toBeNull();
-    expect(fullMasked.hasEyesOpen).toBe(false);
+    const visor = buildStylizedAvatar({ face: { s: 19, c: '#226CE0' } }, { batched: true });
+    expect(visor.faceRig.eyes).toHaveLength(0);
+    expect(visor.faceRig.brows).toHaveLength(0);
+    expect(visor.faceRig.mouth.smile.visible).toBe(true);
+    expect(visor.hasEyesOpen).toBe(false);
 
     const ghost = buildStylizedAvatar({}, { batched: true, ghost: true });
     expect(ghost.faceRig).toBeNull();

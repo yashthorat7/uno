@@ -23,12 +23,12 @@ export function RulesAccordion({
   return (
     <div
       aria-disabled={readOnly || undefined}
-      className={`border-2 border-[#E3E7F0] overflow-hidden ${
+      className={`@container border-2 border-[#E3E7F0] overflow-hidden ${
         readOnly ? 'bg-[#F9FAFD]' : 'bg-white'
       } ${compact ? 'rounded-[16px]' : 'rounded-[18px]'} ${className}`}
     >
       <div
-        className={`flex flex-wrap items-center justify-between gap-2.5 ${
+        className={`flex flex-col gap-2.5 @[420px]:flex-row @[420px]:items-center @[420px]:justify-between ${
           compact ? 'px-3.5 py-2.5' : 'px-4 py-3 mland:px-3.5 mland:py-2.5'
         }`}
       >
@@ -36,7 +36,7 @@ export function RulesAccordion({
           type="button"
           aria-expanded={open}
           onClick={onToggle}
-          className="flex items-center gap-1.5 text-left cursor-pointer outline-none shrink-0"
+          className="flex items-center gap-1.5 text-left cursor-pointer outline-none w-full @[420px]:w-auto shrink-0"
         >
           <span
             className={`font-medium text-[16px] leading-snug ${
@@ -60,7 +60,7 @@ export function RulesAccordion({
           onChange={onSelectMode}
           disabled={readOnly}
           compact
-          className="shrink-0 ml-auto"
+          className="w-full @[420px]:w-auto @[420px]:shrink-0"
         />
       </div>
 

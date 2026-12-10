@@ -85,12 +85,17 @@ describe('database pool & flat schema bootstrap', () => {
     expect(joined).toContain('CREATE TABLE IF NOT EXISTS rooms');
     expect(joined).toContain('CREATE TABLE IF NOT EXISTS players');
     expect(joined).toContain('CREATE TABLE IF NOT EXISTS games');
+    expect(joined).toContain('CREATE TABLE IF NOT EXISTS game_players');
     expect(joined).toContain('CREATE TABLE IF NOT EXISTS logs');
     expect(joined).toContain('CREATE TABLE IF NOT EXISTS stats');
     expect(joined).toContain('host TEXT');
+    expect(joined).toContain('other_players TEXT');
+    expect(joined).toContain('winner TEXT');
+    expect(joined).toContain('page TEXT');
     expect(joined).toContain('last_seen_at TIMESTAMPTZ');
     expect(joined).toContain('started INTEGER NOT NULL DEFAULT 0');
     expect(joined).toContain('GENERATED ALWAYS AS (ROUND(play_sec / 60.0, 2)) STORED');
+    expect(joined).not.toContain('mode TEXT NOT NULL');
     expect(joined).not.toContain('CREATE SCHEMA');
     expect(joined).not.toContain('logs.');
     expect(joined).not.toContain('stats.');
@@ -184,10 +189,12 @@ describe('database pool & flat schema bootstrap', () => {
           rows: [
             {
               has_schemas: false,
+              has_legacy_games: false,
+              has_legacy_players: false,
               has_legacy_rooms: false,
-              needs_players_ip: false,
-              needs_v3_games: false,
-              needs_v3_stats: false
+              has_legacy_stats: false,
+              needs_v4_logs: false,
+              needs_game_players: false
             }
           ],
           rowCount: 1

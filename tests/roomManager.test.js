@@ -793,27 +793,106 @@ describe('roomManager', () => {
       isDbEnabled: () => true,
       async query(sql, params = []) {
         if (sql.includes('INSERT INTO rooms')) {
-          const [code, status, settings, uAt, eAt] = params;
+          const [
+            uAt,
+            cAt,
+            eAt,
+            code,
+            status,
+            host,
+            players,
+            roomSize,
+            gameMode,
+            mistakeMode,
+            startingCards,
+            turnTimeout,
+            voiceCall,
+            seatingMode,
+            unoRule,
+            allowTwins,
+            stackPlus2,
+            stackPlus4,
+            stackPlus4OnPlus2,
+            skipAfterDraw,
+            playDrawnCard,
+            drawUntilPlayable,
+            reverseAsSkip2p,
+            restrictWild4,
+            showTurnRing,
+            hostId,
+            playerIds
+          ] = params;
           if (!rows.has(code)) {
             rows.set(code, {
+              updated_at: uAt,
+              created_at: cAt,
+              expires_at: eAt,
               code,
               status,
+              host,
+              players,
               games: 0,
-              settings: JSON.parse(settings),
-              updated_at: uAt,
-              expires_at: eAt
+              room_size: roomSize,
+              game_mode: gameMode,
+              mistake_mode: mistakeMode,
+              starting_cards: startingCards,
+              turn_timeout: turnTimeout,
+              voice_call: voiceCall,
+              seating_mode: seatingMode,
+              uno_rule: unoRule,
+              allow_twins: allowTwins,
+              stack_plus2: stackPlus2,
+              stack_plus4: stackPlus4,
+              stack_plus4_on_plus2: stackPlus4OnPlus2,
+              skip_after_draw: skipAfterDraw,
+              play_drawn_card: playDrawnCard,
+              draw_until_playable: drawUntilPlayable,
+              reverse_as_skip_2p: reverseAsSkip2p,
+              restrict_wild4: restrictWild4,
+              show_turn_ring: showTurnRing,
+              host_id: hostId,
+              player_ids: playerIds
             });
           }
           return { rows: [], rowCount: 1 };
         }
         if (sql.includes('UPDATE rooms')) {
-          const [code, status, activeIso, incGames, settingsJson] = params;
+          const [
+            code,
+            status,
+            activeIso,
+            incGames,
+            host,
+            hasRoom,
+            players,
+            hostId,
+            playerIds,
+            roomSize,
+            gameMode,
+            mistakeMode,
+            startingCards,
+            turnTimeout,
+            voiceCall,
+            seatingMode
+          ] = params;
           const row = rows.get(code);
           if (!row) return { rows: [], rowCount: 0 };
           row.status = status;
           row.updated_at = activeIso || new Date().toISOString();
           row.games += incGames;
-          if (settingsJson) row.settings = JSON.parse(settingsJson);
+          if (host) row.host = host;
+          if (hostId) row.host_id = hostId;
+          if (hasRoom) {
+            row.players = players;
+            row.player_ids = playerIds;
+          }
+          if (roomSize !== null && roomSize !== undefined) row.room_size = roomSize;
+          if (gameMode) row.game_mode = gameMode;
+          if (mistakeMode) row.mistake_mode = mistakeMode;
+          if (startingCards !== null && startingCards !== undefined) row.starting_cards = startingCards;
+          if (turnTimeout !== null && turnTimeout !== undefined) row.turn_timeout = turnTimeout;
+          if (voiceCall !== null && voiceCall !== undefined) row.voice_call = voiceCall;
+          if (seatingMode) row.seating_mode = seatingMode;
           return { rows: [], rowCount: 1 };
         }
         if (sql.includes('DELETE FROM rooms WHERE code')) {
@@ -853,11 +932,11 @@ describe('roomManager', () => {
     });
     expect(rows.get(created.code).expires_at).toBe(originalExpires);
     expect(rows.get(created.code).status).toBe('empty');
-    expect(rows.get(created.code).settings.roomSize).toBe(8);
+    expect(rows.get(created.code).room_size).toBe(8);
 
     rows.set('EXP01', {
       code: 'EXP01',
-      settings: { roomSize: 4 },
+      room_size: 4,
       updated_at: new Date(now - 5000).toISOString(),
       expires_at: new Date(now - 1000).toISOString()
     });

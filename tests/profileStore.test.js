@@ -91,22 +91,26 @@ describe('profile & settings persistence', () => {
     });
   });
 
-  it('randomizes legacy unversioned avatarConfig once and preserves current-version avatars', async () => {
+  it('randomizes legacy or older avatarVersion profiles once and preserves current-version avatars', async () => {
     const legacyAvatar = sanitizeAvatarConfig({ head: { s: 1, c: '#1B1D26' }, top: { s: 1, c: '#EF4444' } });
     const raw = setupStorageGlobals({
       'uno:v1:profile': JSON.stringify({
         isFirstUser: false,
         name: 'Panda',
-        avatarConfig: legacyAvatar,
+        avatarVersion: AVATAR_VERSION - 1,
+        avatarConfig: { ...legacyAvatar, face: { s: 10, c: '#226CE0' } },
         settings: { gyro: false, sfx: true, graphics: 'high' }
       })
     });
+
+    expect(AVATAR_VERSION).toBe(3);
 
     const { useProfileStore } = await import('../client/src/store/useProfileStore.js');
     const upgraded = useProfileStore.getState();
 
     expect(upgraded.name).toBe('Panda');
     expect(upgraded.avatarVersion).toBe(AVATAR_VERSION);
+    expect([10, 12, 20, 21]).not.toContain(upgraded.avatarConfig.face.s);
     for (const cat of AVATAR_CATEGORIES) {
       expect(upgraded.avatarConfig[cat.id]).toBeDefined();
       expect(typeof upgraded.avatarConfig[cat.id].s).toBe('number');

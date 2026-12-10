@@ -32,7 +32,7 @@ export const RULE_PRESETS = Object.freeze({
     stackPlus2: false,
     stackPlus4: false,
     stackPlus4OnPlus2: false,
-    skipAfterDrawPenalty: false,
+    skipAfterDrawPenalty: true,
     playDrawnCard: true,
     drawUntilPlayable: false,
     reverseAsSkipInTwo: true,

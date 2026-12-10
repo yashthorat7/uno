@@ -2,11 +2,14 @@ import {
   DEFAULT_ROOM_SETTINGS,
   LIMITS,
   clampInt,
+  normalizeRoomCode,
+  resolveGameMode,
   sanitizePlayerName,
   sanitizeRoomSettings
 } from '@uno/shared';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const ALLOWED_PAGES = new Set(['/', '/avatar', '/create', '/bots', '/join', '/lobby', '/game']);
 
 export function isValidUuid(val) {
   return typeof val === 'string' && UUID_RE.test(val.trim());
@@ -26,6 +29,21 @@ export function cleanNameVersion(raw) {
 export function cleanShortText(raw, max = 48) {
   const s = String(raw || '').trim().slice(0, max);
   return s || null;
+}
+
+export function cleanPagePath(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  const pathOnly = raw.trim().split(/[?#]/)[0].toLowerCase();
+  const normalized = pathOnly === '/home' || pathOnly === '' ? '/' : pathOnly;
+  return ALLOWED_PAGES.has(normalized) ? normalized : null;
+}
+
+export function cleanRoomRef(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim().toUpperCase();
+  if (trimmed === 'BOTS') return 'BOTS';
+  const code = normalizeRoomCode(trimmed, LIMITS.ROOM_CODE_LEN);
+  return code.length === LIMITS.ROOM_CODE_LEN ? code : null;
 }
 
 export function buildDeviceObject(meta = {}, prev = {}) {
@@ -50,26 +68,36 @@ export function buildDeviceObject(meta = {}, prev = {}) {
   return Object.keys(out).length > 0 ? out : null;
 }
 
-export function extractCompactSettings(settings, mode) {
+export function formatDeviceLabel(dev) {
+  if (!dev || typeof dev !== 'object') return null;
+  const parts = [dev.type, dev.os, dev.browser].filter(Boolean);
+  if (dev.pwa) parts.push('PWA');
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+export function extractCompactSettings(settings, modeOrRoom) {
   if (!settings || typeof settings !== 'object') return {};
   const clean = sanitizeRoomSettings(settings, DEFAULT_ROOM_SETTINGS);
-  if (mode === 'bots') {
-    return {
-      roomSize: clean.roomSize,
-      mistakeMode: clean.mistakeMode,
-      startingCards: clean.startingCards,
-      turnTimeout: clean.turnTimeout,
-      stackDraw: Boolean(clean.stackDraw)
-    };
-  }
+  const isBots = modeOrRoom === 'bots' || modeOrRoom === 'BOTS';
   return {
     roomSize: clean.roomSize,
-    seatingMode: clean.seatingMode,
+    gameMode: clean.gameMode || resolveGameMode(clean),
     mistakeMode: clean.mistakeMode,
     startingCards: clean.startingCards,
     turnTimeout: clean.turnTimeout,
-    stackDraw: Boolean(clean.stackDraw),
-    voiceCall: Boolean(clean.voiceCall)
+    voiceCall: isBots ? false : Boolean(clean.voiceCall),
+    seatingMode: isBots ? null : clean.seatingMode,
+    unoRule: Boolean(clean.unoRule),
+    allowTwins: Boolean(clean.allowTwins),
+    stackPlus2: Boolean(clean.stackPlus2),
+    stackPlus4: Boolean(clean.stackPlus4),
+    stackPlus4OnPlus2: Boolean(clean.stackPlus4OnPlus2),
+    skipAfterDrawPenalty: Boolean(clean.skipAfterDrawPenalty),
+    playDrawnCard: Boolean(clean.playDrawnCard),
+    drawUntilPlayable: Boolean(clean.drawUntilPlayable),
+    reverseAsSkipInTwo: Boolean(clean.reverseAsSkipInTwo),
+    restrictWild4: Boolean(clean.restrictWild4),
+    showTurnRing: Boolean(clean.showTurnRing)
   };
 }
 
@@ -102,6 +130,8 @@ export function sanitizeTelemetryPayload(raw) {
   const screen = cleanShortText(raw.screen, 24);
   const lang = cleanShortText(raw.lang, 24);
   const pwa = Boolean(raw.pwa);
+  const page = cleanPagePath(raw.page);
+  const room = cleanRoomRef(raw.room);
 
   const extra = {
     ...(tz ? { tz } : {}),
@@ -111,18 +141,45 @@ export function sanitizeTelemetryPayload(raw) {
   };
 
   if (type === 'app_open') {
-    return { type, clientId, name, nameVersion, ...extra };
+    return {
+      type,
+      clientId,
+      name,
+      nameVersion,
+      page: page || (room && room !== 'BOTS' ? '/lobby' : '/'),
+      ...(room ? { room } : {}),
+      ...extra
+    };
+  }
+  if (type === 'page_open') {
+    if (!page) return null;
+    return {
+      type,
+      clientId,
+      name,
+      nameVersion,
+      page,
+      ...(room ? { room } : {}),
+      ...extra
+    };
   }
   if (type === 'name_change') {
     if (!clientId || !name) return null;
-    return { type, clientId, name, nameVersion };
+    return {
+      type,
+      clientId,
+      name,
+      nameVersion,
+      ...(page ? { page } : {}),
+      ...(room ? { room } : {})
+    };
   }
   if (type === 'bot_match_start') {
     if (!isValidUuid(raw.matchId)) return null;
     const roomSize = clampInt(raw.roomSize, LIMITS.MIN_PLAYERS, LIMITS.MAX_PLAYERS, 4);
     const settings =
       raw.settings && typeof raw.settings === 'object'
-        ? extractCompactSettings({ ...raw.settings, roomSize }, 'bots')
+        ? extractCompactSettings({ ...raw.settings, roomSize }, 'BOTS')
         : null;
     return {
       type,
@@ -149,7 +206,7 @@ export function sanitizeTelemetryPayload(raw) {
     const durationSec = clampInt(raw.durationSec, 0, 86400, 0);
     const settings =
       raw.settings && typeof raw.settings === 'object'
-        ? extractCompactSettings({ ...raw.settings, roomSize }, 'bots')
+        ? extractCompactSettings({ ...raw.settings, roomSize }, 'BOTS')
         : null;
     const rank =
       Number.isInteger(raw.rank) && raw.rank >= 1 && raw.rank <= LIMITS.MAX_PLAYERS

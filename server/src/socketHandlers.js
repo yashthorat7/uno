@@ -213,6 +213,7 @@ export function registerSocketHandlers(
           playerName: seat?.name || profile?.name,
           nameVersion: seat?.nameVersion ?? profile?.nameVersion ?? 1,
           meta,
+          page: res.room.status === 'playing' ? '/game' : '/lobby',
           roomCode: res.room.code,
           matchId: res.room.matchId || null
         });
@@ -281,7 +282,9 @@ export function registerSocketHandlers(
               clientId,
               playerName: seat.name,
               nameVersion: seat.nameVersion ?? 1,
-              meta
+              meta,
+              page: '/lobby',
+              roomCode: room.code
             })
           );
         }
@@ -306,6 +309,15 @@ export function registerSocketHandlers(
         activeCoordinator.handlePlayerRemoval(room, target.id, 'kicked');
         activeCoordinator.persistRoomTouch?.(room);
         activeCoordinator.broadcastRecentRooms?.();
+      }
+      if (matchId && empty) {
+        telemetry.runSafe(() =>
+          telemetry.recordPlayerMatchFinish?.({
+            matchId,
+            playerId: target.id,
+            outcome: 'kicked'
+          })
+        );
       }
       telemetry.runSafe(() =>
         telemetry.recordPlayerEvent?.({

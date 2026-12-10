@@ -27,44 +27,6 @@ export function getStatDate(date = new Date(), timeZone = config.statsTz) {
   return target.toISOString().slice(0, 10);
 }
 
-export function emptyStatsData() {
-  return {
-    uniquePlayers: 0,
-    uniqueIps: 0,
-    pwaOpens: 0,
-    roomsCreated: 0,
-    roomsJoined: 0,
-    devices: {},
-    countries: {},
-    settings: {},
-    mp: {
-      started: 0,
-      finished: 0,
-      abandoned: 0,
-      sec: 0,
-      min: 0,
-      maxSec: 0,
-      avgSec: 0,
-      playerSum: 0,
-      avgPlayers: 0,
-      maxPlayers: 0
-    },
-    bots: {
-      started: 0,
-      finished: 0,
-      abandoned: 0,
-      humanWins: 0,
-      sec: 0,
-      min: 0,
-      maxSec: 0,
-      avgSec: 0,
-      seatSum: 0,
-      avgSeats: 0,
-      maxSeats: 0
-    }
-  };
-}
-
 function incNested(obj, group, key) {
   if (!key) return;
   if (!obj[group] || typeof obj[group] !== 'object') obj[group] = {};
@@ -72,95 +34,117 @@ function incNested(obj, group, key) {
 }
 
 export function applyStatsDelta(existingRow = {}, delta = {}) {
-  const raw = existingRow?.data && typeof existingRow.data === 'object' ? existingRow.data : {};
-  const base = emptyStatsData();
-  const data = {
-    uniquePlayers: Number(raw.uniquePlayers) || 0,
-    uniqueIps: Number(raw.uniqueIps) || 0,
-    pwaOpens: Number(raw.pwaOpens) || 0,
-    roomsCreated: Number(raw.roomsCreated) || 0,
-    roomsJoined: Number(raw.roomsJoined) || 0,
-    devices: { ...(raw.devices && typeof raw.devices === 'object' ? raw.devices : {}) },
-    countries: { ...(raw.countries && typeof raw.countries === 'object' ? raw.countries : {}) },
-    settings: structuredClone(
-      raw.settings && typeof raw.settings === 'object' ? raw.settings : {}
-    ),
-    mp: { ...base.mp, ...(raw.mp && typeof raw.mp === 'object' ? raw.mp : {}) },
-    bots: { ...base.bots, ...(raw.bots && typeof raw.bots === 'object' ? raw.bots : {}) }
-  };
+  const opens = (Number(existingRow?.opens) || 0) + (Number(delta.opens) || 0);
+  const pwaOpens =
+    (Number(existingRow?.pwa_opens ?? existingRow?.pwaOpens) || 0) + (Number(delta.pwaOpen) || 0);
+  const uniquePlayers =
+    (Number(existingRow?.unique_players ?? existingRow?.uniquePlayers) || 0) +
+    (Number(delta.newPlayer) || 0);
+  const uniqueIps =
+    (Number(existingRow?.unique_ips ?? existingRow?.uniqueIps) || 0) + (Number(delta.newIp) || 0);
+  const roomsCreated =
+    (Number(existingRow?.rooms_created ?? existingRow?.roomsCreated) || 0) +
+    (Number(delta.roomsCreated) || 0);
+  const roomsJoined =
+    (Number(existingRow?.rooms_joined ?? existingRow?.roomsJoined) || 0) +
+    (Number(delta.roomsJoined) || 0);
+  const started = (Number(existingRow?.started) || 0) + (delta.matchStart ? 1 : 0);
 
-  let opens = (Number(existingRow?.opens) || 0) + (Number(delta.opens) || 0);
-  let started = (Number(existingRow?.started) || 0) + (delta.matchStart ? 1 : 0);
   let games = Number(existingRow?.games) || 0;
+  let finished = Number(existingRow?.finished) || 0;
+  let abandoned = Number(existingRow?.abandoned) || 0;
+  let roomGames = Number(existingRow?.room_games ?? existingRow?.roomGames) || 0;
+  let botGames = Number(existingRow?.bot_games ?? existingRow?.botGames) || 0;
+  let humanWins = Number(existingRow?.human_wins ?? existingRow?.humanWins) || 0;
   let playSec = Number(existingRow?.play_sec ?? existingRow?.playSec) || 0;
+  let maxSec = Number(existingRow?.max_sec ?? existingRow?.maxSec) || 0;
+  let seatSum = Number(existingRow?.seat_sum ?? existingRow?.seatSum) || 0;
+  let maxSeats = Number(existingRow?.max_seats ?? existingRow?.maxSeats) || 0;
+  let mobileOpens = Number(existingRow?.mobile_opens ?? existingRow?.mobileOpens) || 0;
+  let desktopOpens = Number(existingRow?.desktop_opens ?? existingRow?.desktopOpens) || 0;
 
-  data.uniquePlayers += Number(delta.newPlayer) || 0;
-  data.uniqueIps += Number(delta.newIp) || 0;
-  data.pwaOpens += Number(delta.pwaOpen) || 0;
-  data.roomsCreated += Number(delta.roomsCreated) || 0;
-  data.roomsJoined += Number(delta.roomsJoined) || 0;
+  const countries = {
+    ...(existingRow?.countries && typeof existingRow.countries === 'object'
+      ? existingRow.countries
+      : {})
+  };
+  const settings = structuredClone(
+    existingRow?.settings && typeof existingRow.settings === 'object' ? existingRow.settings : {}
+  );
 
-  if (delta.device) {
-    data.devices[delta.device] = (Number(data.devices[delta.device]) || 0) + 1;
-  }
+  if (delta.device === 'mobile') mobileOpens += 1;
+  else if (delta.device === 'desktop') desktopOpens += 1;
+
   if (delta.country) {
-    data.countries[delta.country] = (Number(data.countries[delta.country]) || 0) + 1;
+    countries[delta.country] = (Number(countries[delta.country]) || 0) + 1;
   }
 
-  if (delta.matchStart) {
-    const bucket = delta.matchStart === 'bots' ? data.bots : data.mp;
-    bucket.started = (Number(bucket.started) || 0) + 1;
-    if (delta.settings && typeof delta.settings === 'object') {
-      const s = delta.settings;
-      if (s.mistakeMode) incNested(data.settings, 'mistakeMode', String(s.mistakeMode));
-      if (s.stackDraw !== undefined) {
-        incNested(data.settings, 'stackDraw', s.stackDraw ? 'on' : 'off');
-      }
-      if (s.turnTimeout !== undefined) {
-        incNested(data.settings, 'turnTimeout', String(s.turnTimeout));
-      }
-      if (s.startingCards !== undefined) {
-        incNested(data.settings, 'startingCards', String(s.startingCards));
-      }
+  if (delta.matchStart && delta.settings && typeof delta.settings === 'object') {
+    const s = delta.settings;
+    if (s.gameMode) incNested(settings, 'gameMode', String(s.gameMode));
+    if (s.mistakeMode) incNested(settings, 'mistakeMode', String(s.mistakeMode));
+    if (s.startingCards !== undefined && s.startingCards !== null) {
+      incNested(settings, 'startingCards', String(s.startingCards));
+    }
+    if (s.turnTimeout !== undefined && s.turnTimeout !== null) {
+      incNested(settings, 'turnTimeout', String(s.turnTimeout));
+    }
+    if (s.stackPlus2 !== undefined) {
+      incNested(settings, 'stackPlus2', s.stackPlus2 ? 'on' : 'off');
+    }
+    if (s.allowTwins !== undefined) {
+      incNested(settings, 'allowTwins', s.allowTwins ? 'on' : 'off');
+    }
+    if (s.voiceCall !== undefined && delta.matchStart !== 'BOTS') {
+      incNested(settings, 'voiceCall', s.voiceCall ? 'on' : 'off');
     }
   }
 
   if (delta.matchEnd) {
-    const { mode, status, durationSec, playerCount, humanWon } = delta.matchEnd;
+    const { isBots, status, durationSec, playerCount, humanWon } = delta.matchEnd;
     const dur = Math.max(0, Math.round(Number(durationSec) || 0));
     const cnt = Math.max(0, Math.round(Number(playerCount) || 0));
     games += 1;
     playSec += dur;
-
-    const bucket = mode === 'bots' ? data.bots : data.mp;
+    maxSec = Math.max(maxSec, dur);
+    seatSum += cnt;
+    maxSeats = Math.max(maxSeats, cnt);
+    if (isBots) botGames += 1;
+    else roomGames += 1;
     if (status === 'finished') {
-      bucket.finished = (Number(bucket.finished) || 0) + 1;
-      if (mode === 'bots' && humanWon) {
-        bucket.humanWins = (Number(bucket.humanWins) || 0) + 1;
-      }
+      finished += 1;
+      if (isBots && humanWon) humanWins += 1;
     } else {
-      bucket.abandoned = (Number(bucket.abandoned) || 0) + 1;
-    }
-
-    bucket.sec = (Number(bucket.sec) || 0) + dur;
-    bucket.min = roundTo(bucket.sec / 60, 2);
-    bucket.maxSec = Math.max(Number(bucket.maxSec) || 0, dur);
-
-    const ended = (Number(bucket.finished) || 0) + (Number(bucket.abandoned) || 0);
-    bucket.avgSec = ended > 0 ? roundTo(bucket.sec / ended, 2) : 0;
-
-    if (mode === 'bots') {
-      bucket.seatSum = (Number(bucket.seatSum) || 0) + cnt;
-      bucket.avgSeats = ended > 0 ? roundTo(bucket.seatSum / ended, 2) : 0;
-      bucket.maxSeats = Math.max(Number(bucket.maxSeats) || 0, cnt);
-    } else {
-      bucket.playerSum = (Number(bucket.playerSum) || 0) + cnt;
-      bucket.avgPlayers = ended > 0 ? roundTo(bucket.playerSum / ended, 2) : 0;
-      bucket.maxPlayers = Math.max(Number(bucket.maxPlayers) || 0, cnt);
+      abandoned += 1;
     }
   }
 
-  return { opens, started, games, playSec, data };
+  return {
+    opens,
+    pwaOpens,
+    uniquePlayers,
+    uniqueIps,
+    roomsCreated,
+    roomsJoined,
+    started,
+    games,
+    finished,
+    abandoned,
+    roomGames,
+    botGames,
+    humanWins,
+    playSec,
+    playMin: roundTo(playSec / 60, 2),
+    avgSec: games > 0 ? roundTo(playSec / games, 2) : 0,
+    maxSec,
+    seatSum,
+    avgSeats: games > 0 ? roundTo(seatSum / games, 2) : 0,
+    maxSeats,
+    mobileOpens,
+    desktopOpens,
+    countries,
+    settings
+  };
 }
 
 function hasAnyDelta(delta = {}) {
@@ -200,20 +184,63 @@ export function createStatsUpdater({ db = defaultDb, getStatsTz = () => config.s
             [day]
           );
           const res = await client.query(
-            'SELECT day, opens, started, games, play_sec, data FROM stats WHERE day = $1::text FOR UPDATE;',
+            `SELECT day, opens, pwa_opens, unique_players, unique_ips, rooms_created, rooms_joined,
+                    started, games, finished, abandoned, room_games, bot_games, human_wins,
+                    play_sec, max_sec, seat_sum, max_seats, mobile_opens, desktop_opens,
+                    countries, settings
+             FROM stats WHERE day = $1::text FOR UPDATE;`,
             [day]
           );
           const next = applyStatsDelta(res?.rows?.[0] || {}, delta);
           await client.query(
             `UPDATE stats
              SET opens = $2::integer,
-                 started = $3::integer,
-                 games = $4::integer,
-                 play_sec = $5::bigint,
-                 data = $6::jsonb,
+                 pwa_opens = $3::integer,
+                 unique_players = $4::integer,
+                 unique_ips = $5::integer,
+                 rooms_created = $6::integer,
+                 rooms_joined = $7::integer,
+                 started = $8::integer,
+                 games = $9::integer,
+                 finished = $10::integer,
+                 abandoned = $11::integer,
+                 room_games = $12::integer,
+                 bot_games = $13::integer,
+                 human_wins = $14::integer,
+                 play_sec = $15::bigint,
+                 max_sec = $16::integer,
+                 seat_sum = $17::bigint,
+                 max_seats = $18::integer,
+                 mobile_opens = $19::integer,
+                 desktop_opens = $20::integer,
+                 countries = $21::jsonb,
+                 settings = $22::jsonb,
                  updated_at = NOW()
              WHERE day = $1::text;`,
-            [day, next.opens, next.started, next.games, next.playSec, JSON.stringify(next.data)]
+            [
+              day,
+              next.opens,
+              next.pwaOpens,
+              next.uniquePlayers,
+              next.uniqueIps,
+              next.roomsCreated,
+              next.roomsJoined,
+              next.started,
+              next.games,
+              next.finished,
+              next.abandoned,
+              next.roomGames,
+              next.botGames,
+              next.humanWins,
+              next.playSec,
+              next.maxSec,
+              next.seatSum,
+              next.maxSeats,
+              next.mobileOpens,
+              next.desktopOpens,
+              JSON.stringify(next.countries),
+              JSON.stringify(next.settings)
+            ]
           );
         }
       };
@@ -286,9 +313,9 @@ export function createStatsUpdater({ db = defaultDb, getStatsTz = () => config.s
     ]);
   }
 
-  async function recordMatchStartStats({ statDate = statDateFor(), mode, settings = null }) {
+  async function recordMatchStartStats({ statDate = statDateFor(), room = 'BOTS', settings = null }) {
     if (!db.isDbEnabled()) return;
-    const matchStart = mode === 'bots' ? 'bots' : 'multiplayer';
+    const matchStart = room === 'BOTS' ? 'BOTS' : 'ROOM';
     await applyStatsMutations([
       { day: statDate, delta: { matchStart, settings } },
       { day: TOTAL_STAT_KEY, delta: { matchStart, settings } }
@@ -297,7 +324,7 @@ export function createStatsUpdater({ db = defaultDb, getStatsTz = () => config.s
 
   async function recordMatchEndStats({
     statDate = statDateFor(),
-    mode,
+    room = 'BOTS',
     status = 'finished',
     durationSeconds = 0,
     playerCount = 0,
@@ -306,11 +333,11 @@ export function createStatsUpdater({ db = defaultDb, getStatsTz = () => config.s
     settings = null
   }) {
     if (!db.isDbEnabled()) return;
-    const cleanMode = mode === 'bots' ? 'bots' : 'multiplayer';
+    const isBots = room === 'BOTS';
     const delta = {
-      ...(includeStart ? { matchStart: cleanMode, settings } : {}),
+      ...(includeStart ? { matchStart: isBots ? 'BOTS' : 'ROOM', settings } : {}),
       matchEnd: {
-        mode: cleanMode,
+        isBots,
         status: status === 'abandoned' ? 'abandoned' : 'finished',
         durationSec: durationSeconds,
         playerCount,

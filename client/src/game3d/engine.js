@@ -145,25 +145,14 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   let playedWinnerFanfare = false;
 
   function syncWinnerStage(podium = useGameStore.getState().podium) {
-    const cw = container.clientWidth || window.innerWidth || 800;
-    const ch = container.clientHeight || window.innerHeight || 600;
-    const { players: resolved } = resolvePlayers();
-    const rsSeats = useRoomStore.getState().seats || [];
-    const mergedPlayers = [...rsSeats, ...resolved];
-    const wasActive = winnerStage.isActive();
-    const nowActive = winnerStage.syncPodium(
-      podium,
-      mergedPlayers,
-      cw / Math.max(1, ch),
-      ch,
-      quality.getGraphics() === 'high'
-    );
-    cardSystem.setTableCardsVisible(!nowActive);
-    setTableShadowsVisible(!nowActive);
-    for (const av of avatars) av.root.visible = !nowActive;
-    if (nowActive) {
+    const active = Array.isArray(podium) && podium.length > 0;
+    if (winnerStage.isActive()) winnerStage.clear();
+    cardSystem.setTableCardsVisible(!active);
+    setTableShadowsVisible(!active);
+    for (const av of avatars) av.root.visible = !active;
+    if (active) {
       indicators.clearWildOrbs(avatars);
-      if (!wasActive && !playedWinnerFanfare) {
+      if (!playedWinnerFanfare) {
         playedWinnerFanfare = true;
         playSound('win');
       }
@@ -711,6 +700,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   const GAZE_DEADBAND_RAD = THREE.MathUtils.degToRad(LIMITS.GAZE_DEADBAND_DEG);
 
   const onResize = () => applyResponsiveFraming(false);
+  const onOrientation = () => requestAnimationFrame(onResize);
   const unlockOnce = () => unlockAudio();
   const bindGyroOnGesture = () => {
     if (gyroBindAttempted) return;
@@ -724,6 +714,8 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   renderer.domElement.addEventListener('pointerdown', bindGyroOnGesture, { passive: true });
   renderer.domElement.addEventListener('touchend', bindGyroOnGesture, { passive: true });
   window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', onOrientation);
+  window.visualViewport?.addEventListener('resize', onResize);
 
   quality.render();
   const stopLoop = startVisibilityRaf((dt, sec, rawDt, now) => {
@@ -830,6 +822,8 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
       unsubGame();
       unsubs.forEach((fn) => fn());
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onOrientation);
+      window.visualViewport?.removeEventListener('resize', onResize);
       window.removeEventListener('touchstart', unlockOnce);
       renderer.domElement.removeEventListener('pointerdown', bindGyroOnGesture);
       renderer.domElement.removeEventListener('touchend', bindGyroOnGesture);

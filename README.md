@@ -57,15 +57,16 @@
   <img src="shared/readme-images/bento-twin.webp" alt="Play matching twin cards all at once" width="258" /> &nbsp; <img src="shared/readme-images/bento-uno.webp" alt="Call UNO early or catch sleepy friends" width="258" /> &nbsp; <img src="shared/readme-images/bento-bots.webp" alt="Practice solo anytime against smart bots" width="258" />
 </p>
 
+- Talk together over **low-latency WebRTC peer-to-peer voice chat** with built-in **zero-delay noise cancellation**, echo cancellation, auto gain control, and Opus DTX/FEC speech tuning.
 - Spin up a private room in one tap and drop a **5-letter code or WhatsApp invite link** straight into the family group chat.
 - Spot your 3 most recent rooms on the Join screen with **live status squares** showing who is waiting in the lobby or already playing.
 - Drag seats around the lobby circle to sit beside your favorite people, or let the room **shuffle everyone automatically**.
-- Pick Strict rules for classic play, forgiving **Free-Form** where a mistake draws two cards, or Full Freedom where friends vote `+2` penalties on each other.
+- Pick **Free-Form**, **Strict**, or **Custom** in the expandable **Game Rules** card (`localStorage` persisted)—customizing false-UNO penalties, twin merges, `+2`/`+4` stacking, draw-until-playable, Wild +4 restrictions, and turn ring display.
 - Stack `+2` and `+4` draws across turns to build hilarious tension while the shoe quietly scales to **one or two full decks** for larger circles.
 - Toggle 15s, 30s, or 45s turn timers to keep fast-paced rounds moving, or **leave timers off** for relaxed late-night conversations.
 - Tap the discard pile anytime to browse turn-grouped **move history with mini UNO cards** showing plays, wild picks, skips, and catches.
-- Celebrate top three finishers with **gold, silver, and bronze 3D paper crowns** on the podium while everyone votes out idle seats or jumps into a rematch.
-- Switch smoothly between **Eco, Med, and High** graphics for long battery life or warm lamp bloom, fireplace embers, and dust motes.
+- Celebrate finishes in an animated **3D podium faces dialog** (#1 dancing, #2–#3 cheering with crowns, last crying), trigger single-click **inline vote-kicks** with resetting 20s rings, or return everyone to the lobby anytime as host.
+- Switch smoothly between **Eco, Med, and High** graphics with **native HD DPR & Panini supersampling** in mobile landscape for razor-sharp cards and rooms at **60–120 FPS**.
 - Hear crisp procedural Web Audio card snaps paired with **gentle mobile haptics**, all toggleable from the top-right corner.
 - Install UNO straight onto your phone or desktop home screen as a **lightweight PWA** so game night opens fullscreen without browser bars.
 - Keep rooms alive for up to 48 hours and **reclaim your exact seat automatically** if mobile internet blips mid-match.
@@ -142,7 +143,7 @@ Includes [`render.yaml`](render.yaml) for single-service Node deployment (`pnpm 
 <details>
 <summary><strong>Tech Stack, Folder Structure &amp; Engine Notes</strong></summary>
 
-UNO is built in **plain ESM JavaScript** (`pnpm` workspaces) with React 19, Vite 6 (`vite-plugin-pwa`), Three.js `0.174`, Zustand 5, Tailwind CSS v4, and bundled Fredoka and Archivo fonts on the client, backed by Node.js 22+, Express 4, Helmet, Compression, Socket.IO `4.8`, native WebRTC P2P voice (`Perfect Negotiation`), and optional `pg`.
+UNO is built in **plain ESM JavaScript** (`pnpm` workspaces) with React 19, Vite 6 (`vite-plugin-pwa`), Three.js `0.174`, Zustand 5, Tailwind CSS v4, and bundled Fredoka and Archivo fonts on the client, backed by Node.js 22+, Express 4, Helmet, Compression, Socket.IO `4.8`, native WebRTC P2P voice (`Perfect Negotiation`, hardware noise suppression, Opus `minptime=10`/`usedtx=1`/`useinbandfec=1`, zero-delay playout hints), and optional `pg`.
 
 ```text
 uno/

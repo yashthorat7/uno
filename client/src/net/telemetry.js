@@ -4,6 +4,7 @@ const TELEMETRY_URL = '/api/telemetry';
 const PENDING_BOT_KEY = 'pendingBotMatch';
 const SESSION_OPEN_KEY = 'uno:appOpenSent';
 let appOpenSent = false;
+let lastTrackedPageKey = null;
 
 export function createUuid() {
   if (typeof globalThis.crypto?.randomUUID === 'function') {
@@ -104,9 +105,10 @@ export function flushPendingBotMatch() {
   });
 }
 
-export function trackAppOpen({ name, nameVersion } = {}) {
+export function trackAppOpen({ name, nameVersion, page = '/', room = null } = {}) {
   if (isAutomatedBrowser()) return;
   flushPendingBotMatch();
+  lastTrackedPageKey = `${page || '/'}|${room || ''}`;
   if (appOpenSent) return;
   try {
     if (window.sessionStorage?.getItem(SESSION_OPEN_KEY)) {
@@ -118,12 +120,40 @@ export function trackAppOpen({ name, nameVersion } = {}) {
     // ignore unavailable sessionStorage
   }
   appOpenSent = true;
-  sendTelemetry({ type: 'app_open', name, nameVersion, ...getClientContext() });
+  sendTelemetry({
+    type: 'app_open',
+    name,
+    nameVersion,
+    page: page || '/',
+    ...(room ? { room } : {}),
+    ...getClientContext()
+  });
 }
 
-export function trackNameChange({ name, nameVersion }) {
+export function trackPageOpen({ page, room = null, name, nameVersion } = {}) {
+  if (!page || isAutomatedBrowser()) return;
+  const key = `${page}|${room || ''}`;
+  if (key === lastTrackedPageKey) return;
+  lastTrackedPageKey = key;
+  sendTelemetry({
+    type: 'page_open',
+    page,
+    ...(room ? { room } : {}),
+    name,
+    nameVersion,
+    ...getClientContext()
+  });
+}
+
+export function trackNameChange({ name, nameVersion, page = '/avatar', room = null }) {
   if (!name) return;
-  sendTelemetry({ type: 'name_change', name, nameVersion });
+  sendTelemetry({
+    type: 'name_change',
+    name,
+    nameVersion,
+    ...(page ? { page } : {}),
+    ...(room ? { room } : {})
+  });
 }
 
 export function trackBotMatchStart({ matchId, name, nameVersion, roomSize, settings }) {

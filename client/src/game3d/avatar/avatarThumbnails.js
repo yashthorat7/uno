@@ -34,7 +34,6 @@ export function getThumbCameraFraming(catId, styleIdx) {
   if (catId === 'face') {
     if (styleIdx === 11) return FRAMING.faceOxygen;
     if (styleIdx === 13) return FRAMING.faceWizard;
-    if (styleIdx === 10 || styleIdx === 12 || styleIdx >= 20) return FRAMING.faceMask;
     return FRAMING.faceDefault;
   }
   if (catId === 'body') {
@@ -222,13 +221,7 @@ export function createThumbnailRenderer() {
       fitCameraToBox(camera, TMP_BOX, getThumbViewDir(catId, styleIdx), 26, pad);
     } else if (catId === 'face') {
       TMP_BOX.setFromObject(previewObj);
-      const isFull =
-        styleIdx === 9 ||
-        styleIdx === 10 ||
-        styleIdx === 11 ||
-        styleIdx === 12 ||
-        styleIdx === 13 ||
-        styleIdx >= 20;
+      const isFull = styleIdx === 9 || styleIdx === 11 || styleIdx === 13;
       const offset = styleIdx === 13 ? null : new THREE.Vector3(0, 0.02, 0.05);
       const pad = isFull ? 0.88 : 0.74;
       fitCameraToBox(camera, TMP_BOX, getThumbViewDir(catId, styleIdx), 26, pad, offset);

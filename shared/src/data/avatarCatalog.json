@@ -52,18 +52,6 @@
       "#CFA054",
       "#DDE2EC"
     ],
-    "mask": [
-      "#DC3535",
-      "#EAE6DD",
-      "#232632",
-      "#226CE0",
-      "#18918C",
-      "#2E8B57",
-      "#7E57C2",
-      "#E85D88",
-      "#1F355E",
-      "#E59F1F"
-    ],
     "eyewear": [
       "#1E202B",
       "#DC3535",
@@ -178,18 +166,16 @@
     { "id": 7, "hidesEyes": false, "hidesNose": false, "palette": "faceHair" },
     { "id": 8, "hidesEyes": false, "hidesNose": false, "palette": "faceHair" },
     { "id": 9, "hidesEyes": false, "hidesNose": false, "palette": "faceHair" },
-    { "id": 10, "hidesEyes": false, "hidesNose": true, "palette": "mask" },
+    null,
     { "id": 11, "hidesEyes": false, "hidesNose": true, "palette": "oxygen" },
-    { "id": 12, "hidesEyes": true, "hidesNose": true, "palette": "mask" },
+    null,
     { "id": 13, "hidesEyes": false, "hidesNose": false, "palette": "faceHair" },
     { "id": 14, "hidesEyes": false, "hidesNose": true, "palette": "faceProp" },
     { "id": 15, "hidesEyes": false, "hidesNose": false, "palette": "faceProp" },
     { "id": 16, "hidesEyes": true, "hidesNose": false, "palette": "eyewear" },
     { "id": 17, "hidesEyes": false, "hidesNose": false, "palette": "eyewear" },
     { "id": 18, "hidesEyes": false, "hidesNose": false, "palette": "eyewear" },
-    { "id": 19, "hidesEyes": true, "hidesNose": false, "palette": "eyewear" },
-    { "id": 20, "hidesEyes": true, "hidesNose": true, "palette": "mask" },
-    { "id": 21, "hidesEyes": true, "hidesNose": true, "palette": "mask" }
+    { "id": 19, "hidesEyes": true, "hidesNose": false, "palette": "eyewear" }
   ],
   "bodyPalettes": [
     null,
