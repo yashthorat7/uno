@@ -1,4 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MISTAKE_MODES } from '@uno/shared';
+import {
+  createBotMemory,
+  pickBotPlay,
+  pickBotStackChoice,
+  pickBotWildColor
+} from '@/game/bots/botBrain.js';
 import { createBotMatch, stopBotMatch } from '@/game/botMatch.js';
 
 describe('botMatch +2/+4 stacking anticipation', () => {
@@ -217,5 +224,189 @@ describe('botMatch +2/+4 stacking anticipation', () => {
 
     const botBounces = deltas.filter((d) => d.kind === 'bounce' && d.actorId !== 'human');
     expect(botBounces.length).toBe(0);
+  });
+
+  it('uses memory, threat awareness, stacking, and controlled free-form mistakes in botBrain', () => {
+    const memory = createBotMemory();
+    memory.noteDrawOrPass('p2', 'green');
+    memory.noteDrawOrPass('p2', 'green');
+    memory.notePlay('p2', 'red');
+
+    // picks green over red when next opponent is weak on green and strong on red
+    const wildPick = pickBotWildColor(
+      [
+        { id: 1, color: 'red', value: '3' },
+        { id: 2, color: 'green', value: '3' }
+      ],
+      { nextWeak: memory.getWeak('p2'), nextStrong: memory.getStrong('p2') }
+    );
+    expect(wildPick).toBe('green');
+
+    // avoids reversing into a 1-card previous opponent in a 4-player game
+    const revChoice = pickBotPlay(
+      [
+        { id: 10, color: 'blue', value: 'reverse' },
+        { id: 11, color: 'blue', value: '4' }
+      ],
+      { id: 9, color: 'blue', value: '2' },
+      'blue',
+      {
+        activeCount: 4,
+        nextCount: 5,
+        prevCount: 1,
+        settings: { mistakeMode: MISTAKE_MODES.STRICT, allowTwins: true },
+        trait: { mistakeChance: 0, thinkBias: 'balanced' }
+      }
+    );
+    expect(revChoice?.card.value).toBe('4');
+
+    // twin +2 stacks when nextCount <= 3 and allowTwins is true
+    const stackChoice = pickBotStackChoice(
+      [
+        { id: 20, color: 'red', value: '+2' },
+        { id: 21, color: 'red', value: '+2' }
+      ],
+      { id: 19, color: 'blue', value: '+2' },
+      2,
+      { stackPlus2: true, allowTwins: true },
+      { nextCount: 2, trait: { thinkBias: 'balanced' } }
+    );
+    expect(stackChoice?.ids).toEqual([20, 21]);
+
+    // occasional realistic wrong card only in free-form when mistakeChance triggers
+    vi.spyOn(Math, 'random').mockReturnValue(0.01);
+    const mistakePlay = pickBotPlay(
+      [
+        { id: 30, color: 'red', value: '5' },
+        { id: 31, color: 'blue', value: '9' },
+        { id: 32, color: 'green', value: '4' }
+      ],
+      { id: 29, color: 'red', value: '6' },
+      'red',
+      {
+        settings: { mistakeMode: MISTAKE_MODES.FREE_FORM },
+        trait: { mistakeChance: 0.5 }
+      }
+    );
+    expect(mistakePlay?.isMistake).toBe(true);
+    expect(mistakePlay?.card.id).toBe(31);
+  });
+
+  it('auto-resolves 4-player bot podium when human wins 1st and logs finished telemetry even on instant exit', () => {
+    vi.useFakeTimers();
+    const fetchCalls = [];
+    vi.stubGlobal('window', {
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      localStorage: {
+        getItem: () => null,
+        setItem: vi.fn(),
+        removeItem: vi.fn()
+      }
+    });
+    vi.stubGlobal('navigator', { webdriver: false });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url, init) => {
+        fetchCalls.push({ url, body: JSON.parse(init.body) });
+        return Promise.resolve({ ok: true, status: 204 });
+      })
+    );
+
+    const playHumanToFinish = (getSnap, getDeltas, bot) => {
+      for (let step = 0; step < 60; step++) {
+        const latest = getDeltas()[getDeltas().length - 1];
+        const turnId = latest ? latest.turnSeatId : getSnap().turnSeatId;
+        const hand = latest ? latest.hand : getSnap().hand;
+        if (latest?.actorId === 'human' && latest?.winnerRank != null) return latest.winnerRank;
+        if (latest?.over) return latest.podium?.find((p) => p.id === 'human')?.rank ?? null;
+        if (!hand.length) return null;
+        if (turnId === 'human') {
+          if (hand.length === 2) bot.callUno();
+          const card = hand.find((c) => c.color !== 'wild') || hand[0];
+          bot.playCards({ cardIds: [card.id], wildColor: 'red' });
+          const after = getDeltas()[getDeltas().length - 1];
+          if (after?.actorId === 'human' && after?.winnerRank != null) return after.winnerRank;
+        }
+        vi.advanceTimersByTime(1000);
+      }
+      return null;
+    };
+
+    const testSettings = {
+      roomSize: 4,
+      startingCards: 3,
+      turnTimeout: 0,
+      mistakeMode: MISTAKE_MODES.FULL_FREEDOM,
+      allowTwins: false,
+      stackDraw: false,
+      skipAfterDrawPenalty: false,
+      unoRule: false
+    };
+
+    // Case 1: human wins 1st and exits immediately before 850ms podium auto-resolve
+    vi.spyOn(Math, 'random').mockReturnValue(0.15);
+    let snap1 = null;
+    const deltas1 = [];
+    const bot1 = createBotMatch({
+      settings: testSettings,
+      playerId: 'human',
+      playerName: 'Panda',
+      playerAvatar: {},
+      onSnapshot: (s) => {
+        snap1 = s;
+      },
+      onDelta: (delta) => deltas1.push(delta),
+      onUno: () => {},
+      onRejected: () => {}
+    });
+
+    const rank1 = playHumanToFinish(() => snap1, () => deltas1, bot1);
+    expect(rank1).toBeGreaterThanOrEqual(1);
+    expect(rank1).toBeLessThanOrEqual(3);
+    stopBotMatch();
+    const endImmediate = fetchCalls.find((c) => c.body.type === 'bot_match_end')?.body;
+    expect(endImmediate).toMatchObject({
+      finished: true,
+      humanWon: rank1 === 1,
+      rank: rank1,
+      endReason: 'player_finished'
+    });
+    expect(endImmediate.durationSec).toBeGreaterThanOrEqual(1);
+
+    // Case 2: waiting 850ms after human finishes auto-resolves full 4-player podium
+    fetchCalls.length = 0;
+    let snap2 = null;
+    const deltas2 = [];
+    const bot2 = createBotMatch({
+      settings: testSettings,
+      playerId: 'human',
+      playerName: 'Panda',
+      playerAvatar: {},
+      onSnapshot: (s) => {
+        snap2 = s;
+      },
+      onDelta: (delta) => deltas2.push(delta),
+      onUno: () => {},
+      onRejected: () => {}
+    });
+
+    const rank2 = playHumanToFinish(() => snap2, () => deltas2, bot2);
+    expect(rank2).toBeGreaterThanOrEqual(1);
+    expect(rank2).toBeLessThanOrEqual(3);
+    expect(deltas2[deltas2.length - 1].over).toBe(false);
+    vi.advanceTimersByTime(850);
+    const finalDelta = deltas2[deltas2.length - 1];
+    expect(finalDelta.over).toBe(true);
+    expect(finalDelta.podium).toHaveLength(4);
+    expect(finalDelta.podium.find((p) => p.id === 'human')?.rank).toBe(rank2);
+    const endPodium = fetchCalls.find((c) => c.body.type === 'bot_match_end')?.body;
+    expect(endPodium).toMatchObject({
+      finished: true,
+      humanWon: rank2 === 1,
+      rank: rank2,
+      endReason: 'podium'
+    });
+    vi.unstubAllGlobals();
   });
 });

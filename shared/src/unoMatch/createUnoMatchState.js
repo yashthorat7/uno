@@ -101,6 +101,55 @@ export function createUnoMatchState(
     }
   }
 
+  function cardScoreValue(card) {
+    if (!card) return 0;
+    if (card.color === 'wild') return 50;
+    const num = Number(card.value);
+    return Number.isFinite(num) ? num : 20;
+  }
+
+  function resolveRemainingPodium() {
+    if (over) {
+      return {
+        kind: 'sync',
+        counts: countsMap(),
+        podium,
+        over: true,
+        ...syncUnoFields(),
+        affectedIds: []
+      };
+    }
+    const active = getActiveIds();
+    active.sort((a, b) => {
+      const ha = hands.get(a) || [];
+      const hb = hands.get(b) || [];
+      if (ha.length !== hb.length) return ha.length - hb.length;
+      const sa = ha.reduce((acc, c) => acc + cardScoreValue(c), 0);
+      const sb = hb.reduce((acc, c) => acc + cardScoreValue(c), 0);
+      if (sa !== sb) return sa - sb;
+      return seatOrder.indexOf(a) - seatOrder.indexOf(b);
+    });
+    for (const id of active) {
+      if (!winners.includes(id)) winners.push(id);
+    }
+    over = true;
+    clearTimer();
+    unoTracker.clearAllWindows();
+    podium = winners.map((id, idx) => ({
+      id,
+      name: seatNames.get(id) || 'Player',
+      rank: idx + 1
+    }));
+    return {
+      kind: 'sync',
+      counts: countsMap(),
+      podium,
+      over: true,
+      ...syncUnoFields(),
+      affectedIds: []
+    };
+  }
+
   function countsMap() {
     const map = {};
     for (const id of seatOrder) {
@@ -808,6 +857,7 @@ export function createUnoMatchState(
     applyPenalty,
     removePlayer,
     renamePlayer,
+    resolveRemainingPodium,
     getSnapshotFor,
     getHand: (playerId) => hands.get(playerId) || [],
     isUnoCalled: (playerId) => unoTracker.hasPreCall(playerId),

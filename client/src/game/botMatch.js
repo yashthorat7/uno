@@ -1,17 +1,20 @@
 import {
-  CUTE_ANIMAL_NAMES,
   DEFAULT_ROOM_SETTINGS,
   LIMITS,
-  UNO_COLORS,
-  canTwinMerge,
+  MISTAKE_MODES,
   clampInt,
   createRandomAvatarConfig,
   createSeat,
   createUnoMatchState,
-  isLegalPlay,
-  isStackPlayable,
   sanitizeRoomSettings
 } from '@uno/shared';
+import {
+  createBotMemory,
+  pickBotPlay,
+  pickBotStackChoice,
+  pickBotWildColor
+} from '@/game/bots/botBrain.js';
+import { createBotTraits, pickUniqueBotNames } from '@/game/bots/botProfiles.js';
 import {
   createUuid,
   trackBotMatchEnd,
@@ -20,143 +23,9 @@ import {
 } from '@/net/telemetry.js';
 import { eventBus } from '@/utils/eventBus.js';
 
-const THINK_BIASES = ['aggressive', 'saver', 'balanced'];
-
-function pickUniqueBotNames(count, excludeName) {
-  const blocked = (excludeName || '').trim().toLowerCase();
-  const pool = CUTE_ANIMAL_NAMES.filter((n) => n.toLowerCase() !== blocked);
-  for (let i = pool.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [pool[i], pool[j]] = [pool[j], pool[i]];
-  }
-  return Array.from({ length: count }, (_, i) => pool[i % pool.length]);
-}
-
-function createBotTraits(seats) {
-  const traits = new Map();
-  for (const s of seats) {
-    if (!s.isBot) continue;
-    traits.set(s.id, {
-      unoRemember: 0.62 + Math.random() * 0.24,
-      catchChance: 0.5 + Math.random() * 0.32,
-      catchDelayMs: 950 + Math.random() * 1450,
-      paceMs: 950 + Math.random() * 1150,
-      thinkBias: THINK_BIASES[Math.floor(Math.random() * THINK_BIASES.length)]
-    });
-  }
-  return traits;
-}
-
 function maybeEmitBotEmote(botId, emoteId, chance = 0.35) {
   if (!botId || Math.random() >= chance) return;
   eventBus.emit('avatar:emote', { playerId: botId, id: emoteId });
-}
-
-function pickBotWildColor(hand) {
-  const tally = { red: 0, yellow: 0, green: 0, blue: 0 };
-  for (const c of hand) {
-    if (c.color !== 'wild') tally[c.color]++;
-  }
-  let bestCount = -1;
-  let tied = [];
-  for (const col of UNO_COLORS) {
-    if (tally[col] > bestCount) {
-      bestCount = tally[col];
-      tied = [col];
-    } else if (tally[col] === bestCount) {
-      tied.push(col);
-    }
-  }
-  return tied[Math.floor(Math.random() * tied.length)] || 'red';
-}
-
-function pickBotStackCard(hand, top, pendingDraw, settings) {
-  const stackable = hand.filter((c) => isStackPlayable(c, top, pendingDraw, settings));
-  if (stackable.length === 0) return null;
-  const plusTwo = stackable.find((c) => c.value === '+2');
-  return plusTwo || stackable[0];
-}
-
-function cardNumericWeight(value) {
-  const n = Number(value);
-  return Number.isFinite(n) ? n : 10;
-}
-
-function scorePlayCandidate(candidate, hand, { nextCount, activeCount, trait }) {
-  const playedSet = new Set(candidate.ids);
-  const remaining = hand.filter((c) => !playedSet.has(c.id));
-  const card = candidate.card;
-
-  if (remaining.length === 0) return 1000;
-
-  let score = 0;
-  if (candidate.ids.length === 2) score += 22;
-
-  if (remaining.length === 1) {
-    const last = remaining[0];
-    if (last.color === 'wild') score += 35;
-    else if (card.color !== 'wild' && last.color === card.color) score += 16;
-  }
-
-  const colorCounts = { red: 0, yellow: 0, green: 0, blue: 0 };
-  for (const c of remaining) {
-    if (c.color !== 'wild') colorCounts[c.color]++;
-  }
-  if (card.color !== 'wild') {
-    score += colorCounts[card.color] * 3;
-  }
-
-  const isAttack = card.value === '+2' || card.value === 'wild4' || card.value === 'skip';
-  const isEffectiveReverse = card.value === 'reverse' && activeCount === 2;
-  if (nextCount <= 2) {
-    if (card.value === 'wild4' || card.value === '+2') score += 38;
-    else if (card.value === 'skip' || isEffectiveReverse) score += 30;
-    else if (card.value === 'reverse' && activeCount > 2) score += 18;
-  } else if (trait?.thinkBias === 'aggressive' && isAttack) {
-    score += 10;
-  } else if (trait?.thinkBias === 'saver') {
-    if (card.color === 'wild') score -= 18;
-    else if (isAttack) score -= 8;
-  }
-
-  if (card.value === 'wild4') score -= 10;
-  else if (card.value === 'wild') score -= 6;
-  else score += cardNumericWeight(card.value) * 0.6;
-
-  return score + Math.random() * 2;
-}
-
-function pickBotPlay(hand, top, activeColor, context) {
-  const legal = hand.filter((c) => isLegalPlay(c, top, activeColor));
-  if (legal.length === 0) return null;
-
-  const candidates = [];
-  const seenTwins = new Set();
-
-  for (const card of legal) {
-    if (card.color !== 'wild') {
-      const twin = hand.find((c) => canTwinMerge(card, c));
-      if (twin) {
-        const key = `${card.color}_${card.value}`;
-        if (!seenTwins.has(key)) {
-          seenTwins.add(key);
-          candidates.push({ card, ids: [card.id, twin.id] });
-        }
-      }
-    }
-    candidates.push({ card, ids: [card.id] });
-  }
-
-  let best = candidates[0];
-  let bestScore = -Infinity;
-  for (const cand of candidates) {
-    const s = scorePlayCandidate(cand, hand, context);
-    if (s > bestScore) {
-      bestScore = s;
-      best = cand;
-    }
-  }
-  return best;
 }
 
 let activeBotMatch = null;
@@ -217,29 +86,39 @@ export function createBotMatch({
   const matchId = createUuid();
   const startedAtMs = Date.now();
   let matchEndedLogged = false;
+  let humanRank = null;
+  let humanFinishedAtMs = null;
 
   const botTraits = createBotTraits(seats);
+  const memory = createBotMemory();
   let currentDirection = 1;
   let botTimer = null;
   let unoTimer = null;
+  let lateUnoTimer = null;
+  let finishTimer = null;
 
-  function finalizeBotTelemetry({ finished, beacon = false }) {
+  function finalizeBotTelemetry({ finished = false, beacon = false } = {}) {
     if (matchEndedLogged) return;
     matchEndedLogged = true;
-    const durationSec = Math.max(0, Math.round((Date.now() - startedAtMs) / 1000));
-    const podium = finished ? match.getSnapshotFor(playerId).podium : null;
+    const isOver = finished || match.isOver();
+    const humanDone = isOver || humanRank != null;
+    const endAt = humanFinishedAtMs ?? Date.now();
+    const durationSec = Math.max(0, Math.round((endAt - startedAtMs) / 1000));
+    const podium = isOver ? match.getSnapshotFor(playerId).podium : null;
     const humanEntry = podium?.find((p) => p.id === playerId) || null;
-    const humanWon = Boolean(finished && podium?.[0]?.id === playerId);
-    const rank = humanEntry?.rank ?? null;
+    const resolvedRank = humanEntry?.rank ?? humanRank ?? null;
+    const humanWon = Boolean(humanDone && resolvedRank === 1);
+    const endReason = isOver ? 'podium' : humanDone ? 'player_finished' : 'left';
+
     trackBotMatchEnd({
       matchId,
       name: playerName || 'Panda',
       nameVersion: playerNameVersion,
       durationSec,
-      finished,
+      finished: humanDone,
       humanWon,
-      rank,
-      endReason: finished ? 'podium' : 'left',
+      rank: resolvedRank,
+      endReason,
       roomSize: count,
       settings: matchSettings,
       beacon
@@ -248,6 +127,11 @@ export function createBotMatch({
 
   function emitHumanDelta(res) {
     if (res.direction !== undefined) currentDirection = res.direction;
+    if (res.actorId === playerId && res.winnerRank != null && humanRank == null) {
+      humanRank = res.winnerRank;
+      humanFinishedAtMs = Date.now();
+    }
+
     const clean = { ...res };
     delete clean.affectedIds;
     onDelta({
@@ -255,6 +139,7 @@ export function createBotMatch({
       hand: [...match.getHand(playerId)],
       unoCalled: match.isUnoCalled(playerId)
     });
+
     if (res.kind === 'play' && res.card?.color === 'wild') {
       eventBus.emit('game:wild', {
         playerId: res.actorId,
@@ -264,14 +149,42 @@ export function createBotMatch({
     }
     if (res.over) {
       finalizeBotTelemetry({ finished: true });
+    } else if (humanRank != null && !finishTimer) {
+      clearTimeout(botTimer);
+      clearTimeout(unoTimer);
+      clearTimeout(lateUnoTimer);
+      botTimer = null;
+      unoTimer = null;
+      lateUnoTimer = null;
+      finishTimer = setTimeout(() => {
+        finishTimer = null;
+        if (match.isOver()) return;
+        const resolved = match.resolveRemainingPodium();
+        emitHumanDelta(resolved);
+      }, 850);
     }
   }
 
   function scheduleUnoReaction(res) {
     clearTimeout(unoTimer);
+    clearTimeout(lateUnoTimer);
     unoTimer = null;
+    lateUnoTimer = null;
+    if (matchSettings.unoRule === false) return;
     const vulnId = res?.unoVulnerableId;
-    if (!vulnId || match.isOver()) return;
+    if (!vulnId || match.isOver() || humanRank != null) return;
+
+    if (vulnId !== playerId) {
+      const vulnTrait = botTraits.get(vulnId);
+      if (Math.random() < (vulnTrait?.lateUnoChance ?? 0.32)) {
+        const lateMs = 650 + Math.random() * 650;
+        lateUnoTimer = setTimeout(() => {
+          lateUnoTimer = null;
+          if (match.isOver() || match.getUnoVulnerableId() !== vulnId) return;
+          dispatchCallUno(vulnId);
+        }, lateMs);
+      }
+    }
 
     const candidates = seats.filter(
       (s) => s.isBot && s.id !== vulnId && match.getHand(s.id).length > 0
@@ -301,7 +214,7 @@ export function createBotMatch({
   function scheduleNextBotTurn(extraDelayMs = 0) {
     clearTimeout(botTimer);
     botTimer = null;
-    if (match.isOver()) return;
+    if (match.isOver() || humanRank != null) return;
     const turnId = match.getTurnSeatId();
     if (turnId && turnId !== playerId) {
       const trait = botTraits.get(turnId);
@@ -329,6 +242,13 @@ export function createBotMatch({
       }
       return;
     }
+
+    if (res.status === 'ok' && res.card?.color && res.card.color !== 'wild') {
+      memory.notePlay(actorId, res.card.color);
+    } else if (res.status === 'bounce' && actorId !== playerId) {
+      maybeEmitBotEmote(actorId, 'sweat', 0.6);
+    }
+
     emitHumanDelta(res);
 
     if (res.unoVulnerableId && res.unoVulnerableId !== playerId) {
@@ -345,8 +265,11 @@ export function createBotMatch({
   }
 
   function dispatchDraw(actorId) {
+    const curActiveColor = match.getActiveColor();
+    const hadPending = match.getPendingDraw() > 0;
     const res = match.draw(actorId);
     if (!res) return null;
+    if (!hadPending) memory.noteDrawOrPass(actorId, curActiveColor);
     emitHumanDelta(res);
     if (actorId !== playerId && res.drawnCount >= 2) {
       maybeEmitBotEmote(actorId, 'sweat', 0.35);
@@ -356,8 +279,10 @@ export function createBotMatch({
   }
 
   function dispatchPass(actorId) {
+    const curActiveColor = match.getActiveColor();
     const res = match.pass(actorId);
     if (!res) return;
+    memory.noteDrawOrPass(actorId, curActiveColor);
     emitHumanDelta(res);
     scheduleNextBotTurn();
   }
@@ -399,67 +324,99 @@ export function createBotMatch({
       idx >= 0 && active.length > 1
         ? active[(idx + currentDirection + active.length) % active.length]
         : null;
+    const prevId =
+      idx >= 0 && active.length > 1
+        ? active[(idx - currentDirection + active.length) % active.length]
+        : null;
+    const nextNextId =
+      idx >= 0 && active.length > 2
+        ? active[(idx + currentDirection * 2 + active.length) % active.length]
+        : null;
+
     return {
+      nextId,
       nextCount: nextId ? match.getHand(nextId).length : 7,
+      prevCount: prevId ? match.getHand(prevId).length : 7,
+      nextNextCount: nextNextId ? match.getHand(nextNextId).length : 7,
       activeCount: active.length,
-      trait: botTraits.get(botId)
+      settings: matchSettings,
+      trait: botTraits.get(botId),
+      nextWeak: nextId ? memory.getWeak(nextId) : null,
+      nextStrong: nextId ? memory.getStrong(nextId) : null
     };
   }
 
   function maybeCallBotUno(botId, remainingCount) {
-    if (remainingCount !== 1) return;
+    if (matchSettings.unoRule === false || remainingCount !== 1) return;
     const chance = botTraits.get(botId)?.unoRemember ?? 0.74;
     if (Math.random() < chance) dispatchCallUno(botId);
   }
 
-  function executeBotChoice(botId, hand, choice) {
+  function executeBotChoice(botId, hand, choice, context) {
     const remaining = hand.filter((c) => !choice.ids.includes(c.id));
-    maybeCallBotUno(botId, remaining.length);
+    if (!choice.isMistake) maybeCallBotUno(botId, remaining.length);
     dispatchPlay(botId, {
       cardIds: choice.ids,
-      wildColor: choice.card.color === 'wild' ? pickBotWildColor(remaining) : null
+      wildColor:
+        choice.card.color === 'wild'
+          ? pickBotWildColor(remaining, {
+              nextWeak: context?.nextWeak,
+              nextStrong: context?.nextStrong
+            })
+          : null
     });
   }
 
   function runBotTurn(botId) {
-    if (match.isOver() || match.getTurnSeatId() !== botId) return;
+    if (match.isOver() || humanRank != null || match.getTurnSeatId() !== botId) return;
     const hand = match.getHand(botId);
     const top = match.getTopCard();
     const activeColor = match.getActiveColor();
     const pendingDraw = match.getPendingDraw();
+    const context = getBotPlayContext(botId);
 
     if (pendingDraw > 0) {
-      const stackCard = pickBotStackCard(hand, top, pendingDraw, matchSettings);
-      if (stackCard) {
-        executeBotChoice(botId, hand, { card: stackCard, ids: [stackCard.id] });
+      const stackChoice = pickBotStackChoice(hand, top, pendingDraw, matchSettings, context);
+      if (stackChoice) {
+        executeBotChoice(botId, hand, stackChoice, context);
         return;
       }
       dispatchDraw(botId);
       return;
     }
 
-    const context = getBotPlayContext(botId);
     const choice = pickBotPlay(hand, top, activeColor, context);
     if (choice) {
-      executeBotChoice(botId, hand, choice);
+      executeBotChoice(botId, hand, choice, context);
       return;
     }
 
+    // rare human-like slip: bot blurts UNO at 2 cards even when forced to draw
+    if (
+      matchSettings.unoRule !== false &&
+      matchSettings.mistakeMode === MISTAKE_MODES.FREE_FORM &&
+      hand.length === 2 &&
+      Math.random() < (context.trait?.falseUnoChance ?? 0.02)
+    ) {
+      dispatchCallUno(botId);
+    }
+
     const drawnRes = dispatchDraw(botId);
-    if (!match.isOver() && match.getTurnSeatId() === botId && drawnRes) {
+    if (!match.isOver() && humanRank == null && match.getTurnSeatId() === botId && drawnRes) {
       clearTimeout(botTimer);
       botTimer = setTimeout(() => {
         botTimer = null;
-        if (match.isOver() || match.getTurnSeatId() !== botId) return;
+        if (match.isOver() || humanRank != null || match.getTurnSeatId() !== botId) return;
         const updated = match.getHand(botId);
+        const postContext = getBotPlayContext(botId);
         const postChoice = pickBotPlay(
           updated,
           match.getTopCard(),
           match.getActiveColor(),
-          getBotPlayContext(botId)
+          postContext
         );
         if (postChoice) {
-          executeBotChoice(botId, updated, postChoice);
+          executeBotChoice(botId, updated, postChoice, postContext);
         } else {
           dispatchPass(botId);
         }
@@ -529,8 +486,12 @@ export function createBotMatch({
       finalizeBotTelemetry({ finished: match.isOver() });
       clearTimeout(botTimer);
       clearTimeout(unoTimer);
+      clearTimeout(lateUnoTimer);
+      clearTimeout(finishTimer);
       botTimer = null;
       unoTimer = null;
+      lateUnoTimer = null;
+      finishTimer = null;
       match.dispose();
     }
   };

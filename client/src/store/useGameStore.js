@@ -206,13 +206,18 @@ export const useGameStore = create((set, get) => ({
     const prevHandIds = new Set(state.hand.map((c) => c.id));
     const nextHand = delta.hand !== undefined ? [...delta.hand] : state.hand;
 
+    const podiumRankMap = Array.isArray(delta.podium)
+      ? new Map(delta.podium.map((p) => [p.id, p.rank]))
+      : null;
     const opponents = delta.counts
       ? state.opponents
           .filter((o) => delta.counts[o.id] !== undefined)
           .map((o) => ({
             ...o,
             count: delta.counts[o.id],
-            rank: delta.actorId === o.id && delta.winnerRank ? delta.winnerRank : o.rank
+            rank:
+              podiumRankMap?.get(o.id) ??
+              (delta.actorId === o.id && delta.winnerRank ? delta.winnerRank : o.rank)
           }))
       : state.opponents;
 
