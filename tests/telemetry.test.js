@@ -478,7 +478,7 @@ describe('geo lookup, lean logs, host/settings tracking, and duration stats', ()
         mistakeMode: 'strict',
         startingCards: 10,
         turnTimeout: 30,
-        stackDraw: true
+        stackDraw: false
       }
     });
   });

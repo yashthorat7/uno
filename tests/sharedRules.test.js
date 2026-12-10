@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_ROOM_SETTINGS,
+  GAME_MODES,
   LIMITS,
   MISTAKE_MODES,
+  RULE_PRESETS,
+  RULE_SECTIONS,
   SEATING_MODES,
+  applyGameModePreset,
   clampInt,
   createSeat,
   createShoe,
@@ -15,6 +19,7 @@ import {
   isStackPlayable,
   normalizeRoomCode,
   pullCardsFromShoe,
+  resolveGameMode,
   sanitizePlayerName,
   sanitizeRoomSettings,
   serializeSeat
@@ -451,5 +456,32 @@ describe('shared playerStatus, cards, and botMatch modules', () => {
     unsubUno();
 
     useGameStore.getState().clearMatch();
+  });
+
+  it('derives gameMode across presets and custom rules cleanly', () => {
+    expect(RULE_SECTIONS.length).toBeGreaterThanOrEqual(4);
+    expect(resolveGameMode(DEFAULT_ROOM_SETTINGS)).toBe(GAME_MODES.FREE_FORM);
+
+    const strict = sanitizeRoomSettings({ gameMode: GAME_MODES.STRICT });
+    expect(strict.gameMode).toBe(GAME_MODES.STRICT);
+    expect(strict).toMatchObject(RULE_PRESETS[GAME_MODES.STRICT]);
+    expect(strict.stackDraw).toBe(false);
+
+    const customized = sanitizeRoomSettings({ stackPlus2: true }, strict);
+    expect(customized.gameMode).toBe(GAME_MODES.CUSTOM);
+    expect(customized.stackDraw).toBe(true);
+
+    const reverted = sanitizeRoomSettings({ stackPlus2: false }, customized);
+    expect(reverted.gameMode).toBe(GAME_MODES.STRICT);
+
+    const forcedCustom = sanitizeRoomSettings({ gameMode: GAME_MODES.CUSTOM }, strict);
+    expect(forcedCustom.gameMode).toBe(GAME_MODES.CUSTOM);
+    const resizedCustom = sanitizeRoomSettings({ roomSize: 6 }, forcedCustom);
+    expect(resizedCustom.gameMode).toBe(GAME_MODES.CUSTOM);
+    expect(resizedCustom.roomSize).toBe(6);
+
+    const backToFree = applyGameModePreset(GAME_MODES.FREE_FORM, resizedCustom);
+    expect(backToFree.gameMode).toBe(GAME_MODES.FREE_FORM);
+    expect(backToFree.stackDraw).toBe(true);
   });
 });

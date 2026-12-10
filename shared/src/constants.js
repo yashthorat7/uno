@@ -1,3 +1,12 @@
+import {
+  DEFAULT_ROOM_SETTINGS,
+  GAME_MODES,
+  MISTAKE_MODES,
+  RULE_PRESETS
+} from './rules/rulePresets.js';
+
+export { DEFAULT_ROOM_SETTINGS, GAME_MODES, MISTAKE_MODES, RULE_PRESETS };
+
 export const UNO_COLORS = Object.freeze(['red', 'yellow', 'green', 'blue']);
 
 export const UNO_HEX = Object.freeze({
@@ -7,12 +16,6 @@ export const UNO_HEX = Object.freeze({
   blue: '#1E88E5',
   wild: '#191720',
   ink: '#1E202B'
-});
-
-export const MISTAKE_MODES = Object.freeze({
-  FREE_FORM: 'free-form',
-  STRICT: 'strict',
-  FULL_FREEDOM: 'full-freedom'
 });
 
 export const SEATING_MODES = Object.freeze({
@@ -49,14 +52,4 @@ export const LIMITS = Object.freeze({
   VOTE_THRESHOLD: 0.5,
   GAZE_HZ: 12,
   GAZE_DEADBAND_DEG: 2
-});
-
-export const DEFAULT_ROOM_SETTINGS = Object.freeze({
-  roomSize: 4,
-  seatingMode: SEATING_MODES.RANDOMIZED,
-  mistakeMode: MISTAKE_MODES.FREE_FORM,
-  startingCards: 7,
-  turnTimeout: 0,
-  stackDraw: true,
-  voiceCall: false
 });

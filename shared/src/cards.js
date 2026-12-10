@@ -72,26 +72,65 @@ export function isLegalPlay(card, topCard, activeColor) {
   return card.color === activeColor || card.value === topCard.value;
 }
 
-export function isStackPlayable(card, topCard, pendingDraw, settings) {
-  if (!card || !topCard || !settings?.stackDraw || pendingDraw <= 0) return false;
-  if (topCard.value === '+2') return card.value === '+2';
-  if (topCard.value === 'wild4') return card.value === 'wild4';
+function resolveStackFlags(settings) {
+  const legacy = settings?.stackDraw;
+  const stackPlus2 =
+    settings?.stackPlus2 !== undefined ? Boolean(settings.stackPlus2) : Boolean(legacy);
+  const stackPlus4 =
+    settings?.stackPlus4 !== undefined ? Boolean(settings.stackPlus4) : Boolean(legacy);
+  const stackPlus4OnPlus2 = Boolean(settings?.stackPlus4OnPlus2);
+  return { stackPlus2, stackPlus4, stackPlus4OnPlus2 };
+}
+
+export function canAnyStackOn(cardValue, settings) {
+  const { stackPlus2, stackPlus4, stackPlus4OnPlus2 } = resolveStackFlags(settings);
+  if (cardValue === '+2') return stackPlus2 || stackPlus4OnPlus2;
+  if (cardValue === 'wild4') return stackPlus4;
   return false;
 }
 
-export function isPlayLegalForSettings(card, topCard, activeColor, pendingDraw, settings) {
+export function isStackPlayable(card, topCard, pendingDraw, settings) {
+  if (!card || !topCard || pendingDraw <= 0) return false;
+  const { stackPlus2, stackPlus4, stackPlus4OnPlus2 } = resolveStackFlags(settings);
+  if (topCard.value === '+2') {
+    return (stackPlus2 && card.value === '+2') || (stackPlus4OnPlus2 && card.value === 'wild4');
+  }
+  if (topCard.value === 'wild4') {
+    return stackPlus4 && card.value === 'wild4';
+  }
+  return false;
+}
+
+export function isWild4RestrictedBlocked(card, hand, activeColor, settings) {
+  if (!card || card.value !== 'wild4' || !settings?.restrictWild4) return false;
+  if (!Array.isArray(hand) || !activeColor || activeColor === 'wild') return false;
+  return hand.some((c) => c && c.color !== 'wild' && c.color === activeColor);
+}
+
+export function isPlayLegalForSettings(
+  card,
+  topCard,
+  activeColor,
+  pendingDraw,
+  settings,
+  hand = null
+) {
   if (!card) return false;
   if (settings?.mistakeMode === MISTAKE_MODES.FULL_FREEDOM) return true;
   if (pendingDraw > 0) return isStackPlayable(card, topCard, pendingDraw, settings);
-  return isLegalPlay(card, topCard, activeColor);
+  if (!isLegalPlay(card, topCard, activeColor)) return false;
+  if (hand && isWild4RestrictedBlocked(card, hand, activeColor, settings)) return false;
+  return true;
 }
 
-export function canTwinMerge(first, second) {
+export function canTwinMerge(first, second, settings = null) {
+  if (settings?.allowTwins === false) return false;
   if (!isTwinEligible(first) || !isTwinEligible(second) || first.id === second.id) return false;
   return first.color === second.color && first.value === second.value;
 }
 
-export function hasTwinPair(hand) {
+export function hasTwinPair(hand, settings = null) {
+  if (settings?.allowTwins === false) return false;
   if (!Array.isArray(hand) || hand.length < 2) return false;
   const seen = new Set();
   for (const card of hand) {

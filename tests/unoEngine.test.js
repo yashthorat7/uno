@@ -85,7 +85,7 @@ describe('unoEngine & shoe rules', () => {
     strictMatch.dispose();
   });
 
-  it('draws, passes turn, and ignores UNO calls when hand size is not 2', () => {
+  it('draws, passes turn, and penalizes false UNO calls when hand size is not 2 or off-turn', () => {
     const match = createUnoMatch(
       SEATS,
       { ...DEFAULT_ROOM_SETTINGS, turnTimeout: 0 },
@@ -99,8 +99,11 @@ describe('unoEngine & shoe rules', () => {
     expect(passRes.kind).toBe('pass');
     expect(passRes.turnSeatId).toBe('p2');
 
-    expect(match.callUno('p2')).toBeNull();
-    expect(match.getHand('p2')).toHaveLength(7);
+    const falseUno = match.callUno('p2');
+    expect(falseUno?.kind).toBe('uno_penalty');
+    expect(falseUno?.drawnCount).toBe(2);
+    expect(falseUno?.historyEntry?.reason).toBe('false_uno');
+    expect(match.getHand('p2')).toHaveLength(9);
     match.dispose();
   });
 
@@ -473,7 +476,7 @@ describe('unoEngine & shoe rules', () => {
     match2.dispose();
   });
 
-  it('requires UNO only at 2 cards, resets on draw, and catches missed UNO on skip', () => {
+  it('penalizes false UNO at >2 cards, enforces failed UNO after draw+pass or draw+play, and catches missed UNO on skip', () => {
     const seats2 = SEATS.slice(0, 2);
     const match = createUnoMatch(
       seats2,
@@ -481,7 +484,10 @@ describe('unoEngine & shoe rules', () => {
       { startSeatId: 'p1' }
     );
 
-    expect(match.callUno('p1')).toBeNull();
+    const earlyUno = match.callUno('p1');
+    expect(earlyUno?.kind).toBe('uno_penalty');
+    expect(earlyUno?.historyEntry?.reason).toBe('false_uno');
+    expect(match.getHand('p1')).toHaveLength(6);
 
     const matchPass = createUnoMatch(
       seats2,
@@ -492,9 +498,11 @@ describe('unoEngine & shoe rules', () => {
     expect(validPre?.kind).toBe('uno');
 
     matchPass.draw('p1');
-    const passOk = matchPass.pass('p1');
-    expect(passOk?.kind).toBe('pass');
-    expect(matchPass.getHand('p1')).toHaveLength(3);
+    const passPen = matchPass.pass('p1');
+    expect(passPen?.kind).toBe('uno_penalty');
+    expect(passPen?.drawnCount).toBe(2);
+    expect(passPen?.historyEntry?.reason).toBe('failed_uno');
+    expect(matchPass.getHand('p1')).toHaveLength(5);
 
     // 1 card -> draw to 2 -> must call UNO again before throwing
     const matchRedraw = createUnoMatch(
@@ -752,8 +760,12 @@ describe('unoEngine & shoe rules', () => {
       { id: 987, color: startColor, value: '8' }
     );
 
-    // off-turn player cannot call UNO at 2 cards
-    expect(match.callUno('p2')).toBeNull();
+    // off-turn player calling UNO at 2 cards receives false_uno +2 penalty
+    const offTurnUno = match.callUno('p2');
+    expect(offTurnUno?.kind).toBe('uno_penalty');
+    expect(offTurnUno?.historyEntry?.reason).toBe('false_uno');
+    expect(match.getHand('p2')).toHaveLength(4);
+    p2Hand.splice(2, 2);
 
     // p1 plays +2 down to 1 card without pre-throw UNO
     const play1 = match.playCards('p1', { cardIds: [982] });
@@ -885,5 +897,183 @@ describe('unoEngine & shoe rules', () => {
     });
 
     match.dispose();
+  });
+
+  it('enforces failed UNO +2 when calling UNO at 2 cards, drawing 1, and throwing 1 back to 2 cards', () => {
+    const match = createUnoMatch(
+      SEATS.slice(0, 2),
+      { ...DEFAULT_ROOM_SETTINGS, mistakeMode: MISTAKE_MODES.FULL_FREEDOM, startingCards: 2, turnTimeout: 0 },
+      { startSeatId: 'p1' }
+    );
+    expect(match.callUno('p1')?.kind).toBe('uno');
+
+    const drew = match.draw('p1');
+    expect(drew?.kind).toBe('draw');
+    expect(match.getHand('p1')).toHaveLength(3);
+    expect(match.isUnoCalled('p1')).toBe(true);
+
+    const drawnCard = match.getHand('p1')[2];
+    const played = match.playCards('p1', { cardIds: [drawnCard.id], wildColor: 'red' });
+    expect(played.status).toBe('ok');
+    expect(played.failedUnoCount).toBe(2);
+    expect(played.historyEntry).toMatchObject({
+      action: 'penalty',
+      value: '+2',
+      reason: 'failed_uno'
+    });
+    expect(match.getHand('p1')).toHaveLength(4);
+    match.dispose();
+  });
+
+  it('keeps turn on caster for 2-player skip/reverse twins and advances turn cleanly when active player is removed', () => {
+    const seats2 = SEATS.slice(0, 2);
+    const match2 = createUnoMatch(
+      seats2,
+      { ...DEFAULT_ROOM_SETTINGS, startingCards: 4, turnTimeout: 0 },
+      { startSeatId: 'p1' }
+    );
+    const activeColor = match2.getSnapshotFor('p1').activeColor;
+    const p1Hand = match2.getHand('p1');
+    p1Hand.length = 0;
+    p1Hand.push(
+      { id: 1001, color: activeColor, value: 'skip' },
+      { id: 1002, color: activeColor, value: 'skip' },
+      { id: 1003, color: activeColor, value: 'reverse' },
+      { id: 1004, color: activeColor, value: 'reverse' },
+      { id: 1005, color: activeColor, value: '3' }
+    );
+    const twinSkip2P = match2.playCards('p1', { cardIds: [1001, 1002] });
+    expect(twinSkip2P.status).toBe('ok');
+    expect(twinSkip2P.turnSeatId).toBe('p1');
+
+    const twinRev2P = match2.playCards('p1', { cardIds: [1003, 1004] });
+    expect(twinRev2P.status).toBe('ok');
+    expect(twinRev2P.turnSeatId).toBe('p1');
+    match2.dispose();
+
+    const fourSeats = [
+      ...SEATS,
+      { id: 'p4', name: 'Four', avatarConfig: {} }
+    ];
+    const remMatch = createUnoMatch(
+      fourSeats,
+      { ...DEFAULT_ROOM_SETTINGS, turnTimeout: 0 },
+      { startSeatId: 'p2' }
+    );
+    const rem = remMatch.removePlayer('p2', 'kicked');
+    expect(rem.turnSeatId).toBe('p3');
+    remMatch.dispose();
+  });
+
+  it('enforces custom rules: restrictWild4, skipAfterDrawPenalty=false, playDrawnCard=false, drawUntilPlayable, allowTwins=false, and unoRule=false', () => {
+    const customMatch = createUnoMatch(
+      SEATS,
+      {
+        ...DEFAULT_ROOM_SETTINGS,
+        mistakeMode: MISTAKE_MODES.STRICT,
+        restrictWild4: true,
+        allowTwins: false,
+        stackPlus2: true,
+        stackPlus4: false,
+        stackPlus4OnPlus2: true,
+        skipAfterDrawPenalty: false,
+        playDrawnCard: false,
+        unoRule: false,
+        startingCards: 3,
+        turnTimeout: 0
+      },
+      { startSeatId: 'p1' }
+    );
+    const color = customMatch.getSnapshotFor('p1').activeColor;
+    const alt = color === 'red' ? 'blue' : 'red';
+
+    const p1Hand = customMatch.getHand('p1');
+    p1Hand.length = 0;
+    p1Hand.push(
+      { id: 1101, color, value: '5' },
+      { id: 1102, color, value: '5' },
+      { id: 1103, color: 'wild', value: 'wild4' }
+    );
+    // allowTwins=false rejects twin play
+    expect(customMatch.playCards('p1', { cardIds: [1101, 1102] }).status).toBe('rejected');
+    // restrictWild4=true rejects wild4 when holding matching activeColor
+    expect(customMatch.playCards('p1', { cardIds: [1103], wildColor: alt }).status).toBe('rejected');
+    // unoRule=false ignores UNO calls
+    expect(customMatch.callUno('p1')).toBeNull();
+
+    // playDrawnCard=false ends turn immediately on normal draw
+    const d1 = customMatch.draw('p1');
+    expect(d1?.kind).toBe('draw');
+    expect(d1?.hasDrawn).toBe(false);
+    expect(d1?.turnSeatId).toBe('p2');
+
+    // stackPlus4OnPlus2=true allows wild4 on +2, while stackPlus4=false deals immediately and skipAfterDrawPenalty=false keeps p1 turn
+    const p2Hand = customMatch.getHand('p2');
+    p2Hand.length = 0;
+    p2Hand.push({ id: 1104, color, value: '+2' }, { id: 1105, color: alt, value: '9' });
+    const p2Play = customMatch.playCards('p2', { cardIds: [1104] });
+    expect(p2Play.pendingDraw).toBe(2);
+    expect(p2Play.turnSeatId).toBe('p3');
+
+    const p3Hand = customMatch.getHand('p3');
+    p3Hand.length = 0;
+    p3Hand.push({ id: 1106, color: 'wild', value: 'wild4' }, { id: 1107, color: alt, value: '7' });
+    // wild4 escalates +2 stack when stackPlus4OnPlus2=true; stackPlus4=false deals +6 immediately to p1 and skipAfterDrawPenalty=false keeps p1 turn
+    const p3Play = customMatch.playCards('p3', { cardIds: [1106], wildColor: alt });
+    expect(p3Play.pendingDraw).toBe(0);
+    expect(p3Play.victimId).toBe('p1');
+    expect(p3Play.victimDrawnCount).toBe(6);
+    expect(p3Play.turnSeatId).toBe('p1');
+    expect(customMatch.getHand('p1')).toHaveLength(10);
+    customMatch.dispose();
+
+    // stacked draw with skipAfterDrawPenalty=false lets victim keep turn after drawing pendingDraw
+    const stackKeepMatch = createUnoMatch(
+      SEATS,
+      {
+        ...DEFAULT_ROOM_SETTINGS,
+        mistakeMode: MISTAKE_MODES.STRICT,
+        stackPlus2: true,
+        skipAfterDrawPenalty: false,
+        startingCards: 3,
+        turnTimeout: 0
+      },
+      { startSeatId: 'p1' }
+    );
+    const skColor = stackKeepMatch.getSnapshotFor('p1').activeColor;
+    const skP1 = stackKeepMatch.getHand('p1');
+    skP1.length = 0;
+    skP1.push({ id: 1151, color: skColor, value: '+2' }, { id: 1152, color: skColor, value: '4' });
+    stackKeepMatch.playCards('p1', { cardIds: [1151] });
+    const skTake = stackKeepMatch.draw('p2');
+    expect(skTake.drawnCount).toBe(2);
+    expect(skTake.pendingDraw).toBe(0);
+    expect(skTake.turnSeatId).toBe('p2');
+    stackKeepMatch.dispose();
+
+    // drawUntilPlayable=true pulls until a legal card is found
+    const dupMatch = createUnoMatch(
+      SEATS.slice(0, 2),
+      {
+        ...DEFAULT_ROOM_SETTINGS,
+        mistakeMode: MISTAKE_MODES.STRICT,
+        drawUntilPlayable: true,
+        playDrawnCard: true,
+        startingCards: 2,
+        turnTimeout: 0
+      },
+      { startSeatId: 'p1' }
+    );
+    const dupHand = dupMatch.getHand('p1');
+    const top = dupMatch.getTopCard();
+    const badColor = top.color === 'red' ? 'blue' : 'red';
+    const badVal = top.value === '1' ? '2' : '1';
+    dupHand.length = 0;
+    dupHand.push({ id: 1201, color: badColor, value: badVal });
+    const dupDraw = dupMatch.draw('p1');
+    expect(dupDraw?.kind).toBe('draw');
+    expect(dupDraw.drawnCount).toBeGreaterThanOrEqual(1);
+    expect(dupDraw.turnSeatId).toBe('p1');
+    dupMatch.dispose();
   });
 });

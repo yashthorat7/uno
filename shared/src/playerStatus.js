@@ -1,17 +1,13 @@
 import { sanitizeAvatarConfig } from './avatarSchema.js';
+import { LIMITS } from './constants.js';
 import {
-  DEFAULT_ROOM_SETTINGS,
-  LIMITS,
-  MISTAKE_MODES,
-  SEATING_MODES,
-  TURN_TIMEOUTS
-} from './constants.js';
+  applyGameModePreset,
+  clampInt,
+  resolveGameMode,
+  sanitizeRoomSettings
+} from './rules/ruleSchema.js';
 
-export function clampInt(val, min, max, fallback) {
-  const n = Number(val);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.max(min, Math.min(max, Math.round(n)));
-}
+export { applyGameModePreset, clampInt, resolveGameMode, sanitizeRoomSettings };
 
 export function normalizeRoomCode(raw, maxLen = LIMITS.ROOM_CODE_LEN) {
   return String(raw || '')
@@ -25,51 +21,6 @@ export function sanitizePlayerName(name, fallback = 'Player') {
     .trim()
     .slice(0, LIMITS.NAME_MAX_LEN);
   return clean || fallback;
-}
-
-export function sanitizeRoomSettings(
-  raw = {},
-  current = DEFAULT_ROOM_SETTINGS,
-  minRoomSize = LIMITS.MIN_PLAYERS
-) {
-  const base = current || DEFAULT_ROOM_SETTINGS;
-  const roomSize =
-    raw.roomSize !== undefined
-      ? clampInt(
-          raw.roomSize,
-          Math.max(LIMITS.MIN_PLAYERS, minRoomSize),
-          LIMITS.MAX_PLAYERS,
-          base.roomSize
-        )
-      : Math.max(LIMITS.MIN_PLAYERS, minRoomSize, base.roomSize);
-
-  const seatingMode = Object.values(SEATING_MODES).includes(raw.seatingMode)
-    ? raw.seatingMode
-    : base.seatingMode;
-  const mistakeMode = Object.values(MISTAKE_MODES).includes(raw.mistakeMode)
-    ? raw.mistakeMode
-    : base.mistakeMode;
-  const startingCards = clampInt(
-    raw.startingCards ?? base.startingCards,
-    LIMITS.MIN_STARTING_CARDS,
-    LIMITS.MAX_STARTING_CARDS,
-    base.startingCards
-  );
-  const turnTimeout = TURN_TIMEOUTS.includes(Number(raw.turnTimeout))
-    ? Number(raw.turnTimeout)
-    : base.turnTimeout;
-  const voiceCall = raw.voiceCall !== undefined ? Boolean(raw.voiceCall) : base.voiceCall;
-
-  return {
-    ...base,
-    roomSize,
-    seatingMode,
-    mistakeMode,
-    startingCards,
-    turnTimeout,
-    stackDraw: true,
-    voiceCall
-  };
 }
 
 export function findFirstFreeSlot(seats = [], roomSize = 10) {
