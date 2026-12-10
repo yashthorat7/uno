@@ -32,8 +32,8 @@ export function CreateRoomPage({ mode = 'multiplayer', onBack }) {
   }, [roomError]);
 
   function handlePatch(patch) {
-    setDraft((prev) => ({ ...prev, ...patch }));
-    updateRoomPrefs(patch);
+    const next = updateRoomPrefs(patch);
+    if (next) setDraft(next);
   }
 
   function handleSubmit() {

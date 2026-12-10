@@ -2,7 +2,9 @@ import { create } from 'zustand';
 import {
   AVATAR_VERSION,
   DEFAULT_ROOM_SETTINGS,
+  GAME_MODES,
   GRAPHICS_MODES,
+  RULE_KEYS,
   createRandomAvatarConfig,
   pickRandomAnimalName,
   sanitizeAvatarConfig,
@@ -20,14 +22,23 @@ const DEFAULT_SETTINGS = {
   graphics: 'med'
 };
 
-function sanitizeRoomPrefs(raw = {}) {
-  const sanitized = sanitizeRoomSettings(raw, DEFAULT_ROOM_SETTINGS);
+function pickCustomRules(settings) {
+  if (!settings || typeof settings !== 'object') return null;
+  const out = {};
+  for (const key of RULE_KEYS) {
+    if (settings[key] !== undefined) out[key] = settings[key];
+  }
+  return out;
+}
+
+function sanitizeRoomPrefs(raw = {}, base = DEFAULT_ROOM_SETTINGS) {
+  const sanitized = sanitizeRoomSettings(raw, base);
   return {
     ...sanitized,
     voiceCall:
       raw.voiceDefaulted && typeof raw.voiceCall === 'boolean'
         ? raw.voiceCall
-        : DEFAULT_ROOM_SETTINGS.voiceCall,
+        : sanitized.voiceCall ?? DEFAULT_ROOM_SETTINGS.voiceCall,
     voiceDefaulted: true
   };
 }
@@ -40,7 +51,8 @@ function createFreshProfile() {
     avatarVersion: AVATAR_VERSION,
     avatarConfig: createRandomAvatarConfig(),
     settings: { ...DEFAULT_SETTINGS },
-    roomPrefs: sanitizeRoomPrefs()
+    roomPrefs: sanitizeRoomPrefs(),
+    customRules: null
   };
 }
 
@@ -52,7 +64,8 @@ function persist(state) {
     avatarVersion: AVATAR_VERSION,
     avatarConfig: state.avatarConfig,
     settings: state.settings,
-    roomPrefs: state.roomPrefs
+    roomPrefs: state.roomPrefs,
+    customRules: state.customRules || null
   });
 }
 
@@ -86,7 +99,9 @@ function loadInitialProfile() {
         ? rawSettings.graphics
         : DEFAULT_SETTINGS.graphics
     },
-    roomPrefs: sanitizeRoomPrefs(saved.roomPrefs)
+    roomPrefs: sanitizeRoomPrefs(saved.roomPrefs),
+    customRules:
+      saved.customRules && typeof saved.customRules === 'object' ? saved.customRules : null
   };
   if (needsAvatarReset || saved.nameVersion !== nameVersion) persist(profile);
   return profile;
@@ -139,9 +154,21 @@ export const useProfileStore = create((set, get) => ({
     persist({ ...get(), settings });
   },
 
-  updateRoomPrefs(patch) {
-    const roomPrefs = sanitizeRoomPrefs({ ...get().roomPrefs, ...patch });
-    set({ roomPrefs });
-    persist({ ...get(), roomPrefs });
+  updateRoomPrefs(patch = {}) {
+    const prev = get().roomPrefs;
+    const savedCustom = get().customRules;
+    const effectivePatch =
+      patch.gameMode === GAME_MODES.CUSTOM && savedCustom
+        ? { ...savedCustom, ...patch }
+        : patch;
+    const roomPrefs = {
+      ...sanitizeRoomSettings(effectivePatch, prev),
+      voiceDefaulted: true
+    };
+    const customRules =
+      roomPrefs.gameMode === GAME_MODES.CUSTOM ? pickCustomRules(roomPrefs) : savedCustom;
+    set({ roomPrefs, customRules });
+    persist({ ...get(), roomPrefs, customRules });
+    return roomPrefs;
   }
 }));

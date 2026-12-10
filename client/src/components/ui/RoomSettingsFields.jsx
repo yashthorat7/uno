@@ -6,7 +6,6 @@ import {
   TURN_TIMEOUTS,
   resolveGameMode
 } from '@uno/shared';
-import { LockIcon } from '@/components/icons/index.js';
 import {
   SegmentedControl,
   SettingCard,
@@ -30,12 +29,6 @@ const SEATING_OPTIONS = [
   { value: SEATING_MODES.MANUAL, label: 'Manual' }
 ];
 
-const GAME_MODE_OPTIONS = [
-  { value: GAME_MODES.FREE_FORM, label: 'Free-Form' },
-  { value: GAME_MODES.STRICT, label: 'Strict' },
-  { value: GAME_MODES.CUSTOM, label: 'Custom' }
-];
-
 export function RoomSettingsFields({
   settings,
   onChange,
@@ -45,7 +38,7 @@ export function RoomSettingsFields({
   playerCount = LIMITS.MIN_PLAYERS,
   compact = false
 }) {
-  const [rulesOpen, setRulesOpen] = useState(() => settings.gameMode === GAME_MODES.CUSTOM);
+  const [rulesOpen, setRulesOpen] = useState(true);
 
   const activeGameMode = settings.gameMode || resolveGameMode(settings);
   const minPlayers = inLobby ? Math.max(LIMITS.MIN_PLAYERS, playerCount) : LIMITS.MIN_PLAYERS;
@@ -132,40 +125,11 @@ export function RoomSettingsFields({
         />
       )}
 
-      <div
-        aria-disabled={readOnly || undefined}
-        className={`mland:col-span-2 flex flex-wrap items-center justify-between gap-2.5 border-2 border-[#E3E7F0] ${
-          compact
-            ? 'px-3.5 py-2.5 rounded-[16px]'
-            : 'px-4 py-3 mland:px-3.5 mland:py-2.5 rounded-[18px]'
-        } ${readOnly ? 'bg-[#F9FAFD] cursor-not-allowed' : 'bg-white'}`}
-      >
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span
-            className={`font-medium text-[16px] leading-snug ${
-              readOnly ? 'text-[#1E202B]/65' : 'text-[#1E202B]'
-            }`}
-          >
-            Game Mode
-          </span>
-          {readOnly && <LockIcon className="w-4 h-4 text-[#1E202B]/40 shrink-0" />}
-        </div>
-
-        <SegmentedControl
-          ariaLabel="Game Mode"
-          options={GAME_MODE_OPTIONS}
-          value={activeGameMode}
-          onChange={handleGameModeSelect}
-          disabled={readOnly}
-          compact
-          className="shrink-0 ml-auto"
-        />
-      </div>
-
       <RulesAccordion
         open={rulesOpen}
         onToggle={() => setRulesOpen((v) => !v)}
         settings={{ ...settings, gameMode: activeGameMode }}
+        onSelectMode={handleGameModeSelect}
         onChange={onChange}
         readOnly={readOnly}
         compact={compact}

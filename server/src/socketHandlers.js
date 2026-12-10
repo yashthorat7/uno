@@ -350,7 +350,20 @@ export function registerSocketHandlers(
     socket.on(EVENTS.ROOM_RETURN_LOBBY, () => {
       const res = roomManager.returnToLobby(socket.id);
       if (res.error || !res.room) return;
-      const { room } = res;
+      const { room, prevMatchId, wasOver, wasLoggedEnded, matchStartedAt } = res;
+      if (prevMatchId && !wasOver && !wasLoggedEnded) {
+        const durationSeconds = matchStartedAt
+          ? Math.max(0, Math.round((Date.now() - matchStartedAt) / 1000))
+          : null;
+        telemetry.runSafe(() =>
+          telemetry.recordMatchEnd({
+            matchId: prevMatchId,
+            status: 'abandoned',
+            durationSeconds,
+            endReason: 'host_lobby'
+          })
+        );
+      }
       voteManager?.clearRoom?.(room.code);
       activeCoordinator.broadcastRoomState(room);
       activeCoordinator.persistRoomTouch?.(room);

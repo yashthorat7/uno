@@ -264,12 +264,12 @@ describe('unoEngine & shoe rules', () => {
     expect(match.getHand('p2')).toHaveLength(3);
     expect(match.getUnoVulnerableId()).toBeNull();
 
-    // drawing +8 stack advances turn directly
+    // drawing +8 stack leaves turn on victim in Free-Form
     const drewStack = match.draw('p3');
     expect(drewStack?.drawnCount).toBe(8);
     expect(drewStack?.pendingDraw).toBe(0);
     expect(drewStack?.hasDrawn).toBe(false);
-    expect(drewStack?.turnSeatId).toBe('p1');
+    expect(drewStack?.turnSeatId).toBe('p3');
     expect(match.getHand('p3')).toHaveLength(10);
 
     match.dispose();
@@ -278,7 +278,12 @@ describe('unoEngine & shoe rules', () => {
   it('rejects +2/wild4 cross-stacking and applies 2+pendingDraw bounce penalty in Free-Form', () => {
     const match = createUnoMatch(
       SEATS,
-      { ...DEFAULT_ROOM_SETTINGS, mistakeMode: MISTAKE_MODES.FREE_FORM, turnTimeout: 0 },
+      {
+        ...DEFAULT_ROOM_SETTINGS,
+        mistakeMode: MISTAKE_MODES.FREE_FORM,
+        skipAfterDrawPenalty: true,
+        turnTimeout: 0
+      },
       { startSeatId: 'p1' }
     );
     const top = match.getSnapshotFor('p1').discardTop;
@@ -606,13 +611,13 @@ describe('unoEngine & shoe rules', () => {
       unoSafe: true
     });
 
-    const p3Hand = match.getHand('p3');
-    p3Hand.length = 0;
-    p3Hand.push({ id: 953, color: activeColor, value: '9' });
-    const winPlay = match.playCards('p3', { cardIds: [953] });
+    const p2Hand = match.getHand('p2');
+    p2Hand.length = 0;
+    p2Hand.push({ id: 953, color: activeColor, value: '9' });
+    const winPlay = match.playCards('p2', { cardIds: [953] });
     expect(winPlay.winnerRank).toBe(1);
     expect(winPlay.historyEntry).toMatchObject({
-      playerId: 'p3',
+      playerId: 'p2',
       action: 'played',
       value: '9',
       winnerRank: 1
@@ -700,7 +705,7 @@ describe('unoEngine & shoe rules', () => {
     expect(nsRes.status).toBe('ok');
     expect(nsRes.victimId).toBe('p2');
     expect(nsRes.victimDrawnCount).toBe(4);
-    expect(nsRes.turnSeatId).toBe('p3');
+    expect(nsRes.turnSeatId).toBe('p2');
     noStack.dispose();
   });
 
@@ -778,18 +783,21 @@ describe('unoEngine & shoe rules', () => {
     // p2 draws the +2 stack without throwing -> p1 stays UNO-callable and catchable
     const p2StackDraw = match.draw('p2');
     expect(p2StackDraw.drawnCount).toBe(2);
-    expect(p2StackDraw.turnSeatId).toBe('p3');
+    expect(p2StackDraw.turnSeatId).toBe('p2');
     expect(match.getPostTurnUnoId()).toBe('p1');
     expect(match.getUnoVulnerableId()).toBe('p1');
 
-    // p3 draws 1 and passes without throwing -> p1 stays UNO-callable and catchable
-    const p3Draw = match.draw('p3');
-    expect(p3Draw.postTurnUnoId).toBe('p1');
-    expect(p3Draw.unoVulnerableId).toBe('p1');
-    const p3Pass = match.pass('p3');
-    expect(p3Pass.turnSeatId).toBe('p1');
-    expect(p3Pass.postTurnUnoId).toBe('p1');
-    expect(p3Pass.unoVulnerableId).toBe('p1');
+    // p2 draws 1 and passes without throwing -> p1 stays UNO-callable and catchable
+    const p2Draw = match.draw('p2');
+    expect(p2Draw.postTurnUnoId).toBe('p1');
+    expect(p2Draw.unoVulnerableId).toBe('p1');
+    const p2Pass = match.pass('p2');
+    expect(p2Pass.turnSeatId).toBe('p3');
+    expect(p2Pass.postTurnUnoId).toBe('p1');
+    expect(p2Pass.unoVulnerableId).toBe('p1');
+
+    match.draw('p3');
+    match.pass('p3');
 
     // p1 draws 1 (now 2 cards) and passes -> p1 clears own 1-card vulnerability
     match.draw('p1');

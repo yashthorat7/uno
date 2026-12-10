@@ -5,7 +5,6 @@ import {
   GraphicsIcon,
   GyroIcon,
   LeaveIcon,
-  RecenterIcon,
   ResetIcon,
   SettingsIcon,
   SfxIcon
@@ -14,7 +13,6 @@ import { disconnectSocket } from '@/net/socket.js';
 import { useGameStore } from '@/store/useGameStore.js';
 import { useProfileStore } from '@/store/useProfileStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
-import { eventBus } from '@/utils/eventBus.js';
 import { isFullscreen, subscribeFullscreen, toggleGameFullscreen } from '@/utils/fullscreen.js';
 import { requestGyroPermission } from '@/utils/gyro.js';
 import { tapHaptic } from '@/utils/haptics.js';
@@ -26,7 +24,8 @@ export function QuickSettings({
   variant = 'light',
   inGame = false,
   turnTimer = null,
-  onLeave = null
+  onLeave = null,
+  onReturnLobby = null
 }) {
   const settings = useProfileStore((s) => s.settings);
   const updateSettings = useProfileStore((s) => s.updateSettings);
@@ -300,31 +299,33 @@ export function QuickSettings({
           </div>
 
           {inGame && (
-            <div className="qs-reveal mx-[3px] grid grid-cols-2 gap-1">
-              <button
-                type="button"
-                aria-label="Recenter"
-                onClick={() => {
-                  tapHaptic(6);
-                  eventBus.emit('game:recenter');
-                  setOpen(false);
-                }}
-                className="h-8 rounded-[9px] bg-white/[0.08] text-white/85 flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-transform"
-              >
-                <RecenterIcon className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                aria-label="Leave"
-                onClick={() => {
-                  tapHaptic(8);
-                  onLeave?.();
-                }}
-                className="h-8 rounded-[9px] bg-white/[0.08] text-white/85 flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-transform"
-              >
-                <LeaveIcon className="w-4 h-4" />
-              </button>
+            <div className="qs-reveal mx-[3px]">
+              {onReturnLobby ? (
+                <button
+                  type="button"
+                  aria-label="Lobby"
+                  onClick={() => {
+                    tapHaptic(8);
+                    setOpen(false);
+                    onReturnLobby();
+                  }}
+                  className="w-full h-8 rounded-[9px] bg-white/[0.08] text-[13px] font-medium text-white/90 flex items-center justify-center cursor-pointer outline-none active:scale-95 transition-transform"
+                >
+                  Lobby
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  aria-label="Leave"
+                  onClick={() => {
+                    tapHaptic(8);
+                    onLeave?.();
+                  }}
+                  className="w-full h-8 rounded-[9px] bg-white/[0.08] text-white/85 flex items-center justify-center cursor-pointer outline-none active:scale-95 transition-transform"
+                >
+                  <LeaveIcon className="w-4 h-4" />
+                </button>
+              )}
             </div>
           )}
         </div>

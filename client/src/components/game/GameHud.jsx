@@ -35,6 +35,7 @@ export function GameHud({ onCatch }) {
   const toggleSpeakerMute = useRoomStore((s) => s.toggleSpeakerMute);
   const togglePeerMute = useRoomStore((s) => s.togglePeerMute);
   const leaveRoom = useRoomStore((s) => s.leaveRoom);
+  const returnToLobby = useRoomStore((s) => s.returnToLobby);
 
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [actOpen, setActOpen] = useState(false);
@@ -45,6 +46,7 @@ export function GameHud({ onCatch }) {
 
   const voiceCall = Boolean(currentRoom?.settings?.voiceCall);
   const isBotMatch = Boolean(currentRoom?.isBotMatch);
+  const isHostLobby = !isBotMatch && currentRoom?.hostId === myId;
   const roomSettings = currentRoom?.settings;
   const fullFreedom = roomSettings?.mistakeMode === MISTAKE_MODES.FULL_FREEDOM;
   const unoRuleOn = roomSettings?.unoRule !== false;
@@ -129,6 +131,7 @@ export function GameHud({ onCatch }) {
             urgent: isMyTurn && turnSecondsLeft <= 5
           }}
           onLeave={leaveRoom}
+          onReturnLobby={isHostLobby ? returnToLobby : null}
         />
       </div>
 

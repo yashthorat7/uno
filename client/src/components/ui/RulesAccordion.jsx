@@ -1,71 +1,87 @@
-import { RULE_SECTIONS } from '@uno/shared';
+import { GAME_MODES, RULE_SECTIONS } from '@uno/shared';
 import { ChevronDownIcon, LockIcon } from '@/components/icons/index.js';
 import { SegmentedControl } from '@/components/ui/FormControls.jsx';
 
-const MODE_LABELS = {
-  'free-form': 'Free-Form',
-  strict: 'Strict',
-  custom: 'Custom'
-};
+const GAME_MODE_OPTIONS = [
+  { value: GAME_MODES.FREE_FORM, label: 'Free-Form' },
+  { value: GAME_MODES.STRICT, label: 'Strict' },
+  { value: GAME_MODES.CUSTOM, label: 'Custom' }
+];
 
 export function RulesAccordion({
   open,
   onToggle,
   settings,
+  onSelectMode,
   onChange,
   readOnly = false,
   compact = false,
   className = ''
 }) {
-  const modeLabel = MODE_LABELS[settings.gameMode] || 'Custom';
+  const activeMode = settings.gameMode || GAME_MODES.FREE_FORM;
 
   return (
     <div
-      className={`border-2 border-[#E3E7F0] bg-white overflow-hidden ${
-        compact ? 'rounded-[16px]' : 'rounded-[18px]'
-      } ${className}`}
+      aria-disabled={readOnly || undefined}
+      className={`border-2 border-[#E3E7F0] overflow-hidden ${
+        readOnly ? 'bg-[#F9FAFD]' : 'bg-white'
+      } ${compact ? 'rounded-[16px]' : 'rounded-[18px]'} ${className}`}
     >
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onToggle}
-        className={`w-full flex items-center justify-between gap-2 text-left cursor-pointer outline-none ${
-          compact ? 'px-3.5 py-3' : 'px-4 py-3.5 mland:px-3.5 mland:py-2.5'
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2.5 ${
+          compact ? 'px-3.5 py-2.5' : 'px-4 py-3 mland:px-3.5 mland:py-2.5'
         }`}
       >
-        <span className="font-medium text-[16px] leading-snug text-[#1E202B]">Game Rules</span>
-        <span className="flex items-center gap-2 shrink-0">
-          <span className="text-[13px] font-medium text-[#1E202B]/50">{modeLabel}</span>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={onToggle}
+          className="flex items-center gap-1.5 text-left cursor-pointer outline-none shrink-0"
+        >
+          <span
+            className={`font-medium text-[16px] leading-snug ${
+              readOnly ? 'text-[#1E202B]/65' : 'text-[#1E202B]'
+            }`}
+          >
+            Game Rules
+          </span>
           {readOnly && <LockIcon className="w-4 h-4 text-[#1E202B]/40 shrink-0" />}
           <ChevronDownIcon
             className={`w-4 h-4 text-[#1E202B]/55 transition-transform duration-200 ${
               open ? 'rotate-180' : ''
             }`}
           />
-        </span>
-      </button>
+        </button>
+
+        <SegmentedControl
+          ariaLabel="Game Mode"
+          options={GAME_MODE_OPTIONS}
+          value={activeMode}
+          onChange={onSelectMode}
+          disabled={readOnly}
+          compact
+          className="shrink-0 ml-auto"
+        />
+      </div>
 
       {open && (
-        <div className="border-t border-[#E3E7F0] divide-y divide-[#E3E7F0]/75">
+        <div className="border-t border-[#E3E7F0] divide-y divide-[#E3E7F0]/75 bg-white">
           {RULE_SECTIONS.map((section) => (
             <div
               key={section.id}
-              className={compact ? 'px-3.5 py-2.5 flex flex-col gap-2.5' : 'px-4 py-3 flex flex-col gap-3'}
+              className={compact ? 'px-3.5 py-3 flex flex-col gap-3' : 'px-4 py-3.5 flex flex-col gap-3.5'}
             >
-              <span className="text-[11px] font-semibold tracking-wider uppercase text-[#1E202B]/45">
+              <span className="text-[13.5px] font-normal leading-snug text-[#1E202B]/55">
                 {section.title}
               </span>
 
               {section.rules.map((rule) => {
                 if (rule.type === 'segmented') {
                   return (
-                    <div key={rule.key} className="flex flex-col gap-1.5">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-[14.5px] font-medium text-[#1E202B]">
-                          {rule.label}
-                        </span>
-                        <span className="text-[12px] text-[#1E202B]/45 truncate">{rule.hint}</span>
-                      </div>
+                    <div key={rule.key} className="flex flex-col gap-2">
+                      <span className="text-[15px] font-normal leading-snug text-[#1E202B]">
+                        {rule.label}
+                      </span>
                       <SegmentedControl
                         ariaLabel={rule.label}
                         options={rule.options}
@@ -91,13 +107,8 @@ export function RulesAccordion({
                       readOnly ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'
                     }`}
                   >
-                    <span className="min-w-0 flex flex-col">
-                      <span className="text-[14.5px] font-medium leading-snug text-[#1E202B]">
-                        {rule.label}
-                      </span>
-                      <span className="text-[12px] leading-snug text-[#1E202B]/48">
-                        {rule.hint}
-                      </span>
+                    <span className="min-w-0 text-[15px] font-normal leading-snug text-[#1E202B]">
+                      {rule.label}
                     </span>
                     <span
                       className={`w-10 h-[22px] shrink-0 rounded-full p-0.5 flex items-center transition-colors duration-200 ${

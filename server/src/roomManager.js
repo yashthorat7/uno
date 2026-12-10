@@ -620,11 +620,16 @@ export function createRoomManager({
     if (!found) return { error: 'Not in room' };
     const { room, playerId } = found;
     if (room.hostId !== playerId) return { error: 'Host only' };
-    if (room.status !== 'playing' || !room.match?.isOver?.()) {
-      return { error: 'Match not over' };
+    if (room.status !== 'playing') {
+      return { error: 'Not in match' };
     }
 
     const prevMatch = room.match;
+    const prevMatchId = room.matchId || null;
+    const wasOver = Boolean(prevMatch?.isOver?.());
+    const wasLoggedEnded = Boolean(room.matchLoggedEnded);
+    const matchStartedAt = room.matchStartedAt || null;
+
     room.status = 'lobby';
     room.match = null;
     room.matchId = null;
@@ -640,7 +645,7 @@ export function createRoomManager({
     }
 
     prevMatch?.dispose?.();
-    return { room };
+    return { room, prevMatchId, wasOver, wasLoggedEnded, matchStartedAt };
   }
 
   function getRecentRooms(limit = LIMITS.RECENT_ROOMS_LIMIT, now = Date.now()) {
@@ -690,6 +695,7 @@ export function createRoomManager({
     joinRoom,
     leaveRoom,
     leaveRoomByPlayerId,
+    removePlayerFromRoom,
     disconnectPlayer,
     updateSettings,
     updateProfile,

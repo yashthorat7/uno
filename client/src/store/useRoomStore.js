@@ -372,6 +372,12 @@ export const useRoomStore = create((set, get) => ({
     emitSocket(EVENTS.ROOM_START);
   },
 
+  returnToLobby() {
+    const room = get().currentRoom;
+    if (!room || room.isBotMatch || room.hostId !== get().myId) return;
+    emitSocket(EVENTS.ROOM_RETURN_LOBBY);
+  },
+
   playAgain() {
     const room = get().currentRoom;
     if (!room || room.hostId !== get().myId) return;
@@ -379,7 +385,7 @@ export const useRoomStore = create((set, get) => ({
       get().startMatch();
       return;
     }
-    emitSocket(EVENTS.ROOM_RETURN_LOBBY);
+    get().returnToLobby();
   },
 
   toggleMute() {

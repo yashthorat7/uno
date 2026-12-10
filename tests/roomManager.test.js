@@ -1080,9 +1080,23 @@ describe('roomManager', () => {
     };
 
     expect(rm.returnToLobby('s2').error).toBe('Host only');
-    expect(rm.returnToLobby('s1').error).toBe('Match not over');
 
-    room.match.over = true;
+    // host can also reset an in-progress match back to lobby
+    const midRes = rm.returnToLobby('s1');
+    expect(midRes.error).toBeUndefined();
+    expect(midRes.wasOver).toBe(false);
+    expect(room.status).toBe('lobby');
+    expect(rm.returnToLobby('s1').error).toBe('Not in match');
+    rm.toggleReady('s2');
+    rm.startMatch('s1');
+    room.match = {
+      over: true,
+      isOver() {
+        return this.over;
+      },
+      dispose: vi.fn()
+    };
+
     const prevMatch = room.match;
     const res = rm.returnToLobby('s1');
     expect(res.error).toBeUndefined();
