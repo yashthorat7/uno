@@ -1,9 +1,4 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { EVENTS, LIMITS, MISTAKE_MODES } from '@uno/shared';
 import { emitVolatile } from '@/net/socket.js';
 import { useGameStore } from '@/store/useGameStore.js';
@@ -16,7 +11,8 @@ import { getAvatarSharedSet } from './avatar/avatarGeos.js';
 import { createWinnerStage } from './avatar/winnerStage.js';
 import { createCardAtlas } from './cards/cardAtlas.js';
 import { createCardSystem } from './cards/cardSystem.js';
-import { PANINI_SHADER, computePaniniMetrics } from './core/panini.js';
+import { computePaniniMetrics } from './core/panini.js';
+import { createQualityManager, setAvatarShadows } from './core/qualityManager.js';
 import { buildSharedGeoSet, disposeSceneObject } from './core/scratch.js';
 import { createWebGLViewport, startVisibilityRaf } from './core/viewport.js';
 import { createEmoteSystem } from './interaction/emoteSystem.js';
@@ -27,16 +23,6 @@ import { createTableIndicators } from './interaction/tableIndicators.js';
 import { buildPropsAndShadows } from './room/propsAndShadows.js';
 import { buildCozyLivingRoom } from './room/roomScene.js';
 import { PILE_Z, computeDrawPilePose, computeSeatingLayout, getResponsiveConfig } from './room/seatingLayout.js';
-
-const DPR_CAP = { eco: 1.25, med: 2.25, high: 3.0 };
-
-function setAvatarShadows(av, enabled) {
-  av?.root?.traverse((n) => {
-    if (n.isMesh && n !== av.hitMesh && n.material?.visible !== false) {
-      n.castShadow = enabled;
-    }
-  });
-}
 
 function createSceneLights(scene) {
   scene.add(new THREE.HemisphereLight(0xffe9cf, 0x3b2419, 1.32));
@@ -126,6 +112,15 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   let seatLayouts = computeSeatingLayout(players, myId, currentCfg, totalSeats, circleRotation);
 
   const roomCtrl = buildCozyLivingRoom(scene);
+  const quality = createQualityManager({
+    renderer,
+    scene,
+    camera,
+    container,
+    roomCtrl,
+    overheadLight,
+    initialGraphics: useProfileStore.getState().settings.graphics || 'med'
+  });
   const { updateSeatShadows, updateDeckShadows, setTableShadowsVisible } = buildPropsAndShadows(
     scene,
     seatLayouts,
@@ -161,7 +156,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
       mergedPlayers,
       cw / Math.max(1, ch),
       ch,
-      currentGraphics === 'high'
+      quality.getGraphics() === 'high'
     );
     cardSystem.setTableCardsVisible(!nowActive);
     setTableShadowsVisible(!nowActive);
@@ -236,7 +231,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
         .map((seat) => {
           const av = createFriendAvatar(seat, { withGameAttachments: true });
           av.cfgSig = JSON.stringify(seat.avatarConfig || null);
-          setAvatarShadows(av, currentGraphics === 'high');
+          setAvatarShadows(av, quality.getGraphics() === 'high');
           scene.add(av.root);
           return av;
         });
@@ -313,17 +308,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
     camera.aspect = aspect;
     camera.updateProjectionMatrix();
     renderer.setSize(cw, ch);
-    syncComposer();
-    if (composer) {
-      composer.setSize(cw, ch);
-      bloomPass?.resolution?.set(cw, ch);
-      if (paniniPass) {
-        paniniPass.uniforms.uAspect.value = paniniMetrics.aspect;
-        paniniPass.uniforms.uCenterTanV.value = paniniMetrics.centerTanV;
-        paniniPass.uniforms.uInvWorldTanV.value = 1 / paniniMetrics.worldTanV;
-        paniniPass.uniforms.uStrength.value = paniniMetrics.strength;
-      }
-    }
+    quality.resize(paniniMetrics, cw, ch);
 
     cardSystem.setFraming(currentCfg);
     indicators.setDeckScale(currentCfg.deckScale);
@@ -334,19 +319,6 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
     if (g.podium?.length) syncWinnerStage(g.podium);
   }
 
-  let currentGraphics = useProfileStore.getState().settings.graphics || 'med';
-  let dprCap = 1.5;
-  let adaptiveDpr = 1.5;
-  let perfWindowSec = 0;
-  let perfWindowFrames = 0;
-  let slowWindows = 0;
-  let composer = null;
-  let renderPass = null;
-  let bloomPass = null;
-  let paniniPass = null;
-  let outputPass = null;
-  let composerHigh = false;
-  let composerPanini = false;
   const POST_READY_GAZE_DELAY_MS = 350;
   let disposed = false;
   let readyNotified = false;
@@ -371,91 +343,9 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
     }
   }
 
-  function disposeComposer() {
-    if (!composer) return;
-    bloomPass?.dispose?.();
-    paniniPass?.dispose?.();
-    outputPass?.dispose?.();
-    renderPass?.dispose?.();
-    composer.dispose();
-    composer = null;
-    renderPass = null;
-    bloomPass = null;
-    paniniPass = null;
-    outputPass = null;
-    composerHigh = false;
-    composerPanini = false;
-  }
-
-  function syncComposer() {
-    const wantHigh = currentGraphics === 'high';
-    const wantPanini = Boolean(paniniMetrics?.active);
-    if (!wantHigh && !wantPanini) {
-      disposeComposer();
-      return;
-    }
-    if (composer && composerHigh === wantHigh && composerPanini === wantPanini) {
-      composer.setPixelRatio(adaptiveDpr);
-      return;
-    }
-    disposeComposer();
-    const cw = container.clientWidth || window.innerWidth || 800;
-    const ch = container.clientHeight || window.innerHeight || 600;
-    const samples = renderer.capabilities.isWebGL2 && (wantHigh || currentGraphics !== 'eco') ? 4 : 0;
-    const rt = new THREE.WebGLRenderTarget(
-      Math.max(1, Math.round(cw * adaptiveDpr)),
-      Math.max(1, Math.round(ch * adaptiveDpr)),
-      { type: THREE.HalfFloatType, samples }
-    );
-    composer = new EffectComposer(renderer, rt);
-    composer.setPixelRatio(adaptiveDpr);
-    composer.setSize(cw, ch);
-    renderPass = new RenderPass(scene, camera);
-    composer.addPass(renderPass);
-    if (wantHigh) {
-      bloomPass = new UnrealBloomPass(new THREE.Vector2(cw, ch), 0.44, 0.62, 1.85);
-      composer.addPass(bloomPass);
-    }
-    if (wantPanini) {
-      paniniPass = new ShaderPass(PANINI_SHADER);
-      paniniPass.uniforms.uAspect.value = paniniMetrics.aspect;
-      paniniPass.uniforms.uCenterTanV.value = paniniMetrics.centerTanV;
-      paniniPass.uniforms.uInvWorldTanV.value = 1 / paniniMetrics.worldTanV;
-      paniniPass.uniforms.uStrength.value = paniniMetrics.strength;
-      composer.addPass(paniniPass);
-    }
-    outputPass = new OutputPass();
-    composer.addPass(outputPass);
-    composerHigh = wantHigh;
-    composerPanini = wantPanini;
-  }
-
   function applyQuality() {
     const { graphics, gyro } = useProfileStore.getState().settings;
-    currentGraphics = graphics || 'med';
-    dprCap = Math.min(window.devicePixelRatio || 1, DPR_CAP[currentGraphics] || 2.25);
-    adaptiveDpr = dprCap;
-    perfWindowSec = 0;
-    perfWindowFrames = 0;
-    slowWindows = 0;
-    renderer.setPixelRatio(adaptiveDpr);
-
-    const high = currentGraphics === 'high';
-    roomCtrl.setGraphicsMode(currentGraphics);
-
-    renderer.shadowMap.enabled = high;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    overheadLight.castShadow = high;
-    overheadLight.shadow.mapSize.set(high ? 1024 : 512, high ? 1024 : 512);
-    overheadLight.shadow.radius = 2.5;
-    for (const av of avatars) setAvatarShadows(av, high);
-    if (high) {
-      renderer.shadowMap.needsUpdate = true;
-    } else if (overheadLight.shadow.map) {
-      overheadLight.shadow.map.dispose();
-      overheadLight.shadow.map = null;
-    }
-    syncComposer();
+    quality.applyGraphics(graphics || 'med', paniniMetrics, avatars);
 
     if (gyro) {
       if (canBindGyroSilently()) {
@@ -835,30 +725,9 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   renderer.domElement.addEventListener('touchend', bindGyroOnGesture, { passive: true });
   window.addEventListener('resize', onResize);
 
-  if (composer) composer.render();
-  else renderer.render(scene, camera);
+  quality.render();
   const stopLoop = startVisibilityRaf((dt, sec, rawDt, now) => {
-    if (rawDt > 0 && rawDt < 0.2) {
-      perfWindowSec += rawDt;
-      perfWindowFrames++;
-      if (perfWindowSec >= 2.0) {
-        const avgMs = (perfWindowSec * 1000) / perfWindowFrames;
-        const minDpr = currentGraphics === 'eco' ? 1.0 : 1.25;
-        if (avgMs > 22) {
-          slowWindows++;
-          if (slowWindows >= 2 && adaptiveDpr > minDpr) {
-            adaptiveDpr = Math.max(minDpr, Number((adaptiveDpr - 0.25).toFixed(2)));
-            renderer.setPixelRatio(adaptiveDpr);
-            composer?.setPixelRatio(adaptiveDpr);
-            slowWindows = 0;
-          }
-        } else {
-          slowWindows = 0;
-        }
-        perfWindowSec = 0;
-        perfWindowFrames = 0;
-      }
-    }
+    quality.recordFrame(rawDt);
 
     const g = useGameStore.getState();
     const rayState = raycaster.getState();
@@ -923,12 +792,13 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
       avatars
     });
 
+    const graphicsMode = quality.getGraphics();
     emoteSystem.update(dt, avatars);
-    roomCtrl.updateLights(sec, fireLight, currentGraphics);
+    roomCtrl.updateLights(sec, fireLight, graphicsMode);
 
     if (!winnerStage.isActive()) {
       for (const av of avatars) {
-        if (currentGraphics !== 'eco') {
+        if (graphicsMode !== 'eco') {
           av.upper.scale.y = 1 + Math.sin(sec * 2.1 + av.phase) * 0.018;
         }
         av.lean = THREE.MathUtils.lerp(av.lean, 0, 1 - Math.exp(-6 * dt));
@@ -946,8 +816,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
       }
     }
 
-    if (composer) composer.render();
-    else renderer.render(scene, camera);
+    quality.render();
   });
 
   return {
@@ -964,7 +833,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
       window.removeEventListener('touchstart', unlockOnce);
       renderer.domElement.removeEventListener('pointerdown', bindGyroOnGesture);
       renderer.domElement.removeEventListener('touchend', bindGyroOnGesture);
-      disposeComposer();
+      quality.dispose();
       raycaster.dispose();
       gazeController.dispose();
       cardSystem.dispose();

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LIMITS, isTwinEligible } from '@uno/shared';
+import { LIMITS } from '@uno/shared';
 import {
   HIT_PLANE_MAT,
   SCALE_TABLE,
@@ -14,45 +14,20 @@ import {
 } from '../core/scratch.js';
 import { DEFAULT_PITCH } from '../interaction/gazeController.js';
 import { PILE_Z, getResponsiveConfig } from '../room/seatingLayout.js';
-import { CARD_D, CARD_H, CARD_W } from './cardAtlas.js';
+import { CARD_H } from './cardAtlas.js';
 import { stepCardTweens } from './cardTweens.js';
+import {
+  HAND_RX,
+  buildPlayerSlots,
+  computeHandArch,
+  computeSlotPose,
+  hashCardSeed
+} from './handLayout.js';
+
+export { buildPlayerSlots };
 
 const STACK_STEP = 0.004;
 const MAX_OPP_CARDS = 200;
-const HAND_RX = 0.16;
-
-function hashCardSeed(card, salt = 0) {
-  const id = Number.isFinite(card?.id) ? card.id : 1;
-  let x = (id * 2654435761 + salt * 374761393) >>> 0;
-  x ^= x >>> 13;
-  x = Math.imul(x, 1274126177) >>> 0;
-  return (x >>> 0) / 4294967296;
-}
-
-export function buildPlayerSlots(hand, mergeMode) {
-  if (!mergeMode) {
-    return hand.map((card) => ({ slotKey: String(card.id), cards: [card] }));
-  }
-  const slots = [];
-  const twinMap = new Map();
-  for (const card of hand) {
-    if (isTwinEligible(card)) {
-      const k = `${card.color}_${card.value}`;
-      const existing = twinMap.get(k);
-      if (existing && existing.cards.length === 1) {
-        existing.cards.push(card);
-        existing.slotKey = existing.cards.map((c) => c.id).join('_');
-        continue;
-      }
-      const slot = { slotKey: String(card.id), cards: [card] };
-      twinMap.set(k, slot);
-      slots.push(slot);
-    } else {
-      slots.push({ slotKey: String(card.id), cards: [card] });
-    }
-  }
-  return slots;
-}
 
 export function createCardSystem(scene, cardAtlas, camPos) {
   const handPivot = new THREE.Group();
@@ -287,36 +262,11 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     const S = slots.length;
     if (!S) return;
 
-    const s = 0.38 * currentCfg.handScale;
-    const dist = currentCfg.handDist;
-    const step = S > 20 ? (19 * currentCfg.cardStep) / (S - 1) : currentCfg.cardStep;
-    const wC = CARD_W * s;
-    const hC = CARD_H * s;
-    const th = CARD_D * 0.65;
-    const slopeLimit = 0.24;
-    const archScaleX = 0.35;
-    const archDepthGain = slopeLimit * archScaleX;
-    const dTh = step / Math.max(0.35, dist);
-    const need =
-      wC * 0.5 * Math.sin(dTh) + hC * 0.5 * Math.sin(HAND_RX) * Math.sin(dTh) + th + 0.0018;
-    const beta = THREE.MathUtils.clamp(
-      Math.asin(THREE.MathUtils.clamp(need / Math.max(0.015, step), 0.1, 0.55)) - dTh * 0.5,
-      0.08,
-      0.34
-    );
-    const betaScale = S <= 1 ? 0 : S === 2 ? 0.3 : S === 3 ? 0.65 : 1;
-    const betaEff = beta * betaScale;
+    const arch = computeHandArch(S, currentCfg);
+    const { s } = arch;
 
     slots.forEach((slot, sIdx) => {
-      // constant x step keeps spacing equal
-      const u = (sIdx - (S - 1) / 2) * step;
-      const archAng = Math.atan(u / Math.max(0.35, dist));
-      const slopeAng = Math.atan(slopeLimit * Math.tanh(u / archScaleX));
-      const tx = u;
-      const tz = -dist + archDepthGain * Math.log(Math.cosh(u / archScaleX));
-      const ty = currentCfg.handY - archAng * archAng * 0.042;
-      const rY = -slopeAng + betaEff;
-      const rZ = -archAng * 0.22;
+      const { tx, ty, tz, rY, rZ } = computeSlotPose(sIdx, S, currentCfg, arch);
 
       const isTwin = slot.cards.length === 2;
       tmpE1.set(HAND_RX, rY, rZ, 'YXZ');

@@ -1,17 +1,28 @@
 import { randomUUID } from 'node:crypto';
-import {
-  DEFAULT_ROOM_SETTINGS,
-  LIMITS,
-  clampInt,
-  sanitizePlayerName,
-  sanitizeRoomSettings
-} from '@uno/shared';
+import { LIMITS, clampInt, sanitizePlayerName } from '@uno/shared';
 import * as defaultDb from './db.js';
 import * as defaultGeo from './geo.js';
-import { isPublicIp } from './geo.js';
 import * as defaultStats from './statsUpdater.js';
+import { extractClientMeta, normalizeIp, parseUserAgent } from './telemetry/clientMeta.js';
+import {
+  buildDeviceObject,
+  cleanClientId,
+  cleanNameVersion,
+  cleanShortText,
+  extractCompactSettings,
+  isValidUuid,
+  normalizeCompactPlayers,
+  sanitizeTelemetryPayload
+} from './telemetry/payloadSanitizer.js';
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export {
+  extractClientMeta,
+  isValidUuid,
+  normalizeIp,
+  parseUserAgent,
+  sanitizeTelemetryPayload
+};
+
 const MATCH_TOUCH_COOLDOWN_MS = 45_000;
 const MAX_STORED_IPS = 24;
 
@@ -20,270 +31,10 @@ function roundTo(val, digits) {
   return Math.round(val * factor) / factor;
 }
 
-export function normalizeIp(raw) {
-  const candidates = String(raw || '')
-    .split(',')
-    .map((s) => s.trim().replace(/^::ffff:/i, '').slice(0, 64))
-    .filter(Boolean);
-  if (candidates.length === 0) return null;
-  return candidates.find(isPublicIp) || candidates[0];
-}
-
-export function parseUserAgent(rawUa) {
-  const ua = String(rawUa || '').trim();
-  if (!ua) {
-    return { deviceType: 'unknown', os: 'unknown', browser: 'unknown' };
-  }
-
-  let deviceType = 'desktop';
-  if (/iPad|Tablet|PlayBook|Silk|(Android(?!.*Mobile))/i.test(ua)) {
-    deviceType = 'tablet';
-  } else if (/Mobile|iPhone|iPod|Android.*Mobile|Windows Phone|BlackBerry/i.test(ua)) {
-    deviceType = 'mobile';
-  }
-
-  let os = 'unknown';
-  if (/iPhone|iPad|iPod/i.test(ua)) os = 'iOS';
-  else if (/Android/i.test(ua)) os = 'Android';
-  else if (/Windows NT/i.test(ua)) os = 'Windows';
-  else if (/CrOS/i.test(ua)) os = 'ChromeOS';
-  else if (/Mac OS X|Macintosh/i.test(ua)) os = 'macOS';
-  else if (/Linux/i.test(ua)) os = 'Linux';
-
-  let browser = 'unknown';
-  if (/Edg\/|EdgiOS|EdgA/i.test(ua)) browser = 'Edge';
-  else if (/OPR\/|Opera/i.test(ua)) browser = 'Opera';
-  else if (/SamsungBrowser\//i.test(ua)) browser = 'Samsung Internet';
-  else if (/Firefox\/|FxiOS/i.test(ua)) browser = 'Firefox';
-  else if (/Chrome\/|CriOS/i.test(ua)) browser = 'Chrome';
-  else if (/Safari\//i.test(ua)) browser = 'Safari';
-
-  return { deviceType, os, browser };
-}
-
-function parseAcceptLanguage(raw) {
-  const first = String(raw || '')
-    .split(',')[0]
-    ?.split(';')[0]
-    ?.trim()
-    .slice(0, 24);
-  return first || null;
-}
-
-function pickGeoHeaders(headers = {}) {
-  const out = {};
-  for (const key of [
-    'cf-ipcountry',
-    'cf-ipcity',
-    'cf-region',
-    'cf-timezone',
-    'cf-iplatitude',
-    'cf-iplongitude',
-    'x-vercel-ip-country',
-    'x-vercel-ip-city',
-    'x-vercel-ip-country-region',
-    'x-vercel-ip-timezone',
-    'x-vercel-ip-latitude',
-    'x-vercel-ip-longitude'
-  ]) {
-    if (headers[key]) out[key] = headers[key];
-  }
-  return out;
-}
-
-export function extractClientMeta(reqOrSocket) {
-  const headers = reqOrSocket?.headers || reqOrSocket?.handshake?.headers || {};
-  const rawIp =
-    headers['cf-connecting-ip'] ||
-    headers['true-client-ip'] ||
-    headers['x-real-ip'] ||
-    (typeof headers['x-forwarded-for'] === 'string' && headers['x-forwarded-for']) ||
-    reqOrSocket?.ip ||
-    reqOrSocket?.handshake?.address ||
-    reqOrSocket?.socket?.remoteAddress ||
-    '';
-  const ipAddress = normalizeIp(rawIp);
-  const ua = headers['user-agent'] || '';
-  const lang = parseAcceptLanguage(headers['accept-language']);
-  const geoHeaders = pickGeoHeaders(headers);
-  return {
-    ipAddress,
-    ...parseUserAgent(ua),
-    ...(lang ? { lang } : {}),
-    ...(Object.keys(geoHeaders).length > 0 ? { geoHeaders } : {})
-  };
-}
-
-export function isValidUuid(val) {
-  return typeof val === 'string' && UUID_RE.test(val.trim());
-}
-
-function cleanClientId(raw) {
-  const s = String(raw || '')
-    .trim()
-    .slice(0, 64);
-  return s || null;
-}
-
-function cleanNameVersion(raw) {
-  return clampInt(raw, 1, 1_000_000, 1);
-}
-
-function cleanShortText(raw, max = 48) {
-  const s = String(raw || '').trim().slice(0, max);
-  return s || null;
-}
-
-function buildDeviceObject(meta = {}, prev = {}) {
-  const prevObj = prev && typeof prev === 'object' ? prev : typeof prev === 'string' ? { type: prev } : {};
-  const type =
-    (meta.deviceType && meta.deviceType !== 'unknown' ? meta.deviceType : null) || prevObj.type || null;
-  const os = (meta.os && meta.os !== 'unknown' ? meta.os : null) || prevObj.os || null;
-  const browser =
-    (meta.browser && meta.browser !== 'unknown' ? meta.browser : null) || prevObj.browser || null;
-  const screen = cleanShortText(meta.screen, 24) || prevObj.screen || null;
-  const lang = cleanShortText(meta.lang, 24) || prevObj.lang || null;
-  const pwa = meta.pwa !== undefined ? Boolean(meta.pwa) : Boolean(prevObj.pwa);
-
-  const out = {
-    ...(type ? { type } : {}),
-    ...(os ? { os } : {}),
-    ...(browser ? { browser } : {}),
-    ...(screen ? { screen } : {}),
-    ...(lang ? { lang } : {}),
-    ...(pwa ? { pwa: true } : {})
-  };
-  return Object.keys(out).length > 0 ? out : null;
-}
-
-function extractCompactSettings(settings, mode) {
-  if (!settings || typeof settings !== 'object') return {};
-  const clean = sanitizeRoomSettings(settings, DEFAULT_ROOM_SETTINGS);
-  if (mode === 'bots') {
-    return {
-      roomSize: clean.roomSize,
-      mistakeMode: clean.mistakeMode,
-      startingCards: clean.startingCards,
-      turnTimeout: clean.turnTimeout,
-      stackDraw: Boolean(clean.stackDraw)
-    };
-  }
-  return {
-    roomSize: clean.roomSize,
-    seatingMode: clean.seatingMode,
-    mistakeMode: clean.mistakeMode,
-    startingCards: clean.startingCards,
-    turnTimeout: clean.turnTimeout,
-    stackDraw: Boolean(clean.stackDraw),
-    voiceCall: Boolean(clean.voiceCall)
-  };
-}
-
-function normalizeCompactPlayers(list) {
-  const seen = new Set();
-  const out = [];
-  for (const p of Array.isArray(list) ? list : []) {
-    const id = cleanClientId(p?.id ?? p?.clientId);
-    if (!id) continue;
-    const v = cleanNameVersion(p?.v ?? p?.nameVersion ?? 1);
-    const key = `${id}:${v}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({
-      id,
-      name: sanitizePlayerName(p?.name ?? p?.playerName, 'Player'),
-      v
-    });
-  }
-  return out;
-}
-
 function mergeUniqueIpList(existing, nextIp) {
   const list = Array.isArray(existing) ? existing.filter(Boolean) : [];
   if (nextIp && !list.includes(nextIp)) list.push(nextIp);
   return list.slice(-MAX_STORED_IPS);
-}
-
-export function sanitizeTelemetryPayload(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const type = String(raw.type || '').trim();
-  const clientId = cleanClientId(raw.clientId);
-  const name = raw.name ? sanitizePlayerName(raw.name, '') : null;
-  const nameVersion = raw.nameVersion !== undefined ? cleanNameVersion(raw.nameVersion) : 1;
-  const tz = cleanShortText(raw.tz, 64);
-  const screen = cleanShortText(raw.screen, 24);
-  const lang = cleanShortText(raw.lang, 24);
-  const pwa = Boolean(raw.pwa);
-
-  const extra = {
-    ...(tz ? { tz } : {}),
-    ...(screen ? { screen } : {}),
-    ...(lang ? { lang } : {}),
-    ...(pwa ? { pwa } : {})
-  };
-
-  if (type === 'app_open') {
-    return { type, clientId, name, nameVersion, ...extra };
-  }
-  if (type === 'name_change') {
-    if (!clientId || !name) return null;
-    return { type, clientId, name, nameVersion };
-  }
-  if (type === 'bot_match_start') {
-    if (!isValidUuid(raw.matchId)) return null;
-    const roomSize = clampInt(raw.roomSize, LIMITS.MIN_PLAYERS, LIMITS.MAX_PLAYERS, 4);
-    const settings =
-      raw.settings && typeof raw.settings === 'object'
-        ? extractCompactSettings({ ...raw.settings, roomSize }, 'bots')
-        : null;
-    return {
-      type,
-      matchId: raw.matchId.trim(),
-      clientId,
-      name: name || 'Player',
-      nameVersion,
-      roomSize,
-      ...(settings ? { settings } : {}),
-      ...extra
-    };
-  }
-  if (type === 'bot_match_ping') {
-    if (!isValidUuid(raw.matchId)) return null;
-    return {
-      type,
-      matchId: raw.matchId.trim(),
-      clientId
-    };
-  }
-  if (type === 'bot_match_end') {
-    if (!isValidUuid(raw.matchId)) return null;
-    const roomSize = clampInt(raw.roomSize, LIMITS.MIN_PLAYERS, LIMITS.MAX_PLAYERS, 4);
-    const durationSec = clampInt(raw.durationSec, 0, 86400, 0);
-    const settings =
-      raw.settings && typeof raw.settings === 'object'
-        ? extractCompactSettings({ ...raw.settings, roomSize }, 'bots')
-        : null;
-    const rank =
-      Number.isInteger(raw.rank) && raw.rank >= 1 && raw.rank <= LIMITS.MAX_PLAYERS
-        ? raw.rank
-        : null;
-    const endReason = cleanShortText(raw.endReason, 32);
-    return {
-      type,
-      matchId: raw.matchId.trim(),
-      clientId,
-      name: name || 'Player',
-      nameVersion,
-      roomSize,
-      durationSec,
-      finished: Boolean(raw.finished),
-      humanWon: Boolean(raw.humanWon),
-      ...(rank ? { rank } : {}),
-      ...(endReason ? { endReason } : {}),
-      ...(settings ? { settings } : {})
-    };
-  }
-  return null;
 }
 
 export function createTelemetry({ db = defaultDb, stats = defaultStats, geo = defaultGeo } = {}) {
