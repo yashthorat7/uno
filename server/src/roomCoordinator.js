@@ -192,7 +192,15 @@ export function createRoomCoordinator({
 
   function handlePlayerRemoval(room, playerId, reason = 'left') {
     syncVoiceLeave(room.code, playerId);
-    if (room.matchId && !room.matchLoggedEnded && (reason === 'left' || reason === 'kicked')) {
+    const alreadyWon = Boolean(room.match?.isWinner?.(playerId));
+    const wasOver = Boolean(room.match?.isOver?.());
+    if (
+      room.matchId &&
+      !room.matchLoggedEnded &&
+      !alreadyWon &&
+      !wasOver &&
+      (reason === 'left' || reason === 'kicked')
+    ) {
       const mId = room.matchId;
       telemetry.runSafe(() =>
         telemetry.recordPlayerMatchFinish?.({

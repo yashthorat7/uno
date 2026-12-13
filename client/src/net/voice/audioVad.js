@@ -130,10 +130,11 @@ export function startVadLoop(getState) {
   vadTimer = setInterval(() => {
     const { myPlayerId, peers } = getState();
     const now = performance.now();
-    const { muted, speakerMuted, mutedPeers } = useRoomStore.getState().voice;
+    const { muted, speakerMuted, mutedPeers, micError } = useRoomStore.getState().voice;
 
     if (myPlayerId && !muted && localAnalyser && readPeakEnergy(localAnalyser) >= VAD_THRESHOLD) {
       speakUntil.set(myPlayerId, now + SPEAK_HOLD_MS);
+      if (micError === 'no_input') useRoomStore.getState().setVoiceState({ micError: null });
     } else if (muted && myPlayerId) {
       speakUntil.delete(myPlayerId);
     }

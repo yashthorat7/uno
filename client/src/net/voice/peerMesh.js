@@ -120,7 +120,7 @@ export function createPeerMesh({ emitSignal, getIceConfig, getSessionIds }) {
 
   async function sendOffer(peerId, entry) {
     const { pc } = entry;
-    if (!peers.has(peerId) || entry.makingOffer) return;
+    if (!peers.has(peerId) || entry.makingOffer || pc.signalingState !== 'stable') return;
     try {
       entry.makingOffer = true;
       await pc.setLocalDescription();
@@ -315,14 +315,22 @@ export function createPeerMesh({ emitSignal, getIceConfig, getSessionIds }) {
   }
 
   async function attachLocalTrackToPeers(track, stream) {
-    for (const entry of peers.values()) {
+    for (const [peerId, entry] of peers.entries()) {
       const audioTransceiver = entry.pc
         .getTransceivers?.()
         .find((t) => t.receiver?.track?.kind === 'audio' || t.sender?.track?.kind === 'audio');
       if (audioTransceiver) {
+        const needsRenegotiation =
+          audioTransceiver.direction !== 'sendrecv' && audioTransceiver.direction !== 'sendonly';
         audioTransceiver.direction = 'sendrecv';
         await audioTransceiver.sender.replaceTrack(track).catch(() => {});
+        if (stream && typeof audioTransceiver.sender.setStreams === 'function') {
+          audioTransceiver.sender.setStreams(stream);
+        }
         tuneVoiceSender(audioTransceiver.sender);
+        if (needsRenegotiation && entry.pc.signalingState === 'stable') {
+          await sendOffer(peerId, entry);
+        }
       } else if (stream) {
         tuneVoiceSender(entry.pc.addTrack(track, stream));
       }

@@ -1084,4 +1084,53 @@ describe('unoEngine & shoe rules', () => {
     expect(dupDraw.turnSeatId).toBe('p1');
     dupMatch.dispose();
   });
+
+  it('keeps winners on podium when leaving and places non-winner leavers last', () => {
+    const fourSeats = [
+      ...SEATS,
+      { id: 'p4', name: 'Four', slot: 3, isHost: false, ready: true, connected: true }
+    ];
+    const match = createUnoMatch(
+      fourSeats,
+      { ...DEFAULT_ROOM_SETTINGS, mistakeMode: MISTAKE_MODES.FULL_FREEDOM, turnTimeout: 0 },
+      { startSeatId: 'p1' }
+    );
+
+    // p2 leaves mid-game without winning
+    const midLeave = match.removePlayer('p2', 'left');
+    expect(midLeave.over).toBe(false);
+
+    // p1 wins 1st, then leaves before p3 & p4 finish
+    const p1Hand = match.getHand('p1');
+    p1Hand.length = 0;
+    p1Hand.push({ id: 2001, color: match.getActiveColor(), value: '5' });
+    const p1Win = match.playCards('p1', { cardIds: [2001] });
+    expect(p1Win.winnerRank).toBe(1);
+    expect(p1Win.over).toBe(false);
+
+    const winnerEarlyLeave = match.removePlayer('p1', 'left');
+    expect(winnerEarlyLeave.historyEntry).toBeNull();
+    expect(match.isWinner('p1')).toBe(true);
+
+    // p3 finishes 2nd, ending the match (p4 is 3rd active, p2 is last as leaver)
+    const turnId = match.getTurnSeatId();
+    const tHand = match.getHand(turnId);
+    tHand.length = 0;
+    tHand.push({ id: 2002, color: match.getActiveColor(), value: '6' });
+    const endRes = match.playCards(turnId, { cardIds: [2002] });
+    expect(endRes.over).toBe(true);
+    expect(endRes.podium.map((p) => ({ id: p.id, rank: p.rank, left: Boolean(p.left) }))).toEqual([
+      { id: 'p1', rank: 1, left: false },
+      { id: turnId, rank: 2, left: false },
+      { id: turnId === 'p3' ? 'p4' : 'p3', rank: 3, left: false },
+      { id: 'p2', rank: 4, left: true }
+    ]);
+
+    // winner leaving at the winning board does not alter podium or log left
+    const postOverLeave = match.removePlayer('p1', 'left');
+    expect(postOverLeave.over).toBe(true);
+    expect(postOverLeave.historyEntry).toBeNull();
+    expect(postOverLeave.podium).toEqual(endRes.podium);
+    match.dispose();
+  });
 });

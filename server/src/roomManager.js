@@ -6,13 +6,15 @@ import {
   createSeat,
   findFirstFreeSlot,
   findNextHostSeat,
+  findRandomFreeSlot,
   normalizeRoomCode,
   normalizeSeatSlots,
   reorderSeatList,
   sanitizeAvatarConfig,
   sanitizePlayerName,
   sanitizeRoomSettings,
-  serializeSeat
+  serializeSeat,
+  shuffleSeatList
 } from '@uno/shared';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -400,7 +402,10 @@ export function createRoomManager({
       playerId === room.creatorId ||
       Boolean(hostKey && room.hostKey && hostKey === room.hostKey && !creatorPresent);
 
-    const assignedSlot = findFirstFreeSlot(room.seats, room.settings.roomSize);
+    const assignedSlot =
+      room.settings.seatingMode === SEATING_MODES.RANDOMIZED
+        ? findRandomFreeSlot(room.seats, room.settings.roomSize)
+        : findFirstFreeSlot(room.seats, room.settings.roomSize);
     const nextSeat = createSeat({
       id: playerId,
       socketId,
@@ -582,6 +587,19 @@ export function createRoomManager({
     return room;
   }
 
+  function shuffleSeats(socketId) {
+    const found = getRoomBySocket(socketId);
+    if (!found) return null;
+    const { room, playerId } = found;
+    if (room.hostId !== playerId || room.status !== 'lobby') return null;
+
+    const nextSeats = shuffleSeatList(room.seats, room.settings.roomSize);
+    if (!nextSeats) return null;
+    room.seats = nextSeats;
+    room.lastActiveAt = Date.now();
+    return room;
+  }
+
   function toggleReady(socketId) {
     const found = getRoomBySocket(socketId);
     if (!found) return null;
@@ -702,6 +720,7 @@ export function createRoomManager({
     kickPlayer,
     markPlayerKicked,
     reorderSeats,
+    shuffleSeats,
     toggleReady,
     startMatch,
     returnToLobby,

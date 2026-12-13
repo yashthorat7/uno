@@ -35,7 +35,9 @@ const INITIAL_VOICE = {
   speakerMuted: false,
   mutedPeers: {},
   connected: false,
-  speakers: {}
+  speakers: {},
+  micError: null,
+  micPromptDismissed: false
 };
 
 export const useRoomStore = create((set, get) => ({
@@ -354,6 +356,12 @@ export const useRoomStore = create((set, get) => ({
     emitSocket(EVENTS.ROOM_REORDER_SEATS, payload);
   },
 
+  shuffleSeats() {
+    const room = get().currentRoom;
+    if (!room || room.hostId !== get().myId || room.status !== 'lobby') return;
+    emitSocket(EVENTS.ROOM_SHUFFLE_SEATS);
+  },
+
   toggleReady() {
     emitSocket(EVENTS.ROOM_SET_READY);
   },
@@ -393,7 +401,14 @@ export const useRoomStore = create((set, get) => ({
     const muted = !voice.muted;
     const nextSpeakers = { ...voice.speakers };
     if (muted) delete nextSpeakers[get().myId];
-    set({ voice: { ...voice, muted, speakers: nextSpeakers } });
+    set({
+      voice: {
+        ...voice,
+        muted,
+        speakers: nextSpeakers,
+        ...(muted ? { micError: null } : {})
+      }
+    });
     setVoiceMuted(muted);
   },
 
@@ -417,5 +432,20 @@ export const useRoomStore = create((set, get) => ({
 
   setVoiceState(patch) {
     set({ voice: { ...get().voice, ...patch } });
+  },
+
+  dismissMicPrompt() {
+    set({ voice: { ...get().voice, micPromptDismissed: true } });
+  },
+
+  resetMicPrompt() {
+    set({
+      voice: {
+        ...get().voice,
+        muted: false,
+        micError: null,
+        micPromptDismissed: false
+      }
+    });
   }
 }));

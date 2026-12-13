@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { MicPermissionModal } from '@/components/ui/MicPermissionModal.jsx';
 import { trackPageOpen } from '@/net/telemetry.js';
 import { joinVoiceRoom, leaveVoiceRoom } from '@/net/voiceClient.js';
 import { AvatarPage } from '@/pages/AvatarPage.jsx';
@@ -21,7 +22,11 @@ export function RoomSession() {
   const [lobbyTheme] = useState(() => pickLobbyTheme());
 
   useEffect(() => {
-    if (!roomCode || !voiceCall || isBotMatch) return undefined;
+    if (!roomCode || !voiceCall || isBotMatch) {
+      useRoomStore.getState().resetMicPrompt();
+      return undefined;
+    }
+    useRoomStore.getState().resetMicPrompt();
     joinVoiceRoom({ roomCode, playerId: myId });
     return () => {
       leaveVoiceRoom();
@@ -58,7 +63,19 @@ export function RoomSession() {
     setEditingAvatar(false);
   }
 
-  if (status === 'playing') return <GamePage />;
-  if (editingAvatar) return <AvatarPage onBack={handleCloseAvatar} />;
-  return <LobbyPage initialTheme={lobbyTheme} onOpenClothes={() => setEditingAvatar(true)} />;
+  const content =
+    status === 'playing' ? (
+      <GamePage />
+    ) : editingAvatar ? (
+      <AvatarPage onBack={handleCloseAvatar} />
+    ) : (
+      <LobbyPage initialTheme={lobbyTheme} onOpenClothes={() => setEditingAvatar(true)} />
+    );
+
+  return (
+    <>
+      {content}
+      <MicPermissionModal />
+    </>
+  );
 }

@@ -30,9 +30,9 @@ export function createWinnerHeadsRenderer(canvasHost, entriesSpec) {
   dom.style.display = 'block';
   canvasHost.appendChild(dom);
 
-  const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 10);
-  camera.position.set(0, 0.87, 1.82);
-  camera.lookAt(0, 0.86, 0);
+  const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 10);
+  camera.position.set(0, 0.88, 1.9);
+  camera.lookAt(0, 0.87, 0);
 
   const sharedSet = buildSharedGeoSet(getAvatarSharedSet());
   const totalCount = entriesSpec.length;
@@ -62,7 +62,8 @@ export function createWinnerHeadsRenderer(canvasHost, entriesSpec) {
     av.setFaceOnly?.(true);
 
     const rank = spec.rank || idx + 1;
-    if (rank >= 1 && rank <= 3) {
+    const isLeft = Boolean(spec.left);
+    if (!isLeft && rank >= 1 && rank <= 3) {
       const cap = createPaperCap(rank);
       if (cap) {
         av.capMount.add(cap);
@@ -72,12 +73,26 @@ export function createWinnerHeadsRenderer(canvasHost, entriesSpec) {
       }
     }
 
+    if (isLeft) {
+      av.root.traverse((n) => {
+        if (!n.isMesh || !n.material) return;
+        const mat = n.material.clone();
+        if (mat.color) {
+          const lum = mat.color.r * 0.299 + mat.color.g * 0.587 + mat.color.b * 0.114;
+          const g = lum * 0.65 + 0.22;
+          mat.color.setRGB(g, g, g);
+        }
+        if (mat.emissive) mat.emissive.setRGB(0, 0, 0);
+        n.material = mat;
+      });
+    }
+
     subScene.add(av.root);
     return {
       el: spec.el,
       subScene,
       av,
-      mode: resolveWinnerFaceMode(rank, spec.totalCount ?? totalCount),
+      mode: isLeft ? 'neutral' : resolveWinnerFaceMode(rank, spec.totalCount ?? totalCount),
       phase: idx * 1.15
     };
   });
@@ -110,12 +125,16 @@ export function createWinnerHeadsRenderer(canvasHost, entriesSpec) {
       const w = box.width;
       const h = box.height;
 
-      if (x + w <= 0 || y + h <= 0 || x >= hostRect.width || y >= hostRect.height) continue;
+      const sx = Math.max(0, x);
+      const sy = Math.max(0, y);
+      const sw = Math.min(hostRect.width, x + w) - sx;
+      const sh = Math.min(hostRect.height, y + h) - sy;
+      if (sw <= 0 || sh <= 0) continue;
 
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setViewport(x, y, w, h);
-      renderer.setScissor(x, y, w, h);
+      renderer.setScissor(sx, sy, sw, sh);
       item.av.updateCelebration?.(item.mode, sec, item.phase);
       renderer.render(item.subScene, camera);
     }

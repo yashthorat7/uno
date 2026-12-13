@@ -32,7 +32,12 @@ vi.mock('@/net/socket.js', () => ({
 }));
 
 import { tuneOpusSdp } from '../client/src/net/voice/peerMesh.js';
-import { joinVoiceRoom, leaveVoiceRoom } from '../client/src/net/voiceClient.js';
+import {
+  joinVoiceRoom,
+  leaveVoiceRoom,
+  retryVoiceMic,
+  setVoiceMuted
+} from '../client/src/net/voiceClient.js';
 import { useRoomStore } from '../client/src/store/useRoomStore.js';
 
 function createFakePeerClass() {
@@ -228,5 +233,68 @@ describe('voiceClient P2P WebRTC', () => {
     expect(tuned.sdp).toContain('stereo=0');
     expect(tuned.sdp).toContain('sprop-stereo=0');
     expect(tuned.sdp).toContain('maxaveragebitrate=32000');
+  });
+
+  it('surfaces micError on permission denial or missing device and renegotiates on retryVoiceMic', async () => {
+    const deniedErr = Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' });
+    navigator.mediaDevices.getUserMedia = vi.fn(async () => {
+      throw deniedErr;
+    });
+
+    await joinVoiceRoom({ roomCode: 'ABCD3', playerId: 'u_a' });
+    expect(useRoomStore.getState().voice.connected).toBe(true);
+    expect(useRoomStore.getState().voice.muted).toBe(true);
+    expect(useRoomStore.getState().voice.micError).toBe('denied');
+    expect(useRoomStore.getState().voice.micPromptDismissed).toBe(false);
+    // does not double-prompt getUserMedia on NotAllowedError
+    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(1);
+
+    useRoomStore.getState().dismissMicPrompt();
+    expect(useRoomStore.getState().voice.micPromptDismissed).toBe(true);
+
+    // peer connects as recvonly while local user has no mic
+    mockSocket.trigger(EVENTS.VOICE_PEERS, { peers: ['u_a', 'u_z'] });
+    expect(pcControl.instances).toHaveLength(1);
+    const pc = pcControl.instances[0];
+    expect(pc.transceivers).toHaveLength(1);
+    expect(pc.transceivers[0].direction).toBe('recvonly');
+    const replaceTrackMock = vi.fn(async () => {});
+    pc.transceivers[0].sender = { track: null, replaceTrack: replaceTrackMock };
+
+    // tapping unmute re-opens prompt when still blocked
+    const notFoundErr = Object.assign(new Error('No device'), { name: 'NotFoundError' });
+    navigator.mediaDevices.getUserMedia = vi.fn(async () => {
+      throw notFoundErr;
+    });
+    expect(await setVoiceMuted(false)).toBe(false);
+    expect(useRoomStore.getState().voice.micError).toBe('not_found');
+    expect(useRoomStore.getState().voice.micPromptDismissed).toBe(false);
+
+    // granting mic on retry clears error, attaches track, and sends renegotiation offer
+    const liveTrack = { kind: 'audio', readyState: 'live', enabled: true, stop: stopMock };
+    navigator.mediaDevices.getUserMedia = vi.fn(async () => ({
+      getTracks: () => [liveTrack],
+      getAudioTracks: () => [liveTrack]
+    }));
+    pc.signalingState = 'stable';
+    const offersBefore = emitted.filter(
+      (e) => e.event === EVENTS.VOICE_SIGNAL && e.payload?.description?.type === 'offer'
+    ).length;
+
+    expect(await retryVoiceMic()).toBe(true);
+    expect(useRoomStore.getState().voice.muted).toBe(false);
+    expect(useRoomStore.getState().voice.micError).toBeNull();
+    expect(pc.transceivers[0].direction).toBe('sendrecv');
+    expect(replaceTrackMock).toHaveBeenCalledWith(liveTrack);
+    const offersAfter = emitted.filter(
+      (e) => e.event === EVENTS.VOICE_SIGNAL && e.payload?.description?.type === 'offer'
+    ).length;
+    expect(offersAfter).toBeGreaterThan(offersBefore);
+
+    // unexpected track end flags unavailable mic
+    liveTrack.onended?.();
+    expect(useRoomStore.getState().voice.muted).toBe(true);
+    expect(useRoomStore.getState().voice.micError).toBe('unavailable');
+    expect(useRoomStore.getState().voice.micPromptDismissed).toBe(false);
   });
 });

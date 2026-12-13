@@ -296,6 +296,11 @@ export function registerSocketHandlers(
       if (room) activeCoordinator.broadcastRoomState(room);
     });
 
+    socket.on(EVENTS.ROOM_SHUFFLE_SEATS, () => {
+      const room = roomManager.shuffleSeats(socket.id);
+      if (room) activeCoordinator.broadcastRoomState(room);
+    });
+
     socket.on(EVENTS.ROOM_KICK, ({ targetId } = {}) => {
       const res = roomManager.kickPlayer(socket.id, targetId);
       if (!res) return;

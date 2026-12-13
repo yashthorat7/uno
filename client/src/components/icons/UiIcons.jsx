@@ -119,6 +119,17 @@ export function DiceIcon({ className = 'w-5 h-5' }) {
   );
 }
 
+export function ShuffleIcon({ className = 'w-5 h-5' }) {
+  return (
+    <SvgIcon strokeWidth={2} className={className}>
+      <path d="M2 7h4.5c2.2 0 3.4 1.3 5.5 5s3.3 5 5.5 5H21" />
+      <path d="M2 17h4.5c2.2 0 3.4-1.3 5.5-5s3.3-5 5.5-5H21" />
+      <path d="m18 4 3 3-3 3" />
+      <path d="m18 14 3 3-3 3" />
+    </SvgIcon>
+  );
+}
+
 export function FirstUserPointer({ className = 'w-20 h-[72px]' }) {
   return (
     <SvgIcon viewBox="0 0 64 58" strokeWidth={2.9} className={className}>
@@ -166,9 +177,9 @@ export function FullscreenIcon({ exit, className = 'w-5 h-5' }) {
   );
 }
 
-export function MicIcon({ muted, className = 'w-4 h-4' }) {
+export function MicIcon({ muted, strokeWidth = 2, className = 'w-4 h-4' }) {
   return (
-    <SvgIcon strokeWidth={2} className={className}>
+    <SvgIcon strokeWidth={strokeWidth} className={className}>
       <path d="M12 18.75a6 6 0 0 0 6-6v-1.5m-6 7.5a6 6 0 0 1-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 0 1-3-3V4.5a3 3 0 1 1 6 0v8.25a3 3 0 0 1-3 3Z" />
       {muted && <path d="M3 3l18 18" />}
     </SvgIcon>

@@ -156,7 +156,12 @@ export function createWinnerStage(scene, sharedGeoSet) {
 
     const playerById = new Map((players || []).map((p) => [p.id, p]));
     const sig = podium
-      .map((p) => `${p.id}:${p.rank}:${p.name}:${JSON.stringify(playerById.get(p.id)?.avatarConfig || null)}`)
+      .map(
+        (p) =>
+          `${p.id}:${p.rank}:${p.name}:${p.left ? 1 : 0}:${JSON.stringify(
+            p.avatarConfig || playerById.get(p.id)?.avatarConfig || null
+          )}`
+      )
       .join('|');
 
     if (sig === currentSig && active) {
@@ -178,7 +183,7 @@ export function createWinnerStage(scene, sharedGeoSet) {
         id: entry.id,
         name: entry.name || player.name || 'Player',
         seatIndex: i,
-        avatarConfig: player.avatarConfig || {},
+        avatarConfig: entry.avatarConfig || player.avatarConfig || {},
         x: 0,
         z: 0,
         rotY: 0
@@ -189,10 +194,19 @@ export function createWinnerStage(scene, sharedGeoSet) {
       });
 
       const rank = entry.rank || i + 1;
-      const mode = rank === 1 ? 'first' : rank === 2 ? 'second' : rank === 3 ? 'third' : 'last';
-      const lastIndex = rank >= 4 ? lastCounter++ : -1;
+      const isLeft = Boolean(entry.left);
+      const mode = isLeft
+        ? 'neutral'
+        : rank === 1
+          ? 'first'
+          : rank === 2
+            ? 'second'
+            : rank === 3
+              ? 'third'
+              : 'last';
+      const lastIndex = isLeft || rank >= 4 ? lastCounter++ : -1;
 
-      if (rank >= 1 && rank <= 3) {
+      if (!isLeft && rank >= 1 && rank <= 3) {
         const cap = createPaperCap(rank);
         if (cap) {
           av.capMount.add(cap);

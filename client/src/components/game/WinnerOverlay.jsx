@@ -15,7 +15,8 @@ const AURA_STYLES = {
   1: 'bg-[radial-gradient(circle,rgba(247,181,0,0.24)_0%,transparent_70%)]',
   2: 'bg-[radial-gradient(circle,rgba(148,163,184,0.18)_0%,transparent_70%)]',
   3: 'bg-[radial-gradient(circle,rgba(217,119,6,0.14)_0%,transparent_70%)]',
-  last: 'bg-[radial-gradient(circle,rgba(59,130,246,0.15)_0%,transparent_70%)]'
+  last: 'bg-[radial-gradient(circle,rgba(59,130,246,0.15)_0%,transparent_70%)]',
+  left: 'bg-[radial-gradient(circle,rgba(148,163,184,0.16)_0%,transparent_70%)]'
 };
 
 function formatOrdinal(n) {
@@ -31,31 +32,31 @@ function formatOrdinal(n) {
 function getUniformHeadDims(totalCount, hasMiddleList) {
   if (totalCount <= 2) {
     return {
-      head: 'w-[186px] h-[186px] sm:w-[210px] sm:h-[210px] mland:w-[156px] mland:h-[156px]',
-      box: 'w-[188px] sm:w-[212px] mland:w-[158px]'
+      head: 'w-[210px] h-[210px] sm:w-[244px] sm:h-[244px] mland:w-[176px] mland:h-[176px]',
+      box: 'w-[212px] sm:w-[246px] mland:w-[178px]'
     };
   }
   if (totalCount === 3) {
     return {
-      head: 'w-[162px] h-[162px] sm:w-[184px] sm:h-[184px] mland:w-[138px] mland:h-[138px]',
-      box: 'w-[164px] sm:w-[186px] mland:w-[140px]'
+      head: 'w-[172px] h-[172px] sm:w-[212px] sm:h-[212px] mland:w-[156px] mland:h-[156px]',
+      box: 'w-[172px] sm:w-[214px] mland:w-[158px]'
     };
   }
   if (!hasMiddleList) {
     return {
-      head: 'w-[152px] h-[152px] sm:w-[172px] sm:h-[172px] mland:w-[132px] mland:h-[132px]',
-      box: 'w-[154px] sm:w-[174px] mland:w-[136px]'
+      head: 'w-[162px] h-[162px] sm:w-[198px] sm:h-[198px] mland:w-[148px] mland:h-[148px]',
+      box: 'w-[162px] sm:w-[200px] mland:w-[150px]'
     };
   }
   if (totalCount <= 6) {
     return {
-      head: 'w-[142px] h-[142px] sm:w-[162px] sm:h-[162px] mland:w-[120px] mland:h-[120px]',
-      box: 'w-[144px] sm:w-[164px] mland:w-[124px]'
+      head: 'w-[152px] h-[152px] sm:w-[186px] sm:h-[186px] mland:w-[136px] mland:h-[136px]',
+      box: 'w-[152px] sm:w-[188px] mland:w-[138px]'
     };
   }
   return {
-    head: 'w-[132px] h-[132px] sm:w-[152px] sm:h-[152px] mland:w-[110px] mland:h-[110px]',
-    box: 'w-[134px] sm:w-[154px] mland:w-[114px]'
+    head: 'w-[144px] h-[144px] sm:w-[174px] sm:h-[174px] mland:w-[126px] mland:h-[126px]',
+    box: 'w-[144px] sm:w-[176px] mland:w-[128px]'
   };
 }
 
@@ -75,29 +76,47 @@ export function WinnerOverlay() {
   const slotRefs = useRef(new Map());
 
   const totalCount = podium.length;
-  const happyCount = totalCount > 1 ? Math.min(3, totalCount - 1) : totalCount;
-  const happyEntries = podium.slice(0, happyCount);
-  const middleEntries = totalCount >= 5 ? podium.slice(3, totalCount - 1) : [];
-  const cryingEntry = totalCount >= 2 ? podium[totalCount - 1] : null;
+  const activeEntries = podium.filter((p) => !p.left);
+  const leftEntries = podium.filter((p) => p.left);
+  const hasLeft = leftEntries.length > 0;
+  const happyCount = hasLeft
+    ? Math.min(3, activeEntries.length)
+    : totalCount > 1
+      ? Math.min(3, totalCount - 1)
+      : totalCount;
+  const happyEntries = hasLeft ? activeEntries.slice(0, happyCount) : podium.slice(0, happyCount);
+  const cryingEntry = hasLeft
+    ? leftEntries[leftEntries.length - 1]
+    : totalCount >= 2
+      ? podium[totalCount - 1]
+      : null;
+  const middleEntries = hasLeft
+    ? [...activeEntries.slice(happyCount), ...leftEntries.slice(0, -1)]
+    : totalCount >= 5
+      ? podium.slice(3, totalCount - 1)
+      : [];
   const renderedHeadEntries = cryingEntry ? [...happyEntries, cryingEntry] : happyEntries;
 
   const avatarSignature = [...seats, ...opponents]
     .map((p) => `${p?.id || ''}:${JSON.stringify(p?.avatarConfig || null)}`)
     .join('|');
   const mySig = JSON.stringify(myAvatarConfig || null);
-  const podiumKey = podium.map((p) => `${p.id}:${p.rank}:${p.name}`).join('|');
+  const podiumKey = podium
+    .map((p) => `${p.id}:${p.rank}:${p.name}:${p.left ? 1 : 0}`)
+    .join('|');
 
   useEffect(() => {
     if (!renderedHeadEntries.length || !canvasHostRef.current) return undefined;
     const byId = new Map();
     if (myId && myAvatarConfig) byId.set(myId, myAvatarConfig);
-    for (const p of [...opponents, ...seats]) {
+    for (const p of [...opponents, ...seats, ...podium]) {
       if (p?.id && p.avatarConfig) byId.set(p.id, p.avatarConfig);
     }
     const specs = renderedHeadEntries.map((entry, idx) => ({
       id: entry.id,
       name: entry.name,
       rank: entry.rank || idx + 1,
+      left: Boolean(entry.left),
       totalCount,
       avatarConfig: byId.get(entry.id) || {},
       el: slotRefs.current.get(entry.id) || null
@@ -136,15 +155,24 @@ export function WinnerOverlay() {
 
   function renderHeadSlot(entry, isCrying = false) {
     const rank = entry.rank || 1;
-    const aura = isCrying ? AURA_STYLES.last : AURA_STYLES[rank] || '';
-    const ordColor = isCrying ? 'text-[#2563EB]' : RANK_ORDINAL_COLOR[rank] || 'text-[#64748B]';
+    const isLeft = Boolean(entry.left);
+    const aura = isLeft ? AURA_STYLES.left : isCrying ? AURA_STYLES.last : AURA_STYLES[rank] || '';
+    const ordColor = isLeft
+      ? 'text-[#94A3B8]'
+      : isCrying
+        ? 'text-[#2563EB]'
+        : RANK_ORDINAL_COLOR[rank] || 'text-[#64748B]';
+    const nameColor = isLeft ? 'text-[#64748B]' : 'text-[#1E202B]';
     const ordText = formatOrdinal(rank);
 
     return (
       <div
         key={entry.id}
         data-winner-slot={rank}
-        className={`relative flex flex-col items-center shrink-0 ${slotWidthClass}`}
+        data-winner-left={isLeft ? 'true' : undefined}
+        className={`relative flex flex-col items-center shrink-0 ${slotWidthClass} ${
+          isLeft ? 'opacity-65' : ''
+        }`}
       >
         {aura && (
           <div
@@ -153,9 +181,9 @@ export function WinnerOverlay() {
           />
         )}
         <div ref={bindSlotRef(entry.id)} className={`relative ${headSizeClass} shrink-0`} />
-        <div className="relative -mt-4 w-full flex items-baseline justify-center gap-1 text-[15px] sm:text-[16px] leading-tight">
+        <div className="relative -mt-3 w-full flex items-baseline justify-center gap-1 text-[15px] sm:text-[16px] leading-tight">
           <span className={`font-semibold tracking-tight shrink-0 ${ordColor}`}>{ordText}</span>
-          <span className="truncate font-medium text-[#1E202B]">{shortName(entry.name)}</span>
+          <span className={`truncate font-medium ${nameColor}`}>{shortName(entry.name)}</span>
         </div>
       </div>
     );
@@ -185,7 +213,7 @@ export function WinnerOverlay() {
           )}
 
           {secondThird.length > 0 && (
-            <div className="order-2 mland:order-2 flex items-center justify-center gap-4 sm:gap-8 mland:gap-5">
+            <div className="order-2 mland:order-2 flex items-center justify-center gap-2 sm:gap-7 mland:gap-5">
               {secondThird.map((entry) => renderHeadSlot(entry, false))}
             </div>
           )}
@@ -194,16 +222,26 @@ export function WinnerOverlay() {
             <div className="order-3 mland:order-4 mland:basis-full w-full max-w-[300px] sm:max-w-[380px] mland:max-w-[660px] flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 px-2 py-1 mx-auto">
               {middleEntries.map((entry) => {
                 const rank = entry.rank;
+                const isLeft = Boolean(entry.left);
                 return (
                   <div
                     key={entry.id}
                     data-winner-list={rank}
-                    className="flex items-baseline gap-1.5 text-[14.5px] sm:text-[15.5px] leading-snug"
+                    data-winner-left={isLeft ? 'true' : undefined}
+                    className={`flex items-baseline gap-1.5 text-[14.5px] sm:text-[15.5px] leading-snug ${
+                      isLeft ? 'opacity-60' : ''
+                    }`}
                   >
-                    <span className="font-medium text-[#64748B] tabular-nums">
+                    <span
+                      className={`font-medium tabular-nums ${
+                        isLeft ? 'text-[#94A3B8]' : 'text-[#64748B]'
+                      }`}
+                    >
                       {formatOrdinal(rank)}
                     </span>
-                    <span className="font-medium text-[#1E202B]/80">{shortName(entry.name, 12)}</span>
+                    <span className={`font-medium ${isLeft ? 'text-[#64748B]' : 'text-[#1E202B]/80'}`}>
+                      {shortName(entry.name, 12)}
+                    </span>
                   </div>
                 );
               })}

@@ -8,7 +8,20 @@ const AUDIO_CONSTRAINTS = {
 
 let localStream = null;
 let micInFlight = null;
-let micRetryBound = false;
+
+function classifyMicError(err) {
+  const name = err?.name || '';
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+    return 'denied';
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') {
+    return 'not_found';
+  }
+  if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') {
+    return 'unavailable';
+  }
+  return 'denied';
+}
 
 function configureAudioTrack(track) {
   if (!track) return;
@@ -45,21 +58,26 @@ export async function requestMicStream(muted) {
   if (existing && localStream) {
     configureAudioTrack(existing);
     existing.enabled = !muted;
-    return { stream: localStream, track: existing };
+    return { stream: localStream, track: existing, error: null };
   }
   const mediaDevices = navigator?.mediaDevices;
-  if (!mediaDevices?.getUserMedia) return null;
+  if (!mediaDevices?.getUserMedia) {
+    return { stream: null, track: null, error: 'unavailable' };
+  }
   if (!micInFlight) {
     micInFlight = mediaDevices
       .getUserMedia({ audio: AUDIO_CONSTRAINTS, video: false })
-      .catch(() => mediaDevices.getUserMedia({ audio: true, video: false }))
+      .catch((err) => {
+        if (classifyMicError(err) === 'denied') throw err;
+        return mediaDevices.getUserMedia({ audio: true, video: false });
+      })
       .then((stream) => {
         const track = stream?.getAudioTracks()?.[0] || null;
-        if (!track) return null;
+        if (!track) return { stream: null, track: null, error: 'not_found' };
         configureAudioTrack(track);
-        return { stream, track };
+        return { stream, track, error: null };
       })
-      .catch(() => null)
+      .catch((err) => ({ stream: null, track: null, error: classifyMicError(err) }))
       .finally(() => {
         micInFlight = null;
       });
@@ -69,15 +87,23 @@ export async function requestMicStream(muted) {
   return res;
 }
 
-export function bindMicRetryOnTap(isActive, onRetry) {
-  if (micRetryBound || typeof document === 'undefined') return;
-  if (!navigator?.mediaDevices?.getUserMedia) return;
-  micRetryBound = true;
-  const retry = () => {
-    micRetryBound = false;
-    document.removeEventListener('pointerdown', retry, true);
-    if (!isActive() || getLocalAudioTrack()) return;
-    onRetry();
+export function watchMicPermission(onGranted) {
+  if (typeof navigator === 'undefined' || !navigator.permissions?.query) return () => {};
+  let active = true;
+  let permStatus = null;
+  const handleChange = () => {
+    if (active && permStatus?.state === 'granted') onGranted?.();
   };
-  document.addEventListener('pointerdown', retry, true);
+  navigator.permissions
+    .query({ name: 'microphone' })
+    .then((status) => {
+      if (!active) return;
+      permStatus = status;
+      status.addEventListener?.('change', handleChange);
+    })
+    .catch(() => {});
+  return () => {
+    active = false;
+    permStatus?.removeEventListener?.('change', handleChange);
+  };
 }

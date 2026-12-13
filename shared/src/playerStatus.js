@@ -33,6 +33,18 @@ export function findFirstFreeSlot(seats = [], roomSize = 10) {
   return seats.length;
 }
 
+export function findRandomFreeSlot(seats = [], roomSize = 10, rng = Math.random) {
+  const taken = new Set(
+    seats.map((s) => (Number.isInteger(s?.slot) ? s.slot : -1)).filter((n) => n >= 0)
+  );
+  const free = [];
+  for (let i = 0; i < roomSize; i += 1) {
+    if (!taken.has(i)) free.push(i);
+  }
+  if (free.length === 0) return seats.length;
+  return free[Math.floor(rng() * free.length)];
+}
+
 export function normalizeSeatSlots(seats = [], roomSize = 10) {
   const used = new Set();
   const deferred = [];
@@ -83,6 +95,30 @@ export function reorderSeatList(seats = [], roomSize = 10, { activeId, overId, t
   const occupant = next.find((s) => s.slot === targetSlot);
   if (occupant) occupant.slot = movingSlot;
   next[movingIdx].slot = targetSlot;
+  next.sort((a, b) => a.slot - b.slot);
+  return next;
+}
+
+export function shuffleSeatList(seats = [], roomSize = 10, rng = Math.random) {
+  const totalSlots = Math.max(roomSize, seats.length);
+  if (!Array.isArray(seats) || seats.length === 0 || totalSlots < 2) return null;
+  const slots = Array.from({ length: totalSlots }, (_, i) => i);
+  for (let i = slots.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    [slots[i], slots[j]] = [slots[j], slots[i]];
+  }
+  const prevSlots = seats.map((s, idx) => (Number.isInteger(s.slot) ? s.slot : idx));
+  const next = seats.map((s, idx) => ({
+    ...s,
+    slot: slots[idx]
+  }));
+  if (next.every((s, idx) => s.slot === prevSlots[idx])) {
+    if (next.length >= 2) {
+      [next[0].slot, next[1].slot] = [next[1].slot, next[0].slot];
+    } else {
+      next[0].slot = (prevSlots[0] + 1) % totalSlots;
+    }
+  }
   next.sort((a, b) => a.slot - b.slot);
   return next;
 }

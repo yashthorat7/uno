@@ -3,8 +3,10 @@ import {
   SEATING_MODES,
   buildSeatSlots,
   findFirstFreeSlot,
+  findRandomFreeSlot,
   normalizeSeatSlots,
-  reorderSeatList
+  reorderSeatList,
+  shuffleSeatList
 } from '@uno/shared';
 import { createRoomManager } from '../server/src/roomManager.js';
 import { getLobbyLayout } from '../client/src/pages/lobby/lobbyLayout.js';
@@ -106,6 +108,51 @@ describe('roomManager manual lobby slots', () => {
       ['u2', 1],
       ['u3', 2]
     ]);
+  });
+
+  it('places joiners in random free slots in randomized mode and shuffles seats in both modes', () => {
+    const picked = findRandomFreeSlot([{ id: 'u1', slot: 0 }, { id: 'u2', slot: 2 }], 4, () => 0.99);
+    expect(picked).toBe(3);
+
+    const shuffled = shuffleSeatList(
+      [
+        { id: 'u1', slot: 0 },
+        { id: 'u2', slot: 1 }
+      ],
+      4,
+      () => 0.99
+    );
+    expect(shuffled.map((s) => [s.id, s.slot])).toEqual([
+      ['u2', 0],
+      ['u1', 1]
+    ]);
+
+    const rm = createRoomManager();
+    const room = rm.createRoom(
+      's1',
+      { id: 'u1', name: 'One' },
+      { roomSize: 6, seatingMode: SEATING_MODES.RANDOMIZED }
+    );
+    rm.joinRoom('s2', { id: 'u2', name: 'Two' }, room.code);
+    rm.joinRoom('s3', { id: 'u3', name: 'Three' }, room.code);
+
+    expect(rm.shuffleSeats('s2')).toBeNull();
+    const beforeRand = room.seats.map((s) => `${s.id}:${s.slot}`).join(',');
+    expect(rm.shuffleSeats('s1')).not.toBeNull();
+    const afterRand = room.seats.map((s) => `${s.id}:${s.slot}`).join(',');
+    expect(afterRand).not.toBe(beforeRand);
+
+    rm.updateSettings('s1', { seatingMode: SEATING_MODES.MANUAL });
+    const beforeManual = room.seats.map((s) => `${s.id}:${s.slot}`).join(',');
+    expect(rm.shuffleSeats('s1')).not.toBeNull();
+    const afterManual = room.seats.map((s) => `${s.id}:${s.slot}`).join(',');
+    expect(afterManual).not.toBe(beforeManual);
+
+    const expectedOrder = room.seats.map((s) => s.id);
+    rm.toggleReady('s2');
+    rm.toggleReady('s3');
+    const started = rm.startMatch('s1');
+    expect(started.room.seats.map((s) => s.id)).toEqual(expectedOrder);
   });
 });
 

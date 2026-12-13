@@ -38,6 +38,7 @@ export function createUnoMatchState(
   const seatAvatars = new Map(seats.map((s) => [s.id, s.avatarConfig]));
   const hands = new Map();
   const winners = [];
+  const leftPlayers = [];
 
   const unoTracker = createUnoCallTracker({ enabled: settings.unoRule !== false });
   const history = createHistoryTracker(seatOrder, firstCard);
@@ -88,16 +89,30 @@ export function createUnoMatchState(
     }, settings.turnTimeout * 1000);
   }
 
+  function buildPodiumEntries(orderedActive) {
+    const activeEntries = orderedActive.map((id, idx) => ({
+      id,
+      name: seatNames.get(id) || 'Player',
+      rank: idx + 1,
+      avatarConfig: seatAvatars.get(id)
+    }));
+    const totalCount = activeEntries.length + leftPlayers.length;
+    const leftEntries = leftPlayers.map((id) => ({
+      id,
+      name: seatNames.get(id) || 'Player',
+      rank: totalCount,
+      left: true,
+      avatarConfig: seatAvatars.get(id)
+    }));
+    return [...activeEntries, ...leftEntries];
+  }
+
   function checkMatchOver() {
     const active = getActiveIds();
     if (active.length <= 1) {
       over = true;
       clearTimer();
-      podium = [...winners, ...active].map((id, idx) => ({
-        id,
-        name: seatNames.get(id) || 'Player',
-        rank: idx + 1
-      }));
+      podium = buildPodiumEntries([...winners, ...active]);
     }
   }
 
@@ -135,11 +150,7 @@ export function createUnoMatchState(
     over = true;
     clearTimer();
     unoTracker.clearAllWindows();
-    podium = winners.map((id, idx) => ({
-      id,
-      name: seatNames.get(id) || 'Player',
-      rank: idx + 1
-    }));
+    podium = buildPodiumEntries(winners);
     return {
       kind: 'sync',
       counts: countsMap(),
@@ -751,8 +762,29 @@ export function createUnoMatchState(
     unoTracker.clearWindowFor(playerId);
     const idx = seatOrder.indexOf(playerId);
     if (idx >= 0) seatOrder.splice(idx, 1);
-    const winIdx = winners.indexOf(playerId);
-    if (winIdx >= 0) winners.splice(winIdx, 1);
+
+    if (over) {
+      return {
+        counts: countsMap(),
+        turnSeatId,
+        turnExpiresAt,
+        hasDrawn,
+        pendingDraw,
+        ...syncUnoFields(),
+        podium,
+        over: true,
+        removedSeatId: playerId,
+        removedCardCount,
+        removedSlot,
+        totalSeats,
+        historyEntry: null
+      };
+    }
+
+    const alreadyWon = winners.includes(playerId);
+    if (!alreadyWon && !leftPlayers.includes(playerId)) {
+      leftPlayers.push(playerId);
+    }
 
     checkMatchOver();
     if (!over && wasTurn && seatOrder.length > 0) {
@@ -763,13 +795,13 @@ export function createUnoMatchState(
       resetTurnTimer();
     }
 
-    const historyEntry = history.add(
-      removedName,
-      reason === 'kicked' ? 'kicked' : 'left',
-      null,
-      '',
-      { playerId, turnSeq: null }
-    );
+    const historyEntry =
+      alreadyWon && reason !== 'kicked'
+        ? null
+        : history.add(removedName, reason === 'kicked' ? 'kicked' : 'left', null, '', {
+            playerId,
+            turnSeq: null
+          });
 
     return {
       counts: countsMap(),
@@ -803,6 +835,8 @@ export function createUnoMatchState(
     }
     const winIdx = winners.indexOf(oldId);
     if (winIdx >= 0) winners[winIdx] = newId;
+    const leftIdx = leftPlayers.indexOf(oldId);
+    if (leftIdx >= 0) leftPlayers[leftIdx] = newId;
     unoTracker.renamePlayer(oldId, newId);
     if (turnSeatId === oldId) turnSeatId = newId;
     if (lastActorId === oldId) lastActorId = newId;
@@ -872,6 +906,7 @@ export function createUnoMatchState(
     getPostTurnUnoId: () => unoTracker.getPostTurnUnoId(),
     getUnoVulnerableId: () => unoTracker.getUnoVulnerableId(),
     isOver: () => over,
+    isWinner: (playerId) => winners.includes(playerId),
     getTopCard: () => discardPile[discardPile.length - 1],
     getActiveColor: () => activeColor,
     getPendingDraw: () => pendingDraw,

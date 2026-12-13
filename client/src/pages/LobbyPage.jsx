@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_ROOM_SETTINGS, LIMITS, SEATING_MODES, buildSeatSlots } from '@uno/shared';
-import { CheckIcon, InfoIcon, ShareIcon } from '@/components/icons/index.js';
+import { CheckIcon, InfoIcon, ShareIcon, ShuffleIcon } from '@/components/icons/index.js';
 import { LobbyBackdrop } from '@/components/layout/LobbyBackdrop.jsx';
 import { HeaderBar, PageShell } from '@/components/layout/PageShell.jsx';
 import { PushButton } from '@/components/ui/PushButton.jsx';
@@ -21,6 +21,7 @@ export function LobbyPage({ onOpenClothes, initialTheme }) {
   const updateLiveSettings = useRoomStore((s) => s.updateLiveSettings);
   const kickPlayer = useRoomStore((s) => s.kickPlayer);
   const reorderSeats = useRoomStore((s) => s.reorderSeats);
+  const shuffleSeats = useRoomStore((s) => s.shuffleSeats);
   const toggleReady = useRoomStore((s) => s.toggleReady);
   const startMatch = useRoomStore((s) => s.startMatch);
   const leaveRoom = useRoomStore((s) => s.leaveRoom);
@@ -126,6 +127,9 @@ export function LobbyPage({ onOpenClothes, initialTheme }) {
   const canStart = !needPlayers && allReady;
   const waitingLabel = needPlayers || !allConnected ? 'Waiting for players' : 'Waiting for ready';
   const canManualDrag = Boolean(isHost && settings?.seatingMode === SEATING_MODES.MANUAL);
+  const micModalActive = Boolean(
+    settings?.voiceCall && voice.micError && !voice.micPromptDismissed
+  );
   const dots = useCyclingDots(isHost && !canStart);
 
   const layout = useMemo(
@@ -294,18 +298,33 @@ export function LobbyPage({ onOpenClothes, initialTheme }) {
           onBack={leaveRoom}
           backColor={theme.nav}
           rightSlot={
-            <button
-              type="button"
-              aria-label="Room Settings"
-              aria-expanded={modalOpen}
-              onClick={() => {
-                tapHaptic(6);
-                setModalOpen(true);
-              }}
-              className="w-[46px] h-[46px] mland:w-[38px] mland:h-[38px] rounded-[16px] mland:rounded-[13px] bg-white border-2 border-[#1E202B]/12 flex items-center justify-center text-[#1E202B] cursor-pointer outline-none active:scale-90 transition-transform duration-100"
-            >
-              <InfoIcon />
-            </button>
+            <div className="relative flex flex-col items-end">
+              <button
+                type="button"
+                aria-label="Room Settings"
+                aria-expanded={modalOpen}
+                onClick={() => {
+                  tapHaptic(6);
+                  setModalOpen(true);
+                }}
+                className="w-[46px] h-[46px] mland:w-[38px] mland:h-[38px] rounded-[16px] mland:rounded-[13px] bg-white border-2 border-[#1E202B]/12 flex items-center justify-center text-[#1E202B] cursor-pointer outline-none active:scale-90 transition-transform duration-100"
+              >
+                <InfoIcon />
+              </button>
+              {isHost && (
+                <button
+                  type="button"
+                  aria-label="Shuffle"
+                  onClick={() => {
+                    tapHaptic(6);
+                    shuffleSeats();
+                  }}
+                  className="absolute top-full right-0 mt-2.5 mland:mt-2 w-[46px] h-[46px] mland:w-[38px] mland:h-[38px] rounded-[16px] mland:rounded-[13px] bg-white border-2 border-[#1E202B]/12 flex items-center justify-center text-[#1E202B] cursor-pointer outline-none active:scale-90 transition-transform duration-100"
+                >
+                  <ShuffleIcon />
+                </button>
+              )}
+            </div>
           }
         />
 
@@ -399,7 +418,7 @@ export function LobbyPage({ onOpenClothes, initialTheme }) {
         playerCount={seats.length}
         onChange={updateLiveSettings}
       />
-      <PwaInstallModal active={!modalOpen} />
+      <PwaInstallModal active={!modalOpen && !micModalActive} />
     </div>
   );
 }
