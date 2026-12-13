@@ -268,7 +268,7 @@ describe('unoEngine & shoe rules', () => {
     const drewStack = match.draw('p3');
     expect(drewStack?.drawnCount).toBe(8);
     expect(drewStack?.pendingDraw).toBe(0);
-    expect(drewStack?.hasDrawn).toBe(false);
+    expect(drewStack?.hasDrawn).toBe(true);
     expect(drewStack?.turnSeatId).toBe('p3');
     expect(match.getHand('p3')).toHaveLength(10);
 
@@ -787,10 +787,10 @@ describe('unoEngine & shoe rules', () => {
     expect(match.getPostTurnUnoId()).toBe('p1');
     expect(match.getUnoVulnerableId()).toBe('p1');
 
-    // p2 draws 1 and passes without throwing -> p1 stays UNO-callable and catchable
-    const p2Draw = match.draw('p2');
-    expect(p2Draw.postTurnUnoId).toBe('p1');
-    expect(p2Draw.unoVulnerableId).toBe('p1');
+    // p2 passes immediately after collecting +2 stack -> p1 stays UNO-callable and catchable
+    expect(p2StackDraw.hasDrawn).toBe(true);
+    expect(p2StackDraw.postTurnUnoId).toBe('p1');
+    expect(p2StackDraw.unoVulnerableId).toBe('p1');
     const p2Pass = match.pass('p2');
     expect(p2Pass.turnSeatId).toBe('p3');
     expect(p2Pass.postTurnUnoId).toBe('p1');
@@ -1032,7 +1032,11 @@ describe('unoEngine & shoe rules', () => {
     expect(p3Play.victimId).toBe('p1');
     expect(p3Play.victimDrawnCount).toBe(6);
     expect(p3Play.turnSeatId).toBe('p1');
+    expect(p3Play.hasDrawn).toBe(true);
     expect(customMatch.getHand('p1')).toHaveLength(10);
+    const p1SkipPass = customMatch.pass('p1');
+    expect(p1SkipPass?.kind).toBe('pass');
+    expect(p1SkipPass.turnSeatId).toBe('p2');
     customMatch.dispose();
 
     // stacked draw with skipAfterDrawPenalty=false lets victim keep turn after drawing pendingDraw
@@ -1057,6 +1061,10 @@ describe('unoEngine & shoe rules', () => {
     expect(skTake.drawnCount).toBe(2);
     expect(skTake.pendingDraw).toBe(0);
     expect(skTake.turnSeatId).toBe('p2');
+    expect(skTake.hasDrawn).toBe(true);
+    const skPass = stackKeepMatch.pass('p2');
+    expect(skPass?.kind).toBe('pass');
+    expect(skPass.turnSeatId).toBe('p3');
     stackKeepMatch.dispose();
 
     // drawUntilPlayable=true pulls until a legal card is found

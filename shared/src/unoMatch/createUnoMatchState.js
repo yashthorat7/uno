@@ -274,7 +274,7 @@ export function createUnoMatchState(
       unoTracker.clearWindowFor(playerId);
       if (stackPenalty > 0) {
         pendingDraw = 0;
-        hasDrawn = false;
+        hasDrawn = settings.skipAfterDrawPenalty === false;
         if (settings.skipAfterDrawPenalty !== false) {
           turnSeatId = nextSeat(playerId, 1);
           turnSeq++;
@@ -360,6 +360,14 @@ export function createUnoMatchState(
 
     if (!over) {
       turnSeatId = nextSeat(playerId, effects.steps, direction);
+      if (
+        effects.victimId &&
+        effects.victimDrawnCount > 0 &&
+        settings.skipAfterDrawPenalty === false &&
+        turnSeatId === effects.victimId
+      ) {
+        hasDrawn = true;
+      }
     } else {
       unoTracker.clearAllWindows();
     }
@@ -450,7 +458,7 @@ export function createUnoMatchState(
       const dealt = pullCards(pendingDraw);
       hand.push(...dealt);
       pendingDraw = 0;
-      hasDrawn = false;
+      hasDrawn = settings.skipAfterDrawPenalty === false;
       unoTracker.clearWindowFor(playerId);
       const failedPen = unoTracker.consumeFailed(playerId, hand, pullCards);
       if (settings.skipAfterDrawPenalty !== false) {
