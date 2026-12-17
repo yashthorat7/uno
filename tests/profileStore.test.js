@@ -29,16 +29,16 @@ describe('profile & settings persistence', () => {
     vi.resetModules();
   });
 
-  it('persists graphics, sfx, gyro, and roomPrefs across store reloads', async () => {
+  it('persists graphics, sfx, and roomPrefs across store reloads', async () => {
     vi.stubGlobal('navigator', {
       userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Mobile Safari/537.36'
     });
     const raw = setupStorageGlobals();
     const { useProfileStore } = await import('../client/src/store/useProfileStore.js');
 
-    expect(useProfileStore.getState().settings.gyro).toBe(false);
+    expect(useProfileStore.getState().settings).toEqual({ sfx: true, graphics: 'med' });
 
-    useProfileStore.getState().updateSettings({ graphics: 'high', sfx: false, gyro: true });
+    useProfileStore.getState().updateSettings({ graphics: 'high', sfx: false });
     useProfileStore.getState().updateRoomPrefs({
       roomSize: 6,
       startingCards: 9,
@@ -54,7 +54,7 @@ describe('profile & settings persistence', () => {
     const state = reloaded.getState();
 
     expect(raw.has('uno:v1:profile')).toBe(true);
-    expect(state.settings).toEqual({ graphics: 'high', sfx: false, gyro: true });
+    expect(state.settings).toEqual({ graphics: 'high', sfx: false });
     expect(state.roomPrefs).toMatchObject({
       roomSize: 6,
       startingCards: 9,
@@ -99,7 +99,7 @@ describe('profile & settings persistence', () => {
         name: 'Panda',
         avatarVersion: AVATAR_VERSION - 1,
         avatarConfig: { ...legacyAvatar, face: { s: 10, c: '#226CE0' } },
-        settings: { gyro: false, sfx: true, graphics: 'high' }
+        settings: { sfx: true, graphics: 'high' }
       })
     });
 

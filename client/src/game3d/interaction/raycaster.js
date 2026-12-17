@@ -180,7 +180,6 @@ export function createRaycaster({
     } catch {
       // ignore synthetic events without capture support
     }
-    gazeController.setTouchActive?.(true);
     gazeController.camCtrl.velYaw = 0;
     gazeController.camCtrl.velPitch = 0;
     sx = downX = e.clientX;
@@ -257,7 +256,6 @@ export function createRaycaster({
     } catch {
       // ignore synthetic events without capture support
     }
-    gazeController.setTouchActive?.(false);
     cardSystem.setDraggedSlot?.(null);
 
     if (activeDragSlot) {
@@ -299,7 +297,6 @@ export function createRaycaster({
     } catch {
       // ignore synthetic events without capture support
     }
-    gazeController.setTouchActive?.(false);
     cardSystem.setDraggedSlot?.(null);
   }
 
@@ -341,7 +338,6 @@ export function createRaycaster({
       keys
     }),
     dispose() {
-      gazeController.setTouchActive?.(false);
       dom.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);

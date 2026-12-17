@@ -17,7 +17,6 @@ import { readStorage, writeStorage } from '@/utils/storage.js';
 const PROFILE_KEY = 'profile';
 
 const DEFAULT_SETTINGS = {
-  gyro: false,
   sfx: true,
   graphics: 'med'
 };
@@ -93,7 +92,6 @@ function loadInitialProfile() {
       ? createRandomAvatarConfig()
       : sanitizeAvatarConfig(saved.avatarConfig),
     settings: {
-      gyro: rawSettings.gyro === undefined ? DEFAULT_SETTINGS.gyro : Boolean(rawSettings.gyro),
       sfx: rawSettings.sfx === undefined ? DEFAULT_SETTINGS.sfx : Boolean(rawSettings.sfx),
       graphics: GRAPHICS_MODES.includes(rawSettings.graphics)
         ? rawSettings.graphics
@@ -146,7 +144,6 @@ export const useProfileStore = create((set, get) => ({
   updateSettings(patch) {
     const prev = get().settings;
     const settings = {
-      gyro: patch.gyro !== undefined ? Boolean(patch.gyro) : prev.gyro,
       sfx: patch.sfx !== undefined ? Boolean(patch.sfx) : prev.sfx,
       graphics: GRAPHICS_MODES.includes(patch.graphics) ? patch.graphics : prev.graphics
     };

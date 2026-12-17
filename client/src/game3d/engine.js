@@ -5,7 +5,6 @@ import { useGameStore } from '@/store/useGameStore.js';
 import { useProfileStore } from '@/store/useProfileStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
 import { eventBus } from '@/utils/eventBus.js';
-import { canBindGyroSilently } from '@/utils/gyro.js';
 import { createFriendAvatar, createPaperCap } from './avatar/avatarBuilder.js';
 import { getAvatarSharedSet } from './avatar/avatarGeos.js';
 import { createWinnerStage } from './avatar/winnerStage.js';
@@ -312,7 +311,6 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   let disposed = false;
   let readyNotified = false;
   let pendingFreshSpin = false;
-  let gyroBindAttempted = false;
   let readyRafId = 0;
   let readyFallbackTimer = 0;
   let gazeUnlockAt = Infinity;
@@ -333,17 +331,8 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   }
 
   function applyQuality() {
-    const { graphics, gyro } = useProfileStore.getState().settings;
+    const { graphics } = useProfileStore.getState().settings;
     quality.applyGraphics(graphics || 'med', paniniMetrics, avatars);
-
-    if (gyro) {
-      if (canBindGyroSilently()) {
-        gazeController.setGyroEnabled(true);
-      }
-    } else {
-      gyroBindAttempted = false;
-      gazeController.setGyroEnabled(false);
-    }
   }
 
   function isFreshMatchState(gameState) {
@@ -499,10 +488,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   }
 
   const unsubProfile = useProfileStore.subscribe((state, prev) => {
-    if (
-      state.settings.graphics !== prev.settings.graphics ||
-      state.settings.gyro !== prev.settings.gyro
-    ) {
+    if (state.settings.graphics !== prev.settings.graphics) {
       applyQuality();
     }
   });
@@ -702,17 +688,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   const onResize = () => applyResponsiveFraming(false);
   const onOrientation = () => requestAnimationFrame(onResize);
   const unlockOnce = () => unlockAudio();
-  const bindGyroOnGesture = () => {
-    if (gyroBindAttempted) return;
-    const wantGyro = useProfileStore.getState().settings.gyro;
-    if (wantGyro && !gazeController.camCtrl.gyroOn) {
-      gyroBindAttempted = true;
-      gazeController.setGyroEnabled(true);
-    }
-  };
   window.addEventListener('touchstart', unlockOnce, { passive: true, once: true });
-  renderer.domElement.addEventListener('pointerdown', bindGyroOnGesture, { passive: true });
-  renderer.domElement.addEventListener('touchend', bindGyroOnGesture, { passive: true });
   window.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', onOrientation);
   window.visualViewport?.addEventListener('resize', onResize);
@@ -825,8 +801,6 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
       window.removeEventListener('orientationchange', onOrientation);
       window.visualViewport?.removeEventListener('resize', onResize);
       window.removeEventListener('touchstart', unlockOnce);
-      renderer.domElement.removeEventListener('pointerdown', bindGyroOnGesture);
-      renderer.domElement.removeEventListener('touchend', bindGyroOnGesture);
       quality.dispose();
       raycaster.dispose();
       gazeController.dispose();

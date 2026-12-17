@@ -3,7 +3,6 @@ import { GRAPHICS_MODES } from '@uno/shared';
 import {
   FullscreenIcon,
   GraphicsIcon,
-  GyroIcon,
   LeaveIcon,
   ResetIcon,
   SettingsIcon,
@@ -14,7 +13,6 @@ import { useGameStore } from '@/store/useGameStore.js';
 import { useProfileStore } from '@/store/useProfileStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
 import { isFullscreen, subscribeFullscreen, toggleGameFullscreen } from '@/utils/fullscreen.js';
-import { requestGyroPermission } from '@/utils/gyro.js';
 import { tapHaptic } from '@/utils/haptics.js';
 import { clearAllStorage } from '@/utils/storage.js';
 
@@ -32,12 +30,8 @@ export function QuickSettings({
 
   const [open, setOpen] = useState(false);
   const [full, setFull] = useState(() => isFullscreen());
-  const [gyroBlocked, setGyroBlocked] = useState(false);
   const wrapRef = useRef(null);
-  const gyroTimerRef = useRef(null);
   const isGlass = variant === 'glass';
-
-  useEffect(() => () => clearTimeout(gyroTimerRef.current), []);
 
   useEffect(() => subscribeFullscreen(() => setFull(isFullscreen())), []);
 
@@ -133,8 +127,8 @@ export function QuickSettings({
         <div
           className={`absolute flex flex-col justify-between ${
             isGlass
-              ? 'top-0 right-0 w-[134px] h-[160px] pb-[3px]'
-              : 'top-[3px] right-[3px] w-[184px] h-[136px]'
+              ? 'top-0 right-0 w-[134px] h-[118px] pb-[3px]'
+              : 'top-[3px] right-[3px] w-[184px] h-[86px]'
           }`}
         >
           <div className={`flex items-center justify-between ${isGlass ? 'h-9 pl-[3px]' : ''}`}>
@@ -208,55 +202,6 @@ export function QuickSettings({
                   open ? 'rotate-45' : ''
                 }`}
               />
-            </button>
-          </div>
-
-          <div
-            className={`qs-reveal flex items-center justify-between ${
-              isGlass
-                ? 'mx-[3px] h-[34px] rounded-[9px] bg-white/[0.06] pl-2.5 pr-1'
-                : 'h-10 rounded-[11px] bg-[#F2F4F9] pl-3 pr-1'
-            }`}
-          >
-            <span
-              className={`text-[14px] font-medium ${
-                gyroBlocked
-                  ? 'text-[#FF4B4B]'
-                  : isGlass
-                    ? 'text-white/90'
-                    : 'text-[#1E202B]'
-              }`}
-            >
-              {gyroBlocked ? 'Blocked' : 'Gyro'}
-            </span>
-            <button
-              type="button"
-              aria-label="Gyro"
-              onClick={async () => {
-                tapHaptic(6);
-                if (settings.gyro) {
-                  updateSettings({ gyro: false });
-                  return;
-                }
-                const ok = await requestGyroPermission();
-                updateSettings({ gyro: ok });
-                if (!ok) {
-                  setGyroBlocked(true);
-                  clearTimeout(gyroTimerRef.current);
-                  gyroTimerRef.current = setTimeout(() => setGyroBlocked(false), 1800);
-                }
-              }}
-              className={`shrink-0 flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-colors duration-150 ${
-                isGlass ? 'w-7 h-[26px] rounded-[7px]' : 'w-9 h-8 rounded-[9px]'
-              } ${
-                settings.gyro
-                  ? 'bg-[#F7B500] text-[#1E202B]'
-                  : isGlass
-                    ? 'bg-white/10 text-white/50'
-                    : 'bg-white text-[#1E202B]/45'
-              }`}
-            >
-              <GyroIcon className={isGlass ? 'w-4 h-4' : 'w-5 h-5'} />
             </button>
           </div>
 
