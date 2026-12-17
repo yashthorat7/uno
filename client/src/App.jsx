@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PatternBackdrop } from '@/components/layout/PatternBackdrop.jsx';
 import { PushButton } from '@/components/ui/PushButton.jsx';
 import { PwaInstallModal } from '@/components/ui/PwaInstallModal.jsx';
+import { RoomConflictModal } from '@/components/ui/RoomConflictModal.jsx';
 import { Spinner } from '@/components/ui/Spinner.jsx';
 import { useAppSession } from '@/hooks/useAppSession.js';
 import { trackAppOpen, trackPageOpen } from '@/net/telemetry.js';
@@ -37,11 +38,16 @@ export default function App() {
     setJoinInitialCode,
     screen,
     tabDisplaced,
+    roomConflict,
+    confirmSwitchRoom,
+    rejoinActiveRoom,
+    leaveActiveRoom,
     reclaimTab,
     openScreen
   } = useAppSession();
 
-  const isHomeScreen = !tabDisplaced && !autoJoinCode && !currentRoom && screen === 'home';
+  const isHomeScreen =
+    !tabDisplaced && !autoJoinCode && !currentRoom && !roomConflict && screen === 'home';
 
   useEffect(() => {
     setPwaIdleHome(isHomeScreen);
@@ -129,7 +135,13 @@ export default function App() {
         }}
         onOpenAvatar={() => openScreen('avatar')}
       />
-      <PwaInstallModal active={!closedNotice} />
+      <PwaInstallModal active={!closedNotice && !roomConflict} />
+      <RoomConflictModal
+        conflict={roomConflict}
+        onSwitch={confirmSwitchRoom}
+        onRejoin={rejoinActiveRoom}
+        onLeave={leaveActiveRoom}
+      />
       {closedNotice && (
         <div
           role="status"

@@ -78,7 +78,7 @@ describe('client identity and active room check', () => {
       off: vi.fn()
     };
 
-    vi.doMock('../client/src/net/socket.js', () => ({
+    vi.doMock('@/net/socket.js', () => ({
       connectSocket: () => fakeSocket,
       emitSocket: (ev, payload) => {
         emitted.push({ ev, payload });
@@ -138,7 +138,7 @@ describe('client identity and active room check', () => {
       off: vi.fn()
     };
 
-    vi.doMock('../client/src/net/socket.js', () => ({
+    vi.doMock('@/net/socket.js', () => ({
       connectSocket: () => fakeSocket,
       emitSocket: (ev, payload) => {
         emitted.push({ ev, payload });
@@ -194,5 +194,65 @@ describe('client identity and active room check', () => {
       hostKey: joinCall.payload.profile.hostKey,
       isHost: true
     });
+  });
+
+  it('passes targetCode in checkActiveRoom and supports leaveRoom by code when disconnected', async () => {
+    const { localMap } = setupSplitStorages({
+      'uno:v1:profile': JSON.stringify({
+        isFirstUser: false,
+        name: 'Fox',
+        avatarVersion: 2
+      }),
+      'uno:v1:lastRoom': JSON.stringify({ code: 'OLD11', hostKey: 'hk_old', isHost: true })
+    });
+
+    const emitted = [];
+    const fakeSocket = {
+      connected: true,
+      active: true,
+      emit: vi.fn((ev, payload, ack) => {
+        emitted.push({ ev, payload });
+        if (ev === EVENTS.ROOM_ACTIVE_CHECK) {
+          ack?.({
+            exists: true,
+            code: 'OLD11',
+            status: 'playing',
+            isHost: true,
+            target: { code: 'NEW22', exists: true, status: 'lobby', joinable: true, error: null }
+          });
+        }
+      }),
+      once: vi.fn(),
+      off: vi.fn()
+    };
+
+    vi.doMock('@/net/socket.js', () => ({
+      connectSocket: () => fakeSocket,
+      emitSocket: (ev, payload) => {
+        emitted.push({ ev, payload });
+        return true;
+      },
+      getSocket: () => fakeSocket
+    }));
+
+    const { useRoomStore } = await import('../client/src/store/useRoomStore.js');
+    const active = await useRoomStore.getState().checkActiveRoom('new22');
+    expect(active).toEqual({
+      exists: true,
+      code: 'OLD11',
+      status: 'playing',
+      isHost: true,
+      target: { code: 'NEW22', exists: true, status: 'lobby', joinable: true, error: null }
+    });
+    expect(emitted[0]).toEqual({
+      ev: EVENTS.ROOM_ACTIVE_CHECK,
+      payload: { code: 'OLD11', hostKey: 'hk_old', targetCode: 'NEW22' }
+    });
+
+    useRoomStore.getState().leaveRoom({ code: 'OLD11' });
+    expect(emitted.some((e) => e.ev === EVENTS.ROOM_LEAVE && e.payload?.code === 'OLD11')).toBe(
+      true
+    );
+    expect(localMap.has('uno:v1:lastRoom')).toBe(false);
   });
 });

@@ -254,15 +254,6 @@ export function registerSocketHandlers(
     socket.on(EVENTS.ROOM_JOIN, ({ code, profile } = {}, ack) => {
       const meta = getSocketMeta(socket);
       const cleanCode = normalizeRoomCode(code);
-      const current = roomManager.getRoomBySocket(socket.id);
-      if (current && current.room.code !== cleanCode) {
-        const prev = roomManager.leaveRoom(socket.id);
-        if (prev) {
-          socket.leave(prev.room.code);
-          activeCoordinator.finalizeDeparture(prev);
-          logDepartureAsync(prev, clientId, meta);
-        }
-      }
 
       const res = roomManager.joinRoom(socket.id, { id: clientId, ...profile }, cleanCode);
       if (res.error) {
@@ -274,6 +265,9 @@ export function registerSocketHandlers(
       for (const old of roomManager.leaveRoomByPlayerId?.(clientId, {
         excludeCode: res.room.code
       }) || []) {
+        if (old.removed?.socketId === socket.id || socket.rooms?.has?.(old.room.code)) {
+          socket.leave(old.room.code);
+        }
         activeCoordinator.finalizeDeparture(old);
         logDepartureAsync(old, clientId, meta);
       }
@@ -329,7 +323,28 @@ export function registerSocketHandlers(
         playerId: clientId,
         hostKey: payload?.hostKey
       });
-      ack(room ? { exists: true, code: room.code, status: room.status } : { exists: false });
+      const targetCode = normalizeRoomCode(payload?.targetCode);
+      const target =
+        targetCode && (!room || room.code !== targetCode)
+          ? roomManager.inspectJoinTarget?.(
+              { playerId: clientId, hostKey: payload?.hostKey },
+              targetCode
+            )
+          : null;
+      ack(
+        room
+          ? {
+              exists: true,
+              code: room.code,
+              status: room.status,
+              ...(targetCode ? { isHost: room.hostId === clientId } : {}),
+              ...(target ? { target } : {})
+            }
+          : {
+              exists: false,
+              ...(target ? { target } : {})
+            }
+      );
     });
 
     socket.on(EVENTS.ROOM_RECENT, (arg1, arg2) => {
@@ -339,12 +354,22 @@ export function registerSocketHandlers(
       else socket.emit(EVENTS.ROOM_RECENT, payload);
     });
 
-    socket.on(EVENTS.ROOM_LEAVE, () => {
+    socket.on(EVENTS.ROOM_LEAVE, (payload) => {
       const res = roomManager.leaveRoom(socket.id);
-      if (!res) return;
-      socket.leave(res.room.code);
-      activeCoordinator.finalizeDeparture(res);
-      logDepartureAsync(res, clientId, getSocketMeta(socket));
+      if (res) {
+        socket.leave(res.room.code);
+        activeCoordinator.finalizeDeparture(res);
+        logDepartureAsync(res, clientId, getSocketMeta(socket));
+        return;
+      }
+      const cleanCode = normalizeRoomCode(payload?.code);
+      if (!cleanCode) return;
+      const meta = getSocketMeta(socket);
+      for (const old of roomManager.leaveRoomByPlayerId?.(clientId, { onlyCode: cleanCode }) ||
+        []) {
+        activeCoordinator.finalizeDeparture(old);
+        logDepartureAsync(old, clientId, meta);
+      }
     });
 
     socket.on(EVENTS.ROOM_UPDATE_SETTINGS, (patch) => {

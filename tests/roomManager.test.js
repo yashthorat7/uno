@@ -1192,4 +1192,123 @@ describe('roomManager', () => {
     expect(rm.startMatch('s1').room.status).toBe('playing');
     rm.dispose();
   });
+
+  it('inspects target rooms in ROOM_ACTIVE_CHECK, preserves current room on failed ROOM_JOIN, and transfers host on switch or code leave', () => {
+    const rm = createRoomManager();
+    const vm = createVoteManager({
+      emitRoomState: () => {},
+      onKickPassed: () => {},
+      onPenaltyVotePassed: () => {}
+    });
+    const voiceRegistry = createVoiceRoomRegistry();
+
+    let onConnection = null;
+    const io = {
+      sockets: { sockets: new Map() },
+      to: () => ({ emit: () => {}, volatile: { emit: () => {} } }),
+      emit: () => {},
+      on: (ev, cb) => {
+        if (ev === 'connection') onConnection = cb;
+      }
+    };
+
+    registerSocketHandlers(io, rm, vm, voiceRegistry);
+
+    const makeSocket = (id, clientId) => {
+      const handlers = new Map();
+      const joined = new Set();
+      const sock = {
+        id,
+        handshake: { auth: { clientId }, headers: {}, address: '127.0.0.1' },
+        rooms: joined,
+        on: (ev, cb) => handlers.set(ev, cb),
+        emit: () => {},
+        join: (code) => joined.add(code),
+        leave: (code) => joined.delete(code),
+        disconnect: () => {},
+        trigger: (ev, a, b) => handlers.get(ev)?.(a, b)
+      };
+      io.sockets.sockets.set(id, sock);
+      return sock;
+    };
+
+    const s1 = makeSocket('s1', 'c1');
+    const s2 = makeSocket('s2', 'c2');
+    const s3 = makeSocket('s3', 'c3');
+    onConnection(s1);
+    onConnection(s2);
+    onConnection(s3);
+
+    s1.trigger(EVENTS.ROOM_CREATE, { settings: { roomSize: 4 }, profile: { name: 'HostA' } });
+    const roomA = [...rm.rooms.values()][0];
+    s2.trigger(EVENTS.ROOM_JOIN, { code: roomA.code, profile: { name: 'GuestB' } });
+
+    s3.trigger(EVENTS.ROOM_CREATE, { settings: { roomSize: 2 }, profile: { name: 'HostC' } });
+    const roomB = [...rm.rooms.values()].find((r) => r.code !== roomA.code);
+
+    const s4 = makeSocket('s4', 'c4');
+    onConnection(s4);
+    s4.trigger(EVENTS.ROOM_JOIN, { code: roomB.code, profile: { name: 'GuestD' } });
+
+    let checkRes = null;
+    s1.trigger(
+      EVENTS.ROOM_ACTIVE_CHECK,
+      { code: roomA.code, targetCode: roomB.code },
+      (res) => (checkRes = res)
+    );
+    expect(checkRes).toEqual({
+      exists: true,
+      code: roomA.code,
+      status: 'lobby',
+      isHost: true,
+      target: { code: roomB.code, exists: true, status: 'lobby', joinable: false, error: 'Room full' }
+    });
+
+    let joinFail = null;
+    s1.trigger(EVENTS.ROOM_JOIN, { code: roomB.code, profile: { name: 'HostA' } }, (res) => {
+      joinFail = res;
+    });
+    expect(joinFail).toEqual({ ok: false, error: 'Room full' });
+    expect(rm.getRoomBySocket('s1')?.room.code).toBe(roomA.code);
+    expect(roomA.hostId).toBe('c1');
+
+    const s5 = makeSocket('s5', 'c5');
+    onConnection(s5);
+    s5.trigger(EVENTS.ROOM_CREATE, { settings: { roomSize: 4 }, profile: { name: 'HostE' } });
+    const roomC = [...rm.rooms.values()].find((r) => r.code !== roomA.code && r.code !== roomB.code);
+
+    let checkOk = null;
+    s1.trigger(
+      EVENTS.ROOM_ACTIVE_CHECK,
+      { code: roomA.code, targetCode: roomC.code },
+      (res) => (checkOk = res)
+    );
+    expect(checkOk).toEqual({
+      exists: true,
+      code: roomA.code,
+      status: 'lobby',
+      isHost: true,
+      target: { code: roomC.code, exists: true, status: 'lobby', joinable: true, error: null }
+    });
+
+    let joinOk = null;
+    s1.trigger(EVENTS.ROOM_JOIN, { code: roomC.code, profile: { name: 'HostA' } }, (res) => {
+      joinOk = res;
+    });
+    expect(joinOk).toEqual({ ok: true, code: roomC.code, status: 'lobby' });
+    expect(rm.getRoomBySocket('s1')?.room.code).toBe(roomC.code);
+    expect(s1.rooms.has(roomA.code)).toBe(false);
+    expect(s1.rooms.has(roomC.code)).toBe(true);
+    expect(roomA.seats.some((s) => s.id === 'c1')).toBe(false);
+    expect(roomA.hostId).toBe('c2');
+
+    // disconnected player can leave their previous room cleanly by code from a fresh socket
+    s2.trigger('disconnect');
+    expect(roomA.seats.some((s) => s.id === 'c2' && s.connected === false)).toBe(true);
+    const s2Fresh = makeSocket('s2_fresh', 'c2');
+    onConnection(s2Fresh);
+    s2Fresh.trigger(EVENTS.ROOM_LEAVE, { code: roomA.code });
+    expect(roomA.seats).toEqual([]);
+    rm.dispose();
+  });
 });

@@ -261,8 +261,9 @@ export const useRoomStore = create((set, get) => ({
     });
   },
 
-  checkActiveRoom() {
+  checkActiveRoom(targetCode = '') {
     const lastRoom = readLastRoom();
+    const cleanTarget = normalizeRoomCode(targetCode);
     return new Promise((resolve) => {
       let settled = false;
       let sock = getSocket();
@@ -281,18 +282,26 @@ export const useRoomStore = create((set, get) => ({
       };
       const sendCheck = () => {
         sock.off('connect_error', onConnectError);
-        sock.emit(
-          EVENTS.ROOM_ACTIVE_CHECK,
-          {
-            code: lastRoom?.code || '',
-            hostKey: lastRoom?.hostKey || null
-          },
-          (res) =>
-            finish(
-              res?.exists && res.code
-                ? { exists: true, code: res.code, status: res.status }
-                : { exists: false }
-            )
+        const payload = {
+          code: lastRoom?.code || '',
+          hostKey: lastRoom?.hostKey || null,
+          ...(cleanTarget ? { targetCode: cleanTarget } : {})
+        };
+        sock.emit(EVENTS.ROOM_ACTIVE_CHECK, payload, (res) =>
+          finish(
+            res?.exists && res.code
+              ? {
+                  exists: true,
+                  code: res.code,
+                  status: res.status,
+                  ...(res.isHost !== undefined ? { isHost: Boolean(res.isHost) } : {}),
+                  ...(res.target ? { target: res.target } : {})
+                }
+              : {
+                  exists: false,
+                  ...(res?.target ? { target: res.target } : {})
+                }
+          )
         );
       };
       const onConnectError = () => finish({ exists: false, failed: true });
@@ -307,10 +316,13 @@ export const useRoomStore = create((set, get) => ({
     });
   },
 
-  leaveRoom({ keepLastRoom = false } = {}) {
+  leaveRoom({ keepLastRoom = false, code = '' } = {}) {
     const room = get().currentRoom;
-    if (!room?.isBotMatch) emitSocket(EVENTS.ROOM_LEAVE);
-    if (!keepLastRoom && room?.code) clearLastRoom(room.code);
+    const targetCode = normalizeRoomCode(code || room?.code);
+    if (!room?.isBotMatch) {
+      emitSocket(EVENTS.ROOM_LEAVE, targetCode && !room ? { code: targetCode } : undefined);
+    }
+    if (!keepLastRoom && targetCode) clearLastRoom(targetCode);
     get().clearCurrentRoom({ keepLastRoom });
     useGameStore.getState().clearMatch();
   },

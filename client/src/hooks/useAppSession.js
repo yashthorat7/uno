@@ -29,11 +29,14 @@ export function useAppSession() {
   const [joinInitialCode, setJoinInitialCode] = useState('');
   const [screen, setScreen] = useState('home');
   const [tabDisplaced, setTabDisplaced] = useState(false);
+  const [roomConflict, setRoomConflict] = useState(null);
 
   const autoJoinedRef = useRef('');
   const autoJoinSourceRef = useRef(autoJoinCode ? 'url' : null);
   const autoJoinCodeRef = useRef(autoJoinCode);
   autoJoinCodeRef.current = autoJoinCode;
+  const roomConflictRef = useRef(roomConflict);
+  roomConflictRef.current = roomConflict;
   const activeCheckDoneRef = useRef(false);
   const activeCheckPromiseRef = useRef(null);
 
@@ -42,19 +45,46 @@ export function useAppSession() {
       if (
         tabDisplaced ||
         useRoomStore.getState().currentRoom ||
+        roomConflictRef.current ||
         (!allowWithPendingUrl && autoJoinCodeRef.current)
       ) {
         return Promise.resolve();
       }
       if (activeCheckPromiseRef.current) return activeCheckPromiseRef.current;
       const promise = (async () => {
-        const active = await useRoomStore.getState().checkActiveRoom();
+        const pendingTarget = autoJoinCodeRef.current || '';
+        const active = await useRoomStore.getState().checkActiveRoom(pendingTarget);
         if (!active.failed) activeCheckDoneRef.current = true;
-        if (useRoomStore.getState().currentRoom) return;
+        if (useRoomStore.getState().currentRoom || roomConflictRef.current) return;
+        const currentTarget = autoJoinCodeRef.current || '';
         if (active.exists && active.code) {
+          if (currentTarget && currentTarget !== active.code) {
+            const conflict = {
+              activeRoom: {
+                code: active.code,
+                status: active.status || 'lobby',
+                isHost: Boolean(active.isHost)
+              },
+              targetRoom: active.target || {
+                code: currentTarget,
+                exists: true,
+                status: 'lobby',
+                joinable: true,
+                error: null
+              }
+            };
+            autoJoinedRef.current = '';
+            autoJoinSourceRef.current = null;
+            autoJoinCodeRef.current = '';
+            roomConflictRef.current = conflict;
+            setAutoJoinCode('');
+            setRoomConflict(conflict);
+            return;
+          }
           autoJoinedRef.current = '';
           autoJoinSourceRef.current = 'rejoin';
           writePendingRoom('');
+          autoJoinCodeRef.current = active.code;
           setAutoJoinCode(active.code);
         } else if (!active.failed) {
           clearLastRoom();
@@ -81,6 +111,8 @@ export function useAppSession() {
       autoJoinSourceRef.current = null;
       writePendingRoom('');
       autoJoinedRef.current = '';
+      roomConflictRef.current = null;
+      setRoomConflict(null);
       setTabDisplaced(true);
     };
 
@@ -155,9 +187,13 @@ export function useAppSession() {
         return;
       }
       if (urlCode && !room) {
+        activeCheckDoneRef.current = false;
+        roomConflictRef.current = null;
+        setRoomConflict(null);
         autoJoinedRef.current = '';
         autoJoinSourceRef.current = 'url';
         writePendingRoom(urlCode);
+        autoJoinCodeRef.current = urlCode;
         setAutoJoinCode(urlCode);
       }
     }
@@ -172,6 +208,8 @@ export function useAppSession() {
       autoJoinSourceRef.current = null;
       writePendingRoom('');
       autoJoinedRef.current = '';
+      roomConflictRef.current = null;
+      setRoomConflict(null);
     }
   }, [currentRoom]);
 
@@ -200,7 +238,9 @@ export function useAppSession() {
     const handleConnect = () => {
       if (!activeCheckDoneRef.current && autoJoinSourceRef.current !== 'rejoin') {
         syncActiveRoomIfIdle({ allowWithPendingUrl: true }).then(() => {
-          if (alive && autoJoinCodeRef.current === autoJoinCode) dispatchJoin();
+          if (alive && autoJoinCodeRef.current === autoJoinCode && !roomConflictRef.current) {
+            dispatchJoin();
+          }
         });
         return;
       }
@@ -241,6 +281,52 @@ export function useAppSession() {
     setTabDisplaced(false);
   }, []);
 
+  const confirmSwitchRoom = useCallback(() => {
+    const conflict = roomConflictRef.current;
+    const nextCode = conflict?.targetRoom?.code;
+    if (!nextCode) return;
+    activeCheckDoneRef.current = true;
+    roomConflictRef.current = null;
+    setRoomConflict(null);
+    autoJoinedRef.current = '';
+    autoJoinSourceRef.current = 'url';
+    writePendingRoom(nextCode);
+    autoJoinCodeRef.current = nextCode;
+    setAutoJoinCode(nextCode);
+  }, []);
+
+  const rejoinActiveRoom = useCallback(() => {
+    const conflict = roomConflictRef.current;
+    const prevCode = conflict?.activeRoom?.code;
+    if (!prevCode) return;
+    activeCheckDoneRef.current = true;
+    roomConflictRef.current = null;
+    setRoomConflict(null);
+    writePendingRoom('');
+    syncLobbyUrl('');
+    autoJoinedRef.current = '';
+    autoJoinSourceRef.current = 'rejoin';
+    autoJoinCodeRef.current = prevCode;
+    setAutoJoinCode(prevCode);
+  }, []);
+
+  const leaveActiveRoom = useCallback(() => {
+    const conflict = roomConflictRef.current;
+    const activeCode = conflict?.activeRoom?.code || '';
+    activeCheckDoneRef.current = true;
+    roomConflictRef.current = null;
+    setRoomConflict(null);
+    writePendingRoom('');
+    syncLobbyUrl('');
+    autoJoinedRef.current = '';
+    autoJoinSourceRef.current = null;
+    autoJoinCodeRef.current = '';
+    setAutoJoinCode('');
+    if (activeCode) {
+      useRoomStore.getState().leaveRoom({ code: activeCode });
+    }
+  }, []);
+
   return {
     currentRoom,
     autoJoinCode,
@@ -248,6 +334,10 @@ export function useAppSession() {
     setJoinInitialCode,
     screen,
     tabDisplaced,
+    roomConflict,
+    confirmSwitchRoom,
+    rejoinActiveRoom,
+    leaveActiveRoom,
     reclaimTab,
     openScreen
   };

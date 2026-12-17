@@ -128,7 +128,9 @@ export function createRoomManager({
   function disposeRoom(room) {
     clearGhostTimer(room);
     for (const seat of room.seats) {
-      if (seat.socketId) socketIndex.delete(seat.socketId);
+      if (seat.socketId && socketIndex.get(seat.socketId)?.code === room.code) {
+        socketIndex.delete(seat.socketId);
+      }
     }
     room.seats.length = 0;
     rooms.delete(room.code);
@@ -154,7 +156,9 @@ export function createRoomManager({
   function resetRoomToEmpty(room, { reason = 'empty' } = {}) {
     clearGhostTimer(room);
     for (const seat of room.seats) {
-      if (seat.socketId) socketIndex.delete(seat.socketId);
+      if (seat.socketId && socketIndex.get(seat.socketId)?.code === room.code) {
+        socketIndex.delete(seat.socketId);
+      }
     }
     if (isRoomExpired(room)) {
       expireRoom(room);
@@ -237,6 +241,45 @@ export function createRoomManager({
       if (byCode && byCode.hostKey && byCode.hostKey === cleanHostKey) return byCode;
     }
     return null;
+  }
+
+  function inspectJoinTarget({ playerId, hostKey } = {}, rawCode) {
+    const code = normalizeRoomCode(rawCode);
+    if (!code || code.length !== LIMITS.ROOM_CODE_LEN) {
+      return { code, exists: false, status: null, joinable: false, error: 'Room not found' };
+    }
+    const room = rooms.get(code);
+    if (!room || canExpireNow(room)) {
+      return { code, exists: false, status: null, joinable: false, error: 'Room not found' };
+    }
+    if (playerId && room.kickedIds?.has(playerId)) {
+      return { code, exists: true, status: room.status, joinable: false, error: 'Kicked from room' };
+    }
+    const cleanHostKey = sanitizeHostKey(hostKey);
+    const seated =
+      (playerId && room.seats.some((s) => s.id === playerId)) ||
+      Boolean(
+        cleanHostKey &&
+          room.hostKey &&
+          cleanHostKey === room.hostKey &&
+          room.seats.some((s) => s.id === room.creatorId && s.connected === false)
+      );
+    if (seated) {
+      return { code, exists: true, status: room.status, joinable: true, error: null };
+    }
+    if (room.status !== 'lobby') {
+      return {
+        code,
+        exists: true,
+        status: room.status,
+        joinable: false,
+        error: 'Match in progress'
+      };
+    }
+    if (room.seats.length >= room.settings.roomSize) {
+      return { code, exists: true, status: room.status, joinable: false, error: 'Room full' };
+    }
+    return { code, exists: true, status: room.status, joinable: true, error: null };
   }
 
   function restoreCreatorAsHost(room, playerId) {
@@ -446,7 +489,9 @@ export function createRoomManager({
     const idx = room.seats.findIndex((s) => s.id === playerId);
     if (idx < 0) return { empty: room.seats.length === 0, retained: false, reset: false };
     const [removed] = room.seats.splice(idx, 1);
-    if (removed?.socketId) socketIndex.delete(removed.socketId);
+    if (removed?.socketId && socketIndex.get(removed.socketId)?.code === room.code) {
+      socketIndex.delete(removed.socketId);
+    }
 
     if (room.seats.length === 0) {
       const outcome = resetRoomToEmpty(room, { reason: 'left' });
@@ -486,11 +531,13 @@ export function createRoomManager({
     return { room, playerId: ref.playerId, ...res };
   }
 
-  function leaveRoomByPlayerId(playerId, { excludeCode = null } = {}) {
+  function leaveRoomByPlayerId(playerId, { excludeCode = null, onlyCode = null } = {}) {
     if (!playerId) return [];
+    const targetCode = normalizeRoomCode(onlyCode);
     const results = [];
     for (const room of [...rooms.values()]) {
       if (excludeCode && room.code === excludeCode) continue;
+      if (targetCode && room.code !== targetCode) continue;
       if (!room.seats.some((s) => s.id === playerId)) continue;
       const res = removePlayerFromRoom(room, playerId);
       results.push({ room, playerId, ...res });
@@ -725,6 +772,7 @@ export function createRoomManager({
     serializeRoom,
     getRoomBySocket,
     findActiveRoom,
+    inspectJoinTarget,
     hydrateRoom,
     disposeRoom,
     resetRoomToEmpty,
