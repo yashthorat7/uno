@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { MicIcon } from '@/components/icons/index.js';
+import { CloseIcon, MicIcon } from '@/components/icons/index.js';
 import { PushButton } from '@/components/ui/PushButton.jsx';
 import { watchMicPermission } from '@/net/voice/micStream.js';
 import { retryVoiceMic } from '@/net/voiceClient.js';
@@ -15,6 +15,8 @@ const TITLES = {
 export function MicPermissionModal() {
   const voiceCall = useRoomStore((s) => Boolean(s.currentRoom?.settings?.voiceCall));
   const isBotMatch = useRoomStore((s) => Boolean(s.currentRoom?.isBotMatch));
+  const myId = useRoomStore((s) => s.myId);
+  const hostMutedSelf = useRoomStore((s) => Boolean(myId && s.voice.hostMutedIds?.[myId]));
   const micError = useRoomStore((s) => s.voice.micError);
   const micPromptDismissed = useRoomStore((s) => s.voice.micPromptDismissed);
   const dismissMicPrompt = useRoomStore((s) => s.dismissMicPrompt);
@@ -23,7 +25,7 @@ export function MicPermissionModal() {
   const [retryFailed, setRetryFailed] = useState(false);
   const cardRef = useRef(null);
 
-  const open = Boolean(voiceCall && !isBotMatch && micError && !micPromptDismissed);
+  const open = Boolean(voiceCall && !isBotMatch && !hostMutedSelf && micError && !micPromptDismissed);
 
   useEffect(() => {
     if (!open) {
@@ -70,8 +72,18 @@ export function MicPermissionModal() {
     >
       <div
         ref={cardRef}
-        className="w-[min(84vw,292px)] mland:w-[min(68vw,280px)] rounded-[22px] bg-white border-2 border-[#E3E7F0] p-5 pt-6 pb-5 mland:p-4 flex flex-col items-center gap-4 mland:gap-3 text-center shadow-[0_14px_36px_rgba(30,32,43,0.12)] animate-comic-pop"
+        className="relative w-[min(84vw,292px)] mland:w-[min(68vw,280px)] rounded-[22px] bg-white border-2 border-[#E3E7F0] p-5 pt-6 pb-5 mland:p-4 flex flex-col items-center gap-4 mland:gap-3 text-center shadow-[0_14px_36px_rgba(30,32,43,0.12)] animate-comic-pop"
       >
+        <button
+          type="button"
+          aria-label="Close"
+          disabled={busy}
+          onClick={dismissMicPrompt}
+          className="absolute top-3 right-3 w-7 h-7 rounded-full flex items-center justify-center text-[#1E202B]/45 hover:text-[#1E202B] cursor-pointer outline-none active:scale-90 transition-transform"
+        >
+          <CloseIcon className="w-4 h-4" />
+        </button>
+
         <MicIcon muted strokeWidth={1.5} className="w-11 h-11 mland:w-9 mland:h-9 text-[#1E202B]" />
 
         <div className="flex flex-col items-center gap-1">

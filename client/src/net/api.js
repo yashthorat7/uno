@@ -1,5 +1,6 @@
 import { DEFAULT_ICE_SERVERS } from '@uno/shared';
 
+const ICE_FETCH_TIMEOUT_MS = 3500;
 let wakeInFlight = null;
 
 export async function wakeServer() {
@@ -21,15 +22,29 @@ export async function wakeServer() {
   return wakeInFlight;
 }
 
-export async function fetchIceServers() {
+export async function fetchIceConfig() {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), ICE_FETCH_TIMEOUT_MS) : null;
   try {
-    const res = await fetch('/api/voice/ice');
-    if (!res.ok) return [...DEFAULT_ICE_SERVERS];
+    const res = await fetch(
+      '/api/voice/ice',
+      controller ? { signal: controller.signal, cache: 'no-store' } : { cache: 'no-store' }
+    );
+    if (!res.ok) return { iceServers: [...DEFAULT_ICE_SERVERS], hasTurn: false };
     const data = await res.json();
-    return Array.isArray(data?.iceServers) && data.iceServers.length > 0
-      ? data.iceServers
-      : [...DEFAULT_ICE_SERVERS];
+    const iceServers =
+      Array.isArray(data?.iceServers) && data.iceServers.length > 0
+        ? data.iceServers
+        : [...DEFAULT_ICE_SERVERS];
+    return { iceServers, hasTurn: Boolean(data?.hasTurn) };
   } catch {
-    return [...DEFAULT_ICE_SERVERS];
+    return { iceServers: [...DEFAULT_ICE_SERVERS], hasTurn: false };
+  } finally {
+    if (timer) clearTimeout(timer);
   }
+}
+
+export async function fetchIceServers() {
+  const { iceServers } = await fetchIceConfig();
+  return iceServers;
 }

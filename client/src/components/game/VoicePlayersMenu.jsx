@@ -19,6 +19,7 @@ export function VoicePlayersMenu({
   isBotMatch,
   fullFreedom,
   myId,
+  isHost,
   voice,
   kickVotes,
   hasIncomingKickVote,
@@ -29,10 +30,13 @@ export function VoicePlayersMenu({
   toggleMute,
   toggleSpeakerMute,
   togglePeerMute,
+  toggleHostMute,
   startVoteKick
 }) {
   const listH = opponents.length ? Math.min(184, opponents.length * 32 + 4) : 0;
   const voiceHeight = open ? 38 + listH : 38;
+  const selfHostMuted = Boolean(voice.hostMutedIds?.[myId]);
+  const selfMuted = Boolean(voice.muted || selfHostMuted);
 
   return (
     <div
@@ -56,16 +60,22 @@ export function VoicePlayersMenu({
             <>
               <button
                 type="button"
-                aria-label={voice.muted ? 'Unmute Mic' : 'Mute Mic'}
+                disabled={selfHostMuted}
+                aria-label={selfMuted ? 'Unmute Mic' : 'Mute Mic'}
                 onClick={() => {
+                  if (selfHostMuted) return;
                   tapHaptic(6);
                   toggleMute();
                 }}
-                className={`w-[30px] h-[30px] shrink-0 rounded-full flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-transform ${
-                  voice.muted ? 'text-white/35' : 'text-white/90'
+                className={`w-[30px] h-[30px] shrink-0 rounded-full flex items-center justify-center outline-none transition-transform ${
+                  selfHostMuted
+                    ? 'text-white/25 cursor-not-allowed'
+                    : selfMuted
+                      ? 'text-white/35 cursor-pointer active:scale-90'
+                      : 'text-white/90 cursor-pointer active:scale-90'
                 }`}
               >
-                <MicIcon muted={voice.muted} className="w-4 h-4" />
+                <MicIcon muted={selfMuted} className="w-4 h-4" />
               </button>
 
               <button
@@ -117,7 +127,10 @@ export function VoicePlayersMenu({
         {open && (
           <div className="min-h-0 flex-1 flex flex-col gap-1 px-[3px] pt-1 pb-[3px] overflow-y-auto no-scrollbar">
             {opponents.map((p) => {
-              const peerMuted = Boolean(voice.mutedPeers?.[p.id]);
+              const hostMuted = Boolean(p.hostMuted || voice.hostMutedIds?.[p.id]);
+              const peerMuted = Boolean(hostMuted || voice.mutedPeers?.[p.id]);
+              const peerLocked = Boolean(hostMuted && !isHost);
+              const peerStatus = voiceCall ? voice.peerStates?.[p.id] : null;
               const voteOnPeer = kickVotes.find(
                 (v) => v.targetId === p.id && v.expiresAt > nowMs
               );
@@ -133,6 +146,18 @@ export function VoicePlayersMenu({
                   className="flex items-center justify-between gap-1.5 h-7 px-1.5 rounded-[9px] bg-white/[0.06]"
                 >
                   <div className="min-w-0 flex-1 flex items-center gap-1.5">
+                    {voiceCall && (peerStatus === 'connecting' || peerStatus === 'reconnecting') && (
+                      <span
+                        className="w-1.5 h-1.5 shrink-0 rounded-full bg-[#F7B500] animate-pulse"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {voiceCall && peerStatus === 'failed' && (
+                      <span
+                        className="w-1.5 h-1.5 shrink-0 rounded-full bg-[#FF6B6B]"
+                        aria-hidden="true"
+                      />
+                    )}
                     <span
                       className={`min-w-0 truncate text-[13px] leading-none font-normal ${
                         peerMuted ? 'text-white/40' : 'text-white/90'
@@ -146,16 +171,27 @@ export function VoicePlayersMenu({
                     {voiceCall && (
                       <button
                         type="button"
+                        disabled={peerLocked}
                         aria-label={peerMuted ? `Unmute ${p.name}` : `Mute ${p.name}`}
                         onClick={() => {
+                          if (peerLocked) return;
                           tapHaptic(6);
-                          togglePeerMute(p.id);
+                          if (isHost) toggleHostMute?.(p.id);
+                          else togglePeerMute(p.id);
                         }}
-                        className={`w-[22px] h-[22px] shrink-0 rounded-full flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-colors ${
-                          peerMuted ? 'text-white/35' : 'text-white/75'
+                        className={`w-[22px] h-[22px] shrink-0 rounded-full flex items-center justify-center outline-none transition-colors ${
+                          peerLocked
+                            ? 'text-white/25 cursor-not-allowed'
+                            : peerMuted
+                              ? 'text-white/35 cursor-pointer active:scale-90'
+                              : 'text-white/75 cursor-pointer active:scale-90'
                         }`}
                       >
-                        <SoundIcon muted={peerMuted} className="w-3 h-3" />
+                        {isHost || hostMuted ? (
+                          <MicIcon muted={peerMuted} className="w-3 h-3" />
+                        ) : (
+                          <SoundIcon muted={peerMuted} className="w-3 h-3" />
+                        )}
                       </button>
                     )}
 

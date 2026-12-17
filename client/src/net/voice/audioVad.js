@@ -13,16 +13,22 @@ let localAnalyser = null;
 let localSource = null;
 let vadTimer = null;
 let unlockBound = false;
+let visibilityBound = false;
 let lastSpeakers = {};
+
+function resumeContextIfNeeded() {
+  if (!audioCtx) return;
+  if (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted') {
+    audioCtx.resume().catch(() => {});
+  }
+}
 
 function ensureAudioContext() {
   const Ctx =
     typeof window !== 'undefined' ? window.AudioContext || window.webkitAudioContext : null;
   if (!Ctx) return null;
   if (!audioCtx) audioCtx = new Ctx();
-  if (audioCtx.state === 'suspended') {
-    audioCtx.resume().catch(() => {});
-  }
+  resumeContextIfNeeded();
   return audioCtx;
 }
 
@@ -58,30 +64,59 @@ export function setLocalAnalyserStream(stream) {
   localAnalyser = node?.analyser || null;
 }
 
-function bindAutoplayUnlock() {
-  if (unlockBound || typeof document === 'undefined') return;
-  unlockBound = true;
-  const unlock = () => {
+function flushPendingPlayback() {
+  resumeContextIfNeeded();
+  for (const el of Array.from(pendingPlay)) {
+    Promise.resolve(el.play?.())
+      .then(() => {
+        pendingPlay.delete(el);
+        if (pendingPlay.size === 0) unbindAutoplayUnlock();
+      })
+      .catch(() => {
+        bindAutoplayUnlock();
+      });
+  }
+}
+
+function onUnlockGesture() {
+  flushPendingPlayback();
+  if (pendingPlay.size === 0) unbindAutoplayUnlock();
+}
+
+function onVisibilityResume() {
+  if (typeof document !== 'undefined' && document.hidden) return;
+  flushPendingPlayback();
+}
+
+function unbindAutoplayUnlock() {
+  if (typeof document === 'undefined') return;
+  if (unlockBound) {
     unlockBound = false;
-    document.removeEventListener('pointerdown', unlock, true);
-    document.removeEventListener('keydown', unlock, true);
-    if (audioCtx?.state === 'suspended') {
-      audioCtx.resume().catch(() => {});
-    }
-    for (const el of Array.from(pendingPlay)) {
-      el.play?.()
-        ?.then(() => pendingPlay.delete(el))
-        ?.catch(() => {});
-    }
-  };
-  document.addEventListener('pointerdown', unlock, true);
-  document.addEventListener('keydown', unlock, true);
+    document.removeEventListener('pointerdown', onUnlockGesture, true);
+    document.removeEventListener('keydown', onUnlockGesture, true);
+  }
+}
+
+function bindAutoplayUnlock() {
+  if (typeof document === 'undefined') return;
+  if (!visibilityBound) {
+    visibilityBound = true;
+    document.addEventListener('visibilitychange', onVisibilityResume);
+  }
+  if (unlockBound) return;
+  unlockBound = true;
+  document.addEventListener('pointerdown', onUnlockGesture, true);
+  document.addEventListener('keydown', onUnlockGesture, true);
 }
 
 export function playAudioElement(el) {
   if (!el || typeof el.play !== 'function') return;
+  el.playsInline = true;
   Promise.resolve(el.play())
-    .then(() => pendingPlay.delete(el))
+    .then(() => {
+      pendingPlay.delete(el);
+      if (pendingPlay.size === 0) unbindAutoplayUnlock();
+    })
     .catch(() => {
       pendingPlay.add(el);
       bindAutoplayUnlock();
@@ -90,13 +125,18 @@ export function playAudioElement(el) {
 
 export function removePendingAudio(el) {
   if (el) pendingPlay.delete(el);
+  if (pendingPlay.size === 0) unbindAutoplayUnlock();
 }
 
 export function applyAudioSuppression(peers) {
-  const { speakerMuted, mutedPeers } = useRoomStore.getState().voice;
+  const { speakerMuted, mutedPeers, hostMutedIds } = useRoomStore.getState().voice;
   for (const [peerId, entry] of peers) {
     if (!entry.audioEl) continue;
-    entry.audioEl.muted = Boolean(speakerMuted || mutedPeers?.[peerId]);
+    const suppressed = Boolean(speakerMuted || mutedPeers?.[peerId] || hostMutedIds?.[peerId]);
+    entry.audioEl.muted = suppressed;
+    if (!suppressed && entry.audioEl.paused && entry.audioEl.srcObject) {
+      playAudioElement(entry.audioEl);
+    }
   }
 }
 
@@ -127,20 +167,26 @@ export function clearPeerSpeaking(peerId) {
 
 export function startVadLoop(getState) {
   if (vadTimer) return;
+  if (typeof document !== 'undefined' && !visibilityBound) {
+    visibilityBound = true;
+    document.addEventListener('visibilitychange', onVisibilityResume);
+  }
   vadTimer = setInterval(() => {
     const { myPlayerId, peers } = getState();
     const now = performance.now();
-    const { muted, speakerMuted, mutedPeers, micError } = useRoomStore.getState().voice;
+    const { muted, speakerMuted, mutedPeers, hostMutedIds, micError } =
+      useRoomStore.getState().voice;
 
-    if (myPlayerId && !muted && localAnalyser && readPeakEnergy(localAnalyser) >= VAD_THRESHOLD) {
+    const selfSuppressed = Boolean(muted || (myPlayerId && hostMutedIds?.[myPlayerId]));
+    if (myPlayerId && !selfSuppressed && localAnalyser && readPeakEnergy(localAnalyser) >= VAD_THRESHOLD) {
       speakUntil.set(myPlayerId, now + SPEAK_HOLD_MS);
       if (micError === 'no_input') useRoomStore.getState().setVoiceState({ micError: null });
-    } else if (muted && myPlayerId) {
+    } else if (selfSuppressed && myPlayerId) {
       speakUntil.delete(myPlayerId);
     }
 
     for (const [peerId, entry] of peers) {
-      const suppressed = Boolean(speakerMuted || mutedPeers?.[peerId]);
+      const suppressed = Boolean(speakerMuted || mutedPeers?.[peerId] || hostMutedIds?.[peerId]);
       if (!suppressed && entry.vad && readPeakEnergy(entry.vad.analyser) >= VAD_THRESHOLD) {
         speakUntil.set(peerId, now + SPEAK_HOLD_MS);
       } else if (suppressed) {
@@ -165,6 +211,11 @@ export function disposeAudioAnalysis() {
   if (vadTimer) {
     clearInterval(vadTimer);
     vadTimer = null;
+  }
+  unbindAutoplayUnlock();
+  if (typeof document !== 'undefined' && visibilityBound) {
+    visibilityBound = false;
+    document.removeEventListener('visibilitychange', onVisibilityResume);
   }
   speakUntil.clear();
   lastSpeakers = {};

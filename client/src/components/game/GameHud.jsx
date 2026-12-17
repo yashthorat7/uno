@@ -34,6 +34,7 @@ export function GameHud({ onCatch }) {
   const toggleMute = useRoomStore((s) => s.toggleMute);
   const toggleSpeakerMute = useRoomStore((s) => s.toggleSpeakerMute);
   const togglePeerMute = useRoomStore((s) => s.togglePeerMute);
+  const toggleHostMute = useRoomStore((s) => s.toggleHostMute);
   const leaveRoom = useRoomStore((s) => s.leaveRoom);
   const returnToLobby = useRoomStore((s) => s.returnToLobby);
 
@@ -107,6 +108,7 @@ export function GameHud({ onCatch }) {
         isBotMatch={isBotMatch}
         fullFreedom={fullFreedom}
         myId={myId}
+        isHost={isHostLobby}
         voice={voice}
         kickVotes={kickVotes}
         hasIncomingKickVote={hasIncomingKickVote}
@@ -117,6 +119,7 @@ export function GameHud({ onCatch }) {
         toggleMute={toggleMute}
         toggleSpeakerMute={toggleSpeakerMute}
         togglePeerMute={togglePeerMute}
+        toggleHostMute={toggleHostMute}
         startVoteKick={startVoteKick}
       />
 

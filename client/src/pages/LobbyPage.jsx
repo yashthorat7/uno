@@ -27,6 +27,7 @@ export function LobbyPage({ onOpenClothes, initialTheme }) {
   const leaveRoom = useRoomStore((s) => s.leaveRoom);
   const toggleMute = useRoomStore((s) => s.toggleMute);
   const togglePeerMute = useRoomStore((s) => s.togglePeerMute);
+  const toggleHostMute = useRoomStore((s) => s.toggleHostMute);
 
   const [theme] = useState(() => initialTheme || pickLobbyTheme());
   const [modalOpen, setModalOpen] = useState(false);
@@ -145,9 +146,11 @@ export function LobbyPage({ onOpenClothes, initialTheme }) {
     const syncDrag = dragState ? { ...dragState, curX: sess?.curX, curY: sess?.curY } : null;
     const voiceOn = Boolean(settings?.voiceCall);
     const entries = seatSlots.map((seat, i) => {
+      const hostMuted = Boolean(seat?.hostMuted || (seat && voice.hostMutedIds?.[seat.id]));
       const muted = seat
         ? seat.connected === false ||
-          (voiceOn && (seat.id === myId ? voice.muted : Boolean(voice.mutedPeers?.[seat.id])))
+          (voiceOn &&
+            (hostMuted || (seat.id === myId ? voice.muted : Boolean(voice.mutedPeers?.[seat.id]))))
         : false;
       return { seat, pt: layout.coords[i], muted };
     });
@@ -165,7 +168,8 @@ export function LobbyPage({ onOpenClothes, initialTheme }) {
     myId,
     settings?.voiceCall,
     voice.muted,
-    voice.mutedPeers
+    voice.mutedPeers,
+    voice.hostMutedIds
   ]);
 
   const handlePointerMove = useCallback(
@@ -370,6 +374,7 @@ export function LobbyPage({ onOpenClothes, initialTheme }) {
             ptrSessionRef={ptrSessionRef}
             toggleMute={toggleMute}
             togglePeerMute={togglePeerMute}
+            toggleHostMute={toggleHostMute}
             kickPlayer={kickPlayer}
             onOpenClothes={onOpenClothes}
           />

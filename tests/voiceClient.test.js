@@ -224,15 +224,102 @@ describe('voiceClient P2P WebRTC', () => {
 
     const rawOffer = {
       type: 'offer',
-      sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 useinbandfec=1\r\n'
+      sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 useinbandfec=1;usedtx=0;stereo=1\r\n'
     };
     const tuned = tuneOpusSdp(rawOffer);
     expect(tuned.sdp).toContain('minptime=10');
     expect(tuned.sdp).toContain('useinbandfec=1');
     expect(tuned.sdp).toContain('usedtx=1');
+    expect(tuned.sdp).not.toContain('usedtx=0');
     expect(tuned.sdp).toContain('stereo=0');
+    expect(tuned.sdp).not.toContain('stereo=1');
     expect(tuned.sdp).toContain('sprop-stereo=0');
     expect(tuned.sdp).toContain('maxaveragebitrate=32000');
+  });
+
+  it('connects to voice peers immediately even while mic permission prompt is still pending', async () => {
+    let resolveMic;
+    navigator.mediaDevices.getUserMedia = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveMic = resolve;
+        })
+    );
+
+    const joinPromise = joinVoiceRoom({ roomCode: 'ABCD4', playerId: 'u_a' });
+    await new Promise((r) => setTimeout(r, 10));
+
+    // already joined voice room & listening before user answers mic prompt
+    expect(emitted.some((e) => e.event === EVENTS.VOICE_JOIN)).toBe(true);
+    expect(useRoomStore.getState().voice.connected).toBe(true);
+
+    await mockSocket.trigger(EVENTS.VOICE_PEERS, { peers: ['u_a', 'u_b'], epochs: { u_a: 1, u_b: 1 } });
+    expect(pcControl.instances).toHaveLength(1);
+    const pc = pcControl.instances[0];
+    expect(pc.transceivers[0]?.direction).toBe('recvonly');
+
+    const replaceTrack = vi.fn(async () => {});
+    pc.transceivers[0].sender = { track: null, replaceTrack };
+    pc.signalingState = 'stable';
+
+    const lateTrack = { kind: 'audio', readyState: 'live', enabled: true, stop: stopMock };
+    resolveMic({
+      getTracks: () => [lateTrack],
+      getAudioTracks: () => [lateTrack]
+    });
+    await joinPromise;
+
+    expect(pc.transceivers[0].direction).toBe('sendrecv');
+    expect(replaceTrack).toHaveBeenCalledWith(lateTrack);
+    expect(useRoomStore.getState().voice.muted).toBe(false);
+  });
+
+  it('enforces host mute over local mic and blocks unmuting until host unmutes', async () => {
+    vi.stubGlobal('window', {
+      location: { pathname: '/lobby', search: '' },
+      history: { pushState() {}, replaceState() {} }
+    });
+    useRoomStore.getState().setMyId('u_a');
+    const sharedTrack = { kind: 'audio', readyState: 'live', enabled: true, stop: stopMock };
+    navigator.mediaDevices.getUserMedia = vi.fn(async () => ({
+      getTracks: () => [sharedTrack],
+      getAudioTracks: () => [sharedTrack]
+    }));
+
+    await joinVoiceRoom({ roomCode: 'ABCD5', playerId: 'u_a' });
+    expect(sharedTrack.enabled).toBe(true);
+
+    useRoomStore.getState().setRoomState({
+      code: 'ABCD5',
+      hostId: 'u_host',
+      status: 'lobby',
+      settings: { roomSize: 4, voiceCall: true },
+      seats: [
+        { id: 'u_host', slot: 0, isHost: true },
+        { id: 'u_a', slot: 1, hostMuted: true }
+      ]
+    });
+
+    expect(useRoomStore.getState().voice.hostMutedIds).toEqual({ u_a: true });
+    expect(sharedTrack.enabled).toBe(false);
+
+    // local toggleMute cannot unmute while host-muted
+    useRoomStore.getState().toggleMute();
+    expect(sharedTrack.enabled).toBe(false);
+
+    // host unmutes -> mic restores cleanly
+    useRoomStore.getState().setRoomState({
+      code: 'ABCD5',
+      hostId: 'u_host',
+      status: 'playing',
+      settings: { roomSize: 4, voiceCall: true },
+      seats: [
+        { id: 'u_host', slot: 0, isHost: true },
+        { id: 'u_a', slot: 1, hostMuted: false }
+      ]
+    });
+    expect(useRoomStore.getState().voice.hostMutedIds).toEqual({});
+    expect(sharedTrack.enabled).toBe(true);
   });
 
   it('surfaces micError on permission denial or missing device and renegotiates on retryVoiceMic', async () => {
@@ -291,10 +378,41 @@ describe('voiceClient P2P WebRTC', () => {
     ).length;
     expect(offersAfter).toBeGreaterThan(offersBefore);
 
-    // unexpected track end flags unavailable mic
+    // unexpected track end attempts silent recovery and flags unavailable if device stays lost
+    navigator.mediaDevices.getUserMedia = vi.fn(async () => {
+      throw Object.assign(new Error('Device busy'), { name: 'NotReadableError' });
+    });
     liveTrack.onended?.();
+    await new Promise((r) => setTimeout(r, 10));
     expect(useRoomStore.getState().voice.muted).toBe(true);
     expect(useRoomStore.getState().voice.micError).toBe('unavailable');
     expect(useRoomStore.getState().voice.micPromptDismissed).toBe(false);
+  });
+
+  it('re-emits VOICE_JOIN on socket:room_joined and silently recovers ended mic when replacement succeeds', async () => {
+    const t1 = { kind: 'audio', readyState: 'live', enabled: true, stop: stopMock };
+    const t2 = { kind: 'audio', readyState: 'live', enabled: true, stop: stopMock };
+    let call = 0;
+    navigator.mediaDevices.getUserMedia = vi.fn(async () => {
+      call += 1;
+      const t = call === 1 ? t1 : t2;
+      return { getTracks: () => [t], getAudioTracks: () => [t] };
+    });
+
+    await joinVoiceRoom({ roomCode: 'ABCD6', playerId: 'u_a' });
+    const joinsBefore = emitted.filter((e) => e.event === EVENTS.VOICE_JOIN).length;
+    expect(joinsBefore).toBe(1);
+
+    const { eventBus } = await import('@/utils/eventBus.js');
+    eventBus.emit('socket:room_joined', { code: 'ABCD6' });
+    const joinsAfter = emitted.filter((e) => e.event === EVENTS.VOICE_JOIN).length;
+    expect(joinsAfter).toBe(2);
+
+    // mic track drops (e.g. Bluetooth swap) -> recovers silently with t2 without error modal
+    t1.readyState = 'ended';
+    t1.onended?.();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(useRoomStore.getState().voice.muted).toBe(false);
+    expect(useRoomStore.getState().voice.micError).toBeNull();
   });
 });

@@ -157,7 +157,8 @@ export function createSeat({
   isHost = false,
   isBot = false,
   ready = isHost,
-  connected = true
+  connected = true,
+  hostMuted = false
 }) {
   return {
     id,
@@ -168,6 +169,7 @@ export function createSeat({
     nameVersion: clampInt(nameVersion, 1, 1_000_000, 1),
     ready: Boolean(ready),
     isHost: Boolean(isHost),
+    ...(hostMuted ? { hostMuted: true } : {}),
     ...(isBot ? { isBot: true } : {}),
     avatarConfig: sanitizeAvatarConfig(avatarConfig)
   };
@@ -181,6 +183,7 @@ export function serializeSeat(seat) {
     ready: seat.ready,
     isHost: seat.isHost,
     connected: seat.connected !== false,
+    ...(seat.hostMuted ? { hostMuted: true } : {}),
     avatarConfig: seat.avatarConfig
   };
 }

@@ -49,16 +49,27 @@ export function connectSocket() {
   socket = currentSocket;
 
   let hasConnectedOnce = false;
+  let awaitingRoomRejoin = false;
   const rejoinCurrentRoom = () => {
     const room = useRoomStore.getState().currentRoom;
     if (!room || room.isBotMatch || !room.code) return;
+    awaitingRoomRejoin = true;
     const { name, nameVersion, avatarConfig } = useProfileStore.getState();
     const lastRoom = readLastRoom();
     const hostKey = lastRoom?.code === room.code ? lastRoom.hostKey : null;
-    currentSocket.emit(EVENTS.ROOM_JOIN, {
-      code: room.code,
-      profile: { name, nameVersion, avatarConfig, hostKey }
-    });
+    currentSocket.emit(
+      EVENTS.ROOM_JOIN,
+      {
+        code: room.code,
+        profile: { name, nameVersion, avatarConfig, hostKey }
+      },
+      (res) => {
+        if (res?.ok && awaitingRoomRejoin) {
+          awaitingRoomRejoin = false;
+          eventBus.emit('socket:room_joined', { code: res.code || room.code });
+        }
+      }
+    );
   };
 
   currentSocket.on('connect', () => {
@@ -71,6 +82,10 @@ export function connectSocket() {
     rejoinCurrentRoom();
   });
 
+  currentSocket.on('disconnect', () => {
+    eventBus.emit('socket:disconnected');
+  });
+
   currentSocket.on('connect_error', () => {
     if (!useRoomStore.getState().currentRoom) {
       useRoomStore.getState().setRoomError('Connection failed');
@@ -80,7 +95,13 @@ export function connectSocket() {
   if (SINGLE_TAB_LOCK) {
     currentSocket.on(EVENTS.TAB_REPLACED, () => eventBus.emit('tab:displaced'));
   }
-  currentSocket.on(EVENTS.ROOM_STATE, (room) => useRoomStore.getState().setRoomState(room));
+  currentSocket.on(EVENTS.ROOM_STATE, (room) => {
+    useRoomStore.getState().setRoomState(room);
+    if (awaitingRoomRejoin && room?.code && !room.isBotMatch) {
+      awaitingRoomRejoin = false;
+      eventBus.emit('socket:room_joined', { code: room.code });
+    }
+  });
   currentSocket.on(EVENTS.ROOM_RECENT, (payload) =>
     useRoomStore.getState().setRecentRooms(payload?.rooms || [])
   );

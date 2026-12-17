@@ -27,7 +27,6 @@ function configureAudioTrack(track) {
   if (!track) return;
   // hint speech encoder for native apm noise suppression without extra latency
   if ('contentHint' in track) track.contentHint = 'speech';
-  track.applyConstraints?.(AUDIO_CONSTRAINTS)?.catch?.(() => {});
 }
 
 export function stopStreamTracks(stream) {
@@ -105,5 +104,15 @@ export function watchMicPermission(onGranted) {
   return () => {
     active = false;
     permStatus?.removeEventListener?.('change', handleChange);
+  };
+}
+
+export function watchAudioDevices(onChange) {
+  const mediaDevices = typeof navigator !== 'undefined' ? navigator.mediaDevices : null;
+  if (!mediaDevices?.addEventListener) return () => {};
+  const handleDeviceChange = () => onChange?.();
+  mediaDevices.addEventListener('devicechange', handleDeviceChange);
+  return () => {
+    mediaDevices.removeEventListener?.('devicechange', handleDeviceChange);
   };
 }

@@ -13,7 +13,8 @@ import {
 } from '@uno/shared';
 import { createBotMatch, stopBotMatch } from '@/game/botMatch.js';
 import { connectSocket, emitSocket, getSocket } from '@/net/socket.js';
-import { setVoiceMuted, syncSpeakerSuppression } from '@/net/voiceClient.js';
+import { getLocalAudioTrack } from '@/net/voice/micStream.js';
+import { setVoiceMuted, syncHostMuted, syncSpeakerSuppression } from '@/net/voiceClient.js';
 import { useGameStore } from '@/store/useGameStore.js';
 import { useProfileStore } from '@/store/useProfileStore.js';
 import { eventBus } from '@/utils/eventBus.js';
@@ -34,11 +35,23 @@ const INITIAL_VOICE = {
   muted: false,
   speakerMuted: false,
   mutedPeers: {},
+  hostMutedIds: {},
+  peerStates: {},
+  hasTurn: null,
+  joining: false,
   connected: false,
   speakers: {},
   micError: null,
   micPromptDismissed: false
 };
+
+function buildHostMutedMap(seats = []) {
+  const map = {};
+  for (const s of seats) {
+    if (s?.hostMuted && s.id) map[s.id] = true;
+  }
+  return map;
+}
 
 export const useRoomStore = create((set, get) => ({
   currentRoom: null,
@@ -98,6 +111,7 @@ export const useRoomStore = create((set, get) => ({
         syncLobbyUrl(room.code, { push: window.location.pathname !== '/lobby' });
       }
     }
+    const nextHostMuted = buildHostMutedMap(room.seats || []);
     set({
       currentRoom: {
         code: room.code,
@@ -107,8 +121,13 @@ export const useRoomStore = create((set, get) => ({
         settings: room.settings
       },
       seats: room.seats || [],
-      roomError: null
+      roomError: null,
+      voice: {
+        ...get().voice,
+        hostMutedIds: nextHostMuted
+      }
     });
+    syncHostMuted(nextHostMuted);
   },
 
   setRoomError(roomError) {
@@ -398,9 +417,15 @@ export const useRoomStore = create((set, get) => ({
 
   toggleMute() {
     const voice = get().voice;
+    const myId = get().myId;
+    if (voice.hostMutedIds?.[myId]) return;
     const muted = !voice.muted;
+    if (!muted && !getLocalAudioTrack()) {
+      void setVoiceMuted(false);
+      return;
+    }
     const nextSpeakers = { ...voice.speakers };
-    if (muted) delete nextSpeakers[get().myId];
+    if (muted) delete nextSpeakers[myId];
     set({
       voice: {
         ...voice,
@@ -409,7 +434,7 @@ export const useRoomStore = create((set, get) => ({
         ...(muted ? { micError: null } : {})
       }
     });
-    setVoiceMuted(muted);
+    void setVoiceMuted(muted);
   },
 
   toggleSpeakerMute() {
@@ -425,9 +450,35 @@ export const useRoomStore = create((set, get) => ({
       return;
     }
     const voice = get().voice;
+    if (voice.hostMutedIds?.[peerId]) return;
     const nextPeers = { ...voice.mutedPeers, [peerId]: !voice.mutedPeers?.[peerId] };
     set({ voice: { ...voice, mutedPeers: nextPeers } });
     syncSpeakerSuppression();
+  },
+
+  toggleHostMute(targetId) {
+    const room = get().currentRoom;
+    const myId = get().myId;
+    if (!room || room.isBotMatch || room.hostId !== myId || !room.settings?.voiceCall) return;
+    if (!targetId || targetId === myId) return;
+    const curSeats = get().seats;
+    const target = curSeats.find((s) => s.id === targetId);
+    if (!target) return;
+    const nextMuted = !(target.hostMuted || get().voice.hostMutedIds?.[targetId]);
+    const nextSeats = curSeats.map((s) => (s.id === targetId ? { ...s, hostMuted: nextMuted } : s));
+    const nextHostMuted = buildHostMutedMap(nextSeats);
+    const nextSpeakers = { ...get().voice.speakers };
+    if (nextMuted) delete nextSpeakers[targetId];
+    set({
+      seats: nextSeats,
+      voice: {
+        ...get().voice,
+        hostMutedIds: nextHostMuted,
+        speakers: nextSpeakers
+      }
+    });
+    syncHostMuted(nextHostMuted);
+    emitSocket(EVENTS.VOICE_HOST_MUTE, { targetId, muted: nextMuted });
   },
 
   setVoiceState(patch) {
@@ -442,7 +493,6 @@ export const useRoomStore = create((set, get) => ({
     set({
       voice: {
         ...get().voice,
-        muted: false,
         micError: null,
         micPromptDismissed: false
       }

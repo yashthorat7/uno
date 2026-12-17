@@ -244,7 +244,10 @@ export function createRoomManager({
     room.creatorId = playerId;
     for (const s of room.seats) {
       s.isHost = s.id === playerId;
-      if (s.isHost) s.ready = true;
+      if (s.isHost) {
+        s.ready = true;
+        s.hostMuted = false;
+      }
     }
   }
 
@@ -348,6 +351,7 @@ export function createRoomManager({
     if (room.kickedIds?.has(playerId)) return { error: 'Kicked from room' };
 
     let existing = room.seats.find((s) => s.id === playerId);
+    let renamedFrom = null;
     if (!existing && hostKey && room.hostKey && hostKey === room.hostKey) {
       const creatorSeat = room.seats.find((s) => s.id === room.creatorId);
       if (creatorSeat && creatorSeat.connected === false) {
@@ -357,6 +361,7 @@ export function createRoomManager({
         room.creatorId = playerId;
         if (room.hostId === oldCreatorId) room.hostId = playerId;
         room.match?.renamePlayer?.(oldCreatorId, playerId);
+        renamedFrom = oldCreatorId;
         existing = creatorSeat;
       }
     }
@@ -388,7 +393,7 @@ export function createRoomManager({
       }
       room.lastActiveAt = Date.now();
       socketIndex.set(socketId, { code, playerId: existing.id });
-      return { room, reconnected: true };
+      return { room, reconnected: true, ...(renamedFrom ? { renamedFrom } : {}) };
     }
 
     if (room.status !== 'lobby') return { error: 'Match in progress' };
@@ -524,7 +529,25 @@ export function createRoomManager({
     const { room, playerId } = found;
     if (room.hostId !== playerId || room.status !== 'lobby') return null;
     room.settings = sanitizeRoomSettings(patch, room.settings, room.seats.length);
+    if (!room.settings.voiceCall) {
+      for (const s of room.seats) s.hostMuted = false;
+    }
     normalizeSeatSlots(room.seats, room.settings.roomSize);
+    room.lastActiveAt = Date.now();
+    return room;
+  }
+
+  function setHostMuted(socketId, targetId, muted) {
+    const found = getRoomBySocket(socketId);
+    if (!found) return null;
+    const { room, playerId } = found;
+    if (room.hostId !== playerId || !room.settings?.voiceCall) return null;
+    if (!targetId || targetId === playerId) return null;
+    const seat = room.seats.find((s) => s.id === targetId);
+    if (!seat) return null;
+    const nextMuted = Boolean(muted);
+    if (Boolean(seat.hostMuted) === nextMuted) return room;
+    seat.hostMuted = nextMuted;
     room.lastActiveAt = Date.now();
     return room;
   }
@@ -716,6 +739,7 @@ export function createRoomManager({
     removePlayerFromRoom,
     disconnectPlayer,
     updateSettings,
+    setHostMuted,
     updateProfile,
     kickPlayer,
     markPlayerKicked,

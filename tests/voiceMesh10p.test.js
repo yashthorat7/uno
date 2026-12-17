@@ -1,0 +1,463 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createPeerHealthMonitor } from '../client/src/net/voice/peerHealth.js';
+import { createPeerMesh } from '../client/src/net/voice/peerMesh.js';
+
+function createNetworkSimulator({ playerIds, withMicIds = new Set(), dropRule = null }) {
+  const nodes = new Map();
+  let nextStreamId = 1;
+
+  class MockMediaStream {
+    constructor(tracks = []) {
+      this.id = `stream_${nextStreamId++}`;
+      this._tracks = tracks;
+    }
+    getTracks() {
+      return this._tracks;
+    }
+    getAudioTracks() {
+      return this._tracks.filter((t) => t.kind === 'audio');
+    }
+  }
+
+  class MockAudioElement {
+    constructor() {
+      this.autoplay = false;
+      this.playsInline = false;
+      this.volume = 1;
+      this.muted = false;
+      this.paused = false;
+      this.srcObject = null;
+      this.style = {};
+    }
+    setAttribute() {}
+    remove() {}
+    async play() {
+      this.paused = false;
+    }
+  }
+
+  vi.stubGlobal('MediaStream', MockMediaStream);
+  vi.stubGlobal('document', {
+    body: { appendChild: vi.fn() },
+    createElement: () => new MockAudioElement(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    hidden: false
+  });
+
+  class SimPeerConnection {
+    constructor(ownerId, peerId) {
+      this.ownerId = ownerId;
+      this.peerId = peerId;
+      this.signalingState = 'stable';
+      this.iceConnectionState = 'new';
+      this.connectionState = 'new';
+      this.localDescription = null;
+      this.remoteDescription = null;
+      this.transceivers = [];
+      this.closed = false;
+      this._iceGen = 1;
+    }
+
+    _ensureTransceiver(direction = 'sendrecv', track = null) {
+      if (this.transceivers.length === 0) {
+        const sender = {
+          track,
+          replaceTrack: async (next) => {
+            sender.track = next;
+          },
+          setStreams: () => {},
+          getParameters: () => ({ encodings: [{}] }),
+          setParameters: async () => {}
+        };
+        const receiver = {
+          track: { kind: 'audio', id: `rx_${this.ownerId}_${this.peerId}` }
+        };
+        this.transceivers.push({
+          direction,
+          currentDirection: direction,
+          sender,
+          receiver
+        });
+      } else {
+        this.transceivers[0].direction = direction;
+        if (track) this.transceivers[0].sender.track = track;
+      }
+      return this.transceivers[0];
+    }
+
+    addTrack(track) {
+      const t = this._ensureTransceiver('sendrecv', track);
+      queueMicrotask(() => this.onnegotiationneeded?.());
+      return t.sender;
+    }
+
+    addTransceiver(kind, opts) {
+      const t = this._ensureTransceiver(opts?.direction || 'recvonly', null);
+      queueMicrotask(() => this.onnegotiationneeded?.());
+      return t;
+    }
+
+    getTransceivers() {
+      return this.transceivers;
+    }
+
+    async createOffer(opts = {}) {
+      if (opts.iceRestart) this._iceGen += 1;
+      if (this.transceivers.length === 0) this._ensureTransceiver('recvonly', null);
+      const t = this.transceivers[0];
+      return {
+        type: 'offer',
+        sdp: `v=0\r\nm=audio 9\r\na=rtpmap:111 opus/48000/2\r\na=dir:${t.direction}\r\na=ice:${this._iceGen}`
+      };
+    }
+
+    async createAnswer() {
+      const t = this._ensureTransceiver(this.transceivers[0]?.direction || 'recvonly', this.transceivers[0]?.sender.track || null);
+      return {
+        type: 'answer',
+        sdp: `v=0\r\nm=audio 9\r\na=rtpmap:111 opus/48000/2\r\na=dir:${t.direction}\r\na=ice:${this._iceGen}`
+      };
+    }
+
+    async setLocalDescription(desc) {
+      if (desc?.type === 'rollback') {
+        this.signalingState = 'stable';
+        this.localDescription = null;
+        this.onsignalingstatechange?.();
+        return;
+      }
+      this.localDescription = desc;
+      this.signalingState = desc.type === 'offer' ? 'have-local-offer' : 'stable';
+      this.onsignalingstatechange?.();
+      queueMicrotask(() => {
+        if (!this.closed) {
+          this.onicecandidate?.({ candidate: { candidate: `cand:${this.ownerId}:${this._iceGen}` } });
+        }
+      });
+    }
+
+    async setRemoteDescription(desc) {
+      this.remoteDescription = desc;
+      const remoteDirMatch = desc.sdp?.match(/a=dir:(\w+)/);
+      const remoteDir = remoteDirMatch?.[1] || 'sendrecv';
+      const localHasTrack = Boolean(this.transceivers[0]?.sender.track);
+      const t = this._ensureTransceiver(localHasTrack ? 'sendrecv' : 'recvonly', this.transceivers[0]?.sender.track || null);
+
+      const remoteSends = remoteDir === 'sendrecv' || remoteDir === 'sendonly';
+      const localSends = Boolean(t.sender.track) && (t.direction === 'sendrecv' || t.direction === 'sendonly');
+      if (localSends && remoteSends) t.currentDirection = 'sendrecv';
+      else if (localSends) t.currentDirection = 'sendonly';
+      else if (remoteSends) t.currentDirection = 'recvonly';
+      else t.currentDirection = 'inactive';
+
+      this.signalingState = desc.type === 'offer' ? 'have-remote-offer' : 'stable';
+      this.onsignalingstatechange?.();
+
+      if (!this._deliveredTrack && (remoteSends || desc.type === 'answer' || desc.type === 'offer')) {
+        this._deliveredTrack = true;
+        const remoteStream = new MockMediaStream([t.receiver.track]);
+        queueMicrotask(() => {
+          if (!this.closed) {
+            this.ontrack?.({ track: t.receiver.track, streams: [remoteStream] });
+          }
+        });
+      }
+    }
+
+    async addIceCandidate() {
+      if (!this.remoteDescription) throw new Error('missing remoteDescription');
+      this.iceConnectionState = 'connected';
+      this.connectionState = 'connected';
+      this.oniceconnectionstatechange?.();
+      this.onconnectionstatechange?.();
+    }
+
+    restartIce() {
+      this._iceGen += 1;
+      queueMicrotask(() => this.onnegotiationneeded?.());
+    }
+
+    close() {
+      this.closed = true;
+      this.iceConnectionState = 'closed';
+      this.connectionState = 'closed';
+    }
+  }
+
+  let activeOwner = null;
+  vi.stubGlobal(
+    'RTCPeerConnection',
+    class {
+      constructor() {
+        return new SimPeerConnection(activeOwner, '?');
+      }
+    }
+  );
+
+  for (const id of playerIds) {
+    const track = withMicIds.has(id)
+      ? { kind: 'audio', readyState: 'live', enabled: true, stop: vi.fn() }
+      : null;
+    const stream = track ? new MockMediaStream([track]) : null;
+    let currentTrack = track;
+    let currentStream = stream;
+
+    let meshRef;
+    let healthRef;
+
+    const emitSignal = (targetId, payload) => {
+      if (dropRule && dropRule({ from: id, to: targetId, payload })) return;
+      const target = nodes.get(targetId);
+      if (!target) return;
+      queueMicrotask(() => {
+        activeOwner = targetId;
+        void target.mesh.handleSignal({ senderId: id, ...payload });
+      });
+    };
+
+    // patch micStream getters dynamically per node invocation via wrapper
+    meshRef = createPeerMesh({
+      emitSignal,
+      getIceConfig: () => ({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }),
+      getSessionIds: () => ({ activeRoomCode: 'ROOM10', myPlayerId: id }),
+      isPeerHostMuted: () => false
+    });
+
+    const originalSync = meshRef.syncPeers;
+    meshRef.syncPeers = (peers, epochs) => {
+      activeOwner = id;
+      return originalSync(peers, epochs);
+    };
+    const originalHandle = meshRef.handleSignal;
+    meshRef.handleSignal = (msg) => {
+      activeOwner = id;
+      return originalHandle(msg);
+    };
+    const originalRebuild = meshRef.rebuildPeer;
+    meshRef.rebuildPeer = (peerId) => {
+      activeOwner = id;
+      return originalRebuild(peerId);
+    };
+    const originalRestart = meshRef.restartPeerIce;
+    meshRef.restartPeerIce = (peerId) => {
+      activeOwner = id;
+      return originalRestart(peerId);
+    };
+
+    const heartbeats = [];
+    const resets = [];
+    healthRef = createPeerHealthMonitor({
+      mesh: meshRef,
+      getLocalAudioTrack: () => currentTrack,
+      getLocalStream: () => currentStream,
+      isHostMutedSelf: () => false,
+      onEmitHeartbeat: (hb) => heartbeats.push(hb),
+      onEmitReset: (targetId) => {
+        resets.push(targetId);
+        const target = nodes.get(targetId);
+        if (target) target.mesh.rebuildPeer(id);
+      },
+      onEnsureAudioPlaying: () => {},
+      onStatesChange: () => {}
+    });
+
+    nodes.set(id, {
+      id,
+      mesh: meshRef,
+      health: healthRef,
+      heartbeats,
+      resets,
+      grantMic: async () => {
+        currentTrack = { kind: 'audio', readyState: 'live', enabled: true, stop: vi.fn() };
+        currentStream = new MockMediaStream([currentTrack]);
+        activeOwner = id;
+        await meshRef.attachLocalTrackToPeers(currentTrack, currentStream);
+      }
+    });
+  }
+
+  return { nodes };
+}
+
+describe('10-player WebRTC full mesh & fault tolerance', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('converges all 45 pairs (90 endpoints) in a 10-player mesh with mixed late mics', async () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `p_${String(i + 1).padStart(2, '0')}`);
+    // 5 start with mic, 5 start listen-only
+    const { nodes } = createNetworkSimulator({
+      playerIds: ids,
+      withMicIds: new Set(ids.slice(0, 5))
+    });
+
+    const epochs = Object.fromEntries(ids.map((id) => [id, 1]));
+    for (const node of nodes.values()) {
+      node.mesh.syncPeers(ids, epochs);
+    }
+
+    // wait for staggered 25ms offers + SDP/ICE microtasks
+    await new Promise((r) => setTimeout(r, 320));
+
+    // first 5 nodes finish non-blocking mic attach right after join
+    await Promise.all(ids.slice(0, 5).map((id) => nodes.get(id).grantMic()));
+    await new Promise((r) => setTimeout(r, 80));
+
+    for (const id of ids) {
+      const node = nodes.get(id);
+      expect(node.mesh.peers.size).toBe(9);
+      for (const peerId of ids) {
+        if (peerId === id) continue;
+        const entry = node.mesh.peers.get(peerId);
+        expect(entry.pc.iceConnectionState).toBe('connected');
+        expect(entry.pc.connectionState).toBe('connected');
+        expect(entry.hasRemoteTrack).toBe(true);
+      }
+    }
+
+    // late mics arrive for the other 5 players -> all 90 endpoints converge sendrecv
+    await Promise.all(ids.slice(5).map((id) => nodes.get(id).grantMic()));
+    await new Promise((r) => setTimeout(r, 120));
+
+    for (const id of ids) {
+      const node = nodes.get(id);
+      node.health.runCheck();
+      const lastHb = node.heartbeats.at(-1);
+      expect(lastHb.connectedPeerIds).toHaveLength(9);
+      for (const entry of node.mesh.peers.values()) {
+        expect(entry.pc.transceivers[0]?.currentDirection).toBe('sendrecv');
+      }
+    }
+
+    for (const node of nodes.values()) {
+      node.health.stop();
+      node.mesh.closeAll();
+    }
+  });
+
+  it('recovers a dropped initial offer, an epoch bump on reconnect, and repeated ICE failures via 4s monitor', async () => {
+    let dropInitialOffer = true;
+    const ids = ['p_1', 'p_2', 'p_3', 'p_4', 'p_5', 'p_6'];
+    const { nodes } = createNetworkSimulator({
+      playerIds: ids,
+      withMicIds: new Set(ids),
+      dropRule: ({ from, to, payload }) => {
+        if (dropInitialOffer && from === 'p_1' && to === 'p_4' && payload?.description?.type === 'offer') {
+          dropInitialOffer = false;
+          return true;
+        }
+        return false;
+      }
+    });
+
+    const epochs = Object.fromEntries(ids.map((id) => [id, 1]));
+    for (const node of nodes.values()) {
+      node.mesh.syncPeers(ids, epochs);
+    }
+
+    // wait past OFFER_FALLBACK_MS (1500ms) + glare resend (250ms) -> p_4 & p_1 connect
+    await new Promise((r) => setTimeout(r, 2000));
+
+    expect(nodes.get('p_4').mesh.peers.get('p_1').pc.iceConnectionState).toBe('connected');
+    expect(nodes.get('p_1').mesh.peers.get('p_4').pc.iceConnectionState).toBe('connected');
+
+    // simulate p_4 reconnecting -> server bumps p_4 epoch to 2 while p_4 still holds old PCs
+    const oldPcOnP4 = nodes.get('p_4').mesh.peers.get('p_2').pc;
+    for (const id of ids) {
+      if (id === 'p_4') continue;
+      nodes.get(id).mesh.syncPeers(ids.filter((x) => x !== 'p_4'), epochs);
+    }
+    epochs.p_4 = 2;
+    for (const node of nodes.values()) {
+      node.mesh.syncPeers(ids, epochs);
+    }
+    await new Promise((r) => setTimeout(r, 180));
+
+    expect(nodes.get('p_4').mesh.peers.get('p_2').pc).not.toBe(oldPcOnP4);
+    expect(nodes.get('p_4').mesh.peers.get('p_2').pc.iceConnectionState).toBe('connected');
+    expect(nodes.get('p_2').mesh.peers.get('p_4').pc.iceConnectionState).toBe('connected');
+
+    // simulate 3 consecutive ICE failures on (p_2, p_6) -> escalates to full rebuild + VOICE_RESET
+    const brokenEntry = nodes.get('p_2').mesh.peers.get('p_6');
+    const brokenPc = brokenEntry.pc;
+    brokenEntry.recoveryAttempts = 2;
+    brokenPc.iceConnectionState = 'failed';
+    brokenPc.connectionState = 'failed';
+    brokenPc.oniceconnectionstatechange?.();
+
+    await new Promise((r) => setTimeout(r, 120));
+    expect(nodes.get('p_2').mesh.peers.get('p_6').pc).not.toBe(brokenPc);
+    expect(nodes.get('p_2').mesh.peers.get('p_6').pc.iceConnectionState).toBe('connected');
+
+    for (const node of nodes.values()) {
+      node.health.stop();
+      node.mesh.closeAll();
+    }
+  });
+
+  it('keeps underlying handshake and 4s healing active while speaker or peer is muted, and resolves simultaneous glare', async () => {
+    const ids = ['p_a', 'p_b', 'p_c'];
+    let speakerMuted = true;
+    const mutedPeers = { p_b: true };
+
+    const { nodes } = createNetworkSimulator({
+      playerIds: ids,
+      withMicIds: new Set(ids)
+    });
+
+    const epochs = { p_a: 1, p_b: 1, p_c: 1 };
+    for (const node of nodes.values()) {
+      node.mesh.syncPeers(ids, epochs);
+    }
+    await new Promise((r) => setTimeout(r, 140));
+
+    // simulate local speaker/peer suppression on p_a's audio elements
+    for (const [peerId, entry] of nodes.get('p_a').mesh.peers) {
+      if (entry.audioEl) {
+        entry.audioEl.muted = Boolean(speakerMuted || mutedPeers[peerId]);
+      }
+    }
+
+    // force p_a <-> p_b disconnect and heal via health monitor while muted
+    const ab = nodes.get('p_a').mesh.peers.get('p_b');
+    ab.pc.iceConnectionState = 'failed';
+    ab.pc.connectionState = 'failed';
+    ab.recoveryAttempts = 2;
+    ab.pc.oniceconnectionstatechange?.();
+
+    await new Promise((r) => setTimeout(r, 140));
+    expect(nodes.get('p_a').mesh.peers.get('p_b').pc.iceConnectionState).toBe('connected');
+    expect(nodes.get('p_a').mesh.peers.get('p_b').hasRemoteTrack).toBe(true);
+
+    // simultaneous glare: both p_a and p_c send concurrent offers + early candidate
+    const ac = nodes.get('p_a').mesh.peers.get('p_c');
+    const ca = nodes.get('p_c').mesh.peers.get('p_a');
+    await Promise.all([
+      nodes.get('p_a').mesh.handleSignal({
+        senderId: 'p_c',
+        description: { type: 'offer', sdp: 'v=0\r\nm=audio 9\r\na=rtpmap:111 opus/48000/2\r\na=dir:sendrecv' }
+      }),
+      nodes.get('p_c').mesh.handleSignal({
+        senderId: 'p_a',
+        description: { type: 'offer', sdp: 'v=0\r\nm=audio 9\r\na=rtpmap:111 opus/48000/2\r\na=dir:sendrecv' }
+      }),
+      nodes.get('p_a').mesh.handleSignal({
+        senderId: 'p_c',
+        candidate: { candidate: 'cand:glare' }
+      })
+    ]);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(ac.pc.signalingState).toBe('stable');
+    expect(ca.pc.signalingState).toBe('stable');
+    expect(ac.pc.iceConnectionState).toBe('connected');
+    expect(ca.pc.iceConnectionState).toBe('connected');
+
+    for (const node of nodes.values()) {
+      node.health.stop();
+      node.mesh.closeAll();
+    }
+  });
+});

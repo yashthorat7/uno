@@ -17,6 +17,7 @@ export function LobbySeatOverlay({
   ptrSessionRef,
   toggleMute,
   togglePeerMute,
+  toggleHostMute,
   kickPlayer,
   onOpenClothes
 }) {
@@ -62,8 +63,16 @@ export function LobbySeatOverlay({
         }
 
         const isMe = seat.id === myId;
-        const muted = Boolean(voiceCall) && (isMe ? voice.muted : Boolean(voice.mutedPeers?.[seat.id]));
+        const hostMuted = Boolean(seat.hostMuted || voice.hostMutedIds?.[seat.id]);
+        const muted =
+          Boolean(voiceCall) &&
+          (hostMuted || (isMe ? voice.muted : Boolean(voice.mutedPeers?.[seat.id])));
+        const peerStatus = voiceCall && !isMe ? voice.peerStates?.[seat.id] : null;
+        const peerDegraded =
+          seat.connected !== false &&
+          (peerStatus === 'connecting' || peerStatus === 'reconnecting');
         const speaking = Boolean(voiceCall && voice.speakers[seat.id] && !muted);
+        const muteLocked = Boolean(hostMuted && (isMe || !isHost));
         const isSelected = selectedId === seat.id && !dragState;
         const inwardDist = Math.max(48, layout.r - layout.hitSize * 0.56 - 18);
         let popX = Math.min(layout.w - 54, Math.max(54, layout.cx + inwardDist * pt.cos));
@@ -144,9 +153,15 @@ export function LobbySeatOverlay({
                 } ${muted || seat.connected === false ? 'text-[#1E202B]/45' : 'text-[#1E202B]'}`}
               >
                 <span>{seat.name}</span>
+                {peerDegraded && (
+                  <span
+                    className="w-1.5 h-1.5 rounded-full bg-[#F7B500] animate-pulse"
+                    aria-hidden="true"
+                  />
+                )}
                 {muted && (
                   <span className="text-[#1E202B]/45">
-                    {isMe ? (
+                    {isMe || hostMuted ? (
                       <MicIcon muted className="w-3.5 h-3.5" />
                     ) : (
                       <SoundIcon muted className="w-3.5 h-3.5" />
@@ -168,9 +183,12 @@ export function LobbySeatOverlay({
                 {voiceCall && (
                   <button
                     type="button"
+                    disabled={muteLocked}
                     onClick={() => {
+                      if (muteLocked) return;
                       tapHaptic(6);
                       if (isMe) toggleMute();
+                      else if (isHost) toggleHostMute?.(seat.id);
                       else togglePeerMute(seat.id);
                     }}
                     aria-label={
@@ -182,11 +200,15 @@ export function LobbySeatOverlay({
                           ? `Unmute ${seat.name}`
                           : `Mute ${seat.name}`
                     }
-                    className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-colors ${
-                      muted ? 'bg-[#F2F4F9] text-[#1E202B]/45' : 'bg-[#F2F4F9] text-[#1E202B]'
+                    className={`w-9 h-9 rounded-full flex items-center justify-center outline-none transition-colors ${
+                      muteLocked
+                        ? 'bg-[#F2F4F9] text-[#1E202B]/30 cursor-not-allowed'
+                        : muted
+                          ? 'bg-[#F2F4F9] text-[#1E202B]/45 cursor-pointer active:scale-90'
+                          : 'bg-[#F2F4F9] text-[#1E202B] cursor-pointer active:scale-90'
                     }`}
                   >
-                    {isMe ? (
+                    {isMe || isHost || hostMuted ? (
                       <MicIcon muted={muted} className="w-[18px] h-[18px]" />
                     ) : (
                       <SoundIcon muted={muted} className="w-[18px] h-[18px]" />

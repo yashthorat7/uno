@@ -7,89 +7,72 @@ import {
   removePendingAudio
 } from './audioVad.js';
 import { getLocalAudioTrack, getLocalStream } from './micStream.js';
+import { tuneOpusSdp, tuneVoiceSender } from './sdpTuning.js';
+
+export { tuneOpusSdp };
 
 const OFFER_FALLBACK_MS = 1500;
-const ICE_DISCONNECT_RESTART_MS = 3000;
-const VOICE_MAX_BITRATE = 32000;
+const GLARE_LOST_OFFER_RESEND_MS = 250;
+const ICE_DISCONNECT_RESTART_MS = 2500;
+const OFFER_STAGGER_MS = 25;
 
-export function tuneOpusSdp(desc) {
-  const sdp = desc?.sdp;
-  if (!sdp || !sdp.includes('opus/48000')) return desc;
-  const match = sdp.match(/a=rtpmap:(\d+)\s+opus\/48000/i);
-  if (!match) return desc;
-  const pt = match[1];
-  const fmtpRe = new RegExp(`(a=fmtp:${pt}\\s+)([^\\r\\n]+)`, 'i');
-  let nextSdp = sdp;
-  if (fmtpRe.test(sdp)) {
-    nextSdp = sdp.replace(fmtpRe, (_, prefix, params) => {
-      const additions = [];
-      if (!/minptime=/.test(params)) additions.push('minptime=10');
-      if (!/useinbandfec=/.test(params)) additions.push('useinbandfec=1');
-      if (!/usedtx=1/.test(params)) additions.push('usedtx=1');
-      if (!/stereo=/.test(params)) additions.push('stereo=0');
-      if (!/sprop-stereo=/.test(params)) additions.push('sprop-stereo=0');
-      if (!/maxaveragebitrate=/.test(params)) additions.push(`maxaveragebitrate=${VOICE_MAX_BITRATE}`);
-      return additions.length ? `${prefix}${params};${additions.join(';')}` : `${prefix}${params}`;
-    });
-  } else {
-    nextSdp = sdp.replace(
-      match[0],
-      `${match[0]}\r\na=fmtp:${pt} minptime=10;useinbandfec=1;usedtx=1;stereo=0;sprop-stereo=0;maxaveragebitrate=${VOICE_MAX_BITRATE}`
-    );
-  }
-  return { type: desc.type, sdp: nextSdp };
-}
-
-function tuneVoiceSender(sender) {
-  if (!sender || typeof sender.getParameters !== 'function' || typeof sender.setParameters !== 'function') {
-    return;
-  }
-  try {
-    const params = sender.getParameters();
-    if (!params) return;
-    if (!Array.isArray(params.encodings) || params.encodings.length === 0) {
-      params.encodings = [{}];
-    }
-    params.encodings[0].maxBitrate = VOICE_MAX_BITRATE;
-    params.encodings[0].priority = 'high';
-    params.encodings[0].networkPriority = 'high';
-    Promise.resolve(sender.setParameters(params)).catch(() => {});
-  } catch {
-    // ignore unsupported sender tuning parameters
-  }
-}
-
-function tuneVoiceReceiver(receiver) {
-  if (!receiver || typeof receiver !== 'object') return;
-  try {
-    if ('playoutDelayHint' in receiver) receiver.playoutDelayHint = 0;
-    if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = 0;
-  } catch {
-    // ignore read-only receiver timing properties
-  }
-}
-
-export function createPeerMesh({ emitSignal, getIceConfig, getSessionIds }) {
+export function createPeerMesh({
+  emitSignal,
+  getIceConfig,
+  getSessionIds,
+  isPeerHostMuted,
+  onPeerStateChange
+}) {
   const peers = new Map();
+  const knownEpochs = new Map();
+  let myEpoch = null;
+
+  function enqueuePeerOp(peerId, entry, task) {
+    entry.opChain = entry.opChain.then(async () => {
+      if (peers.get(peerId) !== entry) return;
+      await task();
+    }, async () => {
+      if (peers.get(peerId) !== entry) return;
+      await task();
+    });
+    return entry.opChain;
+  }
 
   function clearPeerTimers(entry) {
     if (entry.offerFallbackTimer) {
       clearTimeout(entry.offerFallbackTimer);
       entry.offerFallbackTimer = null;
     }
+    if (entry.offerStaggerTimer) {
+      clearTimeout(entry.offerStaggerTimer);
+      entry.offerStaggerTimer = null;
+    }
     if (entry.iceRestartTimer) {
       clearTimeout(entry.iceRestartTimer);
       entry.iceRestartTimer = null;
     }
+    if (entry.glareResendTimer) {
+      clearTimeout(entry.glareResendTimer);
+      entry.glareResendTimer = null;
+    }
   }
 
-  function closePeer(peerId) {
+  function notifyState(peerId, entry) {
+    onPeerStateChange?.(peerId, entry);
+  }
+
+  function closePeer(peerId, { keepEpoch = false } = {}) {
+    if (!keepEpoch) knownEpochs.delete(peerId);
     const entry = peers.get(peerId);
     if (!entry) return;
     peers.delete(peerId);
     clearPeerSpeaking(peerId);
     clearPeerTimers(entry);
     detachAnalyser(entry.vad);
+    if (entry.remoteTrack && entry.remoteTrack.onunmute === entry.onRemoteTrackUnmute) {
+      entry.remoteTrack.onunmute = null;
+    }
+    entry.remoteTrack = null;
     if (entry.audioEl) {
       removePendingAudio(entry.audioEl);
       entry.audioEl.srcObject = null;
@@ -97,8 +80,10 @@ export function createPeerMesh({ emitSignal, getIceConfig, getSessionIds }) {
     }
     try {
       entry.pc.onnegotiationneeded = null;
+      entry.pc.onsignalingstatechange = null;
       entry.pc.onicecandidate = null;
       entry.pc.oniceconnectionstatechange = null;
+      entry.pc.onconnectionstatechange = null;
       entry.pc.ontrack = null;
       entry.pc.close();
     } catch {
@@ -118,39 +103,120 @@ export function createPeerMesh({ emitSignal, getIceConfig, getSessionIds }) {
     }
   }
 
-  async function sendOffer(peerId, entry) {
+  async function createAndSetLocalDescription(pc, type, { iceRestart = false } = {}) {
+    if (type === 'offer' && typeof pc.createOffer === 'function') {
+      const raw = await pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
+      const tuned = tuneOpusSdp(raw);
+      try {
+        await pc.setLocalDescription(tuned);
+        return tuned;
+      } catch {
+        await pc.setLocalDescription(raw);
+        return raw;
+      }
+    }
+    if (type === 'answer' && typeof pc.createAnswer === 'function') {
+      const raw = await pc.createAnswer();
+      const tuned = tuneOpusSdp(raw);
+      try {
+        await pc.setLocalDescription(tuned);
+        return tuned;
+      } catch {
+        await pc.setLocalDescription(raw);
+        return raw;
+      }
+    }
+    await pc.setLocalDescription();
+    return tuneOpusSdp(pc.localDescription);
+  }
+
+  async function performOffer(peerId, entry, { iceRestart = false } = {}) {
     const { pc } = entry;
-    if (!peers.has(peerId) || entry.makingOffer || pc.signalingState !== 'stable') return;
+    if (peers.get(peerId) !== entry) return;
+    if (entry.offerStaggerTimer) {
+      clearTimeout(entry.offerStaggerTimer);
+      entry.offerStaggerTimer = null;
+    }
+    if (entry.offerFallbackTimer) {
+      clearTimeout(entry.offerFallbackTimer);
+      entry.offerFallbackTimer = null;
+    }
+    if (entry.makingOffer || pc.signalingState !== 'stable') {
+      entry.needsNegotiation = true;
+      if (iceRestart) entry.needsIceRestart = true;
+      return;
+    }
     try {
       entry.makingOffer = true;
-      await pc.setLocalDescription();
-      emitSignal(peerId, { description: tuneOpusSdp(pc.localDescription) });
+      entry.needsNegotiation = false;
+      const wantIceRestart = iceRestart || entry.needsIceRestart;
+      entry.needsIceRestart = false;
+      const desc = await createAndSetLocalDescription(pc, 'offer', { iceRestart: wantIceRestart });
+      if (peers.get(peerId) === entry && desc) {
+        emitSignal(peerId, { description: desc });
+      }
     } catch {
-      // ignore aborted negotiation during teardown
+      entry.needsNegotiation = true;
     } finally {
       entry.makingOffer = false;
     }
   }
 
-  function createPeerEntry(peerId, { fromOffer = false } = {}) {
+  function sendOffer(peerId, entry, opts) {
+    return enqueuePeerOp(peerId, entry, () => performOffer(peerId, entry, opts));
+  }
+
+  function armOfferFallback(peerId, entry) {
+    if (entry.offerFallbackTimer || entry.pc.remoteDescription) return;
+    entry.offerFallbackTimer = setTimeout(() => {
+      entry.offerFallbackTimer = null;
+      if (peers.get(peerId) !== entry) return;
+      const { pc } = entry;
+      if (!pc.remoteDescription && pc.signalingState === 'stable') {
+        if (!getLocalAudioTrack() && pc.getTransceivers?.().length === 0) {
+          pc.addTransceiver('audio', { direction: 'recvonly' });
+        }
+        void sendOffer(peerId, entry);
+      }
+    }, OFFER_FALLBACK_MS);
+  }
+
+  function createPeerEntry(peerId, { fromOffer = false, epoch = null, offerDelayMs = 0 } = {}) {
     if (peers.has(peerId)) return peers.get(peerId);
 
     const { myPlayerId } = getSessionIds();
     const pc = new RTCPeerConnection(getIceConfig() || undefined);
-    const isOfferer = String(myPlayerId || '').localeCompare(peerId) < 0;
+    // code-unit comparison keeps offerer tie-break identical across OS locales
+    const isOfferer = String(myPlayerId || '') < String(peerId);
+    const resolvedEpoch = epoch ?? knownEpochs.get(peerId) ?? null;
+    if (resolvedEpoch !== null) knownEpochs.set(peerId, resolvedEpoch);
+
+    const now = Date.now();
     const entry = {
       pc,
+      epoch: resolvedEpoch,
       isOfferer,
       isPolite: !isOfferer,
       makingOffer: false,
       ignoreOffer: false,
       isSettingRemoteAnswerPending: false,
-      iceRestarted: false,
+      needsNegotiation: false,
+      needsIceRestart: false,
+      hasRemoteTrack: false,
+      recoveryAttempts: 0,
+      createdAt: now,
+      lastRecoveryAt: 0,
+      lastConnectedAt: 0,
       pendingCandidates: [],
       offerFallbackTimer: null,
+      offerStaggerTimer: null,
       iceRestartTimer: null,
+      glareResendTimer: null,
       audioEl: null,
-      vad: null
+      remoteTrack: null,
+      onRemoteTrackUnmute: null,
+      vad: null,
+      opChain: Promise.resolve()
     };
     peers.set(peerId, entry);
 
@@ -162,185 +228,311 @@ export function createPeerMesh({ emitSignal, getIceConfig, getSessionIds }) {
       pc.addTransceiver('audio', { direction: 'recvonly' });
     }
 
+    if (!isOfferer && !fromOffer) {
+      armOfferFallback(peerId, entry);
+    }
+
     pc.onicecandidate = ({ candidate }) => {
-      if (candidate) emitSignal(peerId, { candidate });
+      if (!candidate || peers.get(peerId) !== entry) return;
+      const serialized = typeof candidate.toJSON === 'function' ? candidate.toJSON() : candidate;
+      emitSignal(peerId, { candidate: serialized });
     };
 
-    pc.onnegotiationneeded = async () => {
-      // deterministic offerer initiates to prevent glare
+    pc.onnegotiationneeded = () => {
+      if (peers.get(peerId) !== entry) return;
       if (!entry.isOfferer && !pc.remoteDescription) {
-        if (!entry.offerFallbackTimer) {
-          entry.offerFallbackTimer = setTimeout(() => {
-            entry.offerFallbackTimer = null;
+        armOfferFallback(peerId, entry);
+        return;
+      }
+      if (offerDelayMs > 0 && !pc.remoteDescription && !entry.offerStaggerTimer) {
+        entry.offerStaggerTimer = setTimeout(() => {
+          entry.offerStaggerTimer = null;
+          if (
+            peers.get(peerId) === entry &&
+            !pc.remoteDescription &&
+            pc.signalingState === 'stable' &&
+            !pc.localDescription
+          ) {
+            void sendOffer(peerId, entry);
+          }
+        }, offerDelayMs);
+        return;
+      }
+      void sendOffer(peerId, entry);
+    };
+
+    pc.onsignalingstatechange = () => {
+      if (peers.get(peerId) !== entry) return;
+      if (pc.signalingState === 'stable' && (entry.needsNegotiation || entry.needsIceRestart)) {
+        const iceRestart = entry.needsIceRestart;
+        void sendOffer(peerId, entry, { iceRestart });
+      }
+    };
+
+    const handleConnectionShift = () => {
+      if (peers.get(peerId) !== entry) return;
+      const state = pc.iceConnectionState;
+      const conn = pc.connectionState;
+      if (state === 'failed' || conn === 'failed') {
+        entry.lastRecoveryAt = Date.now();
+        entry.recoveryAttempts += 1;
+        if (entry.recoveryAttempts >= 3) {
+          rebuildPeer(peerId);
+        } else {
+          void restartPeerIce(peerId);
+        }
+        notifyState(peerId, entry);
+        return;
+      }
+      if (state === 'disconnected' || conn === 'disconnected') {
+        if (!entry.iceRestartTimer) {
+          entry.iceRestartTimer = setTimeout(() => {
+            entry.iceRestartTimer = null;
             if (
               peers.get(peerId) === entry &&
-              !pc.remoteDescription &&
-              pc.signalingState === 'stable'
+              (pc.iceConnectionState === 'disconnected' || pc.connectionState === 'disconnected')
             ) {
-              if (!getLocalAudioTrack() && pc.getTransceivers?.().length === 0) {
-                pc.addTransceiver('audio', { direction: 'recvonly' });
-              }
-              sendOffer(peerId, entry);
+              entry.lastRecoveryAt = Date.now();
+              entry.recoveryAttempts += 1;
+              void restartPeerIce(peerId);
             }
-          }, OFFER_FALLBACK_MS);
+          }, ICE_DISCONNECT_RESTART_MS);
         }
+        notifyState(peerId, entry);
         return;
       }
-      await sendOffer(peerId, entry);
-    };
-
-    pc.oniceconnectionstatechange = () => {
-      const state = pc.iceConnectionState;
-      if (state === 'failed' && !entry.iceRestarted) {
-        entry.iceRestarted = true;
-        pc.restartIce?.();
-        return;
-      }
-      if (state === 'disconnected' && !entry.iceRestartTimer) {
-        entry.iceRestartTimer = setTimeout(() => {
-          entry.iceRestartTimer = null;
-          if (peers.get(peerId) === entry && pc.iceConnectionState === 'disconnected') {
-            entry.iceRestarted = true;
-            pc.restartIce?.();
-          }
-        }, ICE_DISCONNECT_RESTART_MS);
-        return;
-      }
-      if (state === 'connected' || state === 'completed') {
-        entry.iceRestarted = false;
+      if ((state === 'connected' || state === 'completed') && (!conn || conn === 'connected')) {
+        entry.recoveryAttempts = 0;
+        entry.lastConnectedAt = Date.now();
         if (entry.iceRestartTimer) {
           clearTimeout(entry.iceRestartTimer);
           entry.iceRestartTimer = null;
         }
       }
+      notifyState(peerId, entry);
     };
 
+    pc.oniceconnectionstatechange = handleConnectionShift;
+    pc.onconnectionstatechange = handleConnectionShift;
+
     pc.ontrack = (event) => {
-      tuneVoiceReceiver(event.receiver);
+      if (peers.get(peerId) !== entry) return;
+      entry.hasRemoteTrack = true;
       const stream = event.streams?.[0] || new MediaStream([event.track]);
       if (!entry.audioEl) {
         const el = document.createElement('audio');
         el.autoplay = true;
+        el.playsInline = true;
         el.volume = 1;
+        el.muted = Boolean(isPeerHostMuted?.(peerId));
         el.setAttribute('playsinline', '');
         el.style.display = 'none';
         document.body.appendChild(el);
         entry.audioEl = el;
       }
+      applyAudioSuppression(peers);
       if (entry.audioEl.srcObject !== stream) {
         entry.audioEl.srcObject = stream;
       }
-      applyAudioSuppression(peers);
       playAudioElement(entry.audioEl);
 
       if (event.track) {
-        event.track.onunmute = () => {
-          if (entry.audioEl?.paused) playAudioElement(entry.audioEl);
+        if (entry.remoteTrack && entry.remoteTrack.onunmute === entry.onRemoteTrackUnmute) {
+          entry.remoteTrack.onunmute = null;
+        }
+        entry.remoteTrack = event.track;
+        entry.onRemoteTrackUnmute = () => {
+          if (peers.get(peerId) === entry && entry.audioEl?.paused) {
+            playAudioElement(entry.audioEl);
+          }
         };
+        event.track.onunmute = entry.onRemoteTrackUnmute;
       }
 
       detachAnalyser(entry.vad);
       entry.vad = attachStreamAnalyser(stream);
+      notifyState(peerId, entry);
     };
 
+    notifyState(peerId, entry);
     return entry;
   }
 
-  function syncPeers(peerList) {
+  function syncPeers(peerList, epochs = null) {
     const { activeRoomCode, myPlayerId } = getSessionIds();
     if (!activeRoomCode || !myPlayerId) return;
+    const nextMyEpoch = epochs?.[myPlayerId];
+    if (nextMyEpoch !== undefined && nextMyEpoch !== null) {
+      if (myEpoch !== null && myEpoch !== nextMyEpoch) {
+        for (const peerId of Array.from(peers.keys())) {
+          closePeer(peerId);
+        }
+      }
+      myEpoch = nextMyEpoch;
+    }
     const desired = new Set((peerList || []).filter((id) => id && id !== myPlayerId));
     for (const peerId of Array.from(peers.keys())) {
-      if (!desired.has(peerId)) closePeer(peerId);
+      if (!desired.has(peerId)) {
+        closePeer(peerId);
+        continue;
+      }
+      const nextEpoch = epochs?.[peerId];
+      const curEpoch = peers.get(peerId)?.epoch;
+      if (nextEpoch !== undefined && nextEpoch !== null && curEpoch !== null && curEpoch !== nextEpoch) {
+        closePeer(peerId);
+      }
     }
+    let offerIdx = 0;
     for (const peerId of desired) {
-      if (!peers.has(peerId)) createPeerEntry(peerId);
+      const nextEpoch = epochs?.[peerId] ?? null;
+      if (nextEpoch !== null) knownEpochs.set(peerId, nextEpoch);
+      if (!peers.has(peerId)) {
+        const isOfferer = String(myPlayerId || '') < String(peerId);
+        const offerDelayMs = isOfferer ? offerIdx * OFFER_STAGGER_MS : 0;
+        if (isOfferer) offerIdx += 1;
+        createPeerEntry(peerId, { epoch: nextEpoch, offerDelayMs });
+      }
     }
   }
 
-  async function handleSignal({ senderId, description, candidate } = {}) {
+  function rebuildPeer(peerId) {
     const { activeRoomCode, myPlayerId } = getSessionIds();
-    if (!activeRoomCode || !senderId || senderId === myPlayerId) return;
-    const entry = createPeerEntry(senderId, { fromOffer: description?.type === 'offer' });
-    const { pc } = entry;
+    if (!activeRoomCode || !myPlayerId || !peerId || peerId === myPlayerId) return null;
+    const prevEpoch = peers.get(peerId)?.epoch ?? knownEpochs.get(peerId) ?? null;
+    closePeer(peerId, { keepEpoch: true });
+    return createPeerEntry(peerId, { epoch: prevEpoch });
+  }
 
-    if (description) {
-      try {
-        const readyForOffer =
-          !entry.makingOffer &&
-          (pc.signalingState === 'stable' || entry.isSettingRemoteAnswerPending);
-        const offerCollision = description.type === 'offer' && !readyForOffer;
-        entry.ignoreOffer = !entry.isPolite && offerCollision;
-        if (entry.ignoreOffer) return;
-
-        if (entry.offerFallbackTimer) {
-          clearTimeout(entry.offerFallbackTimer);
-          entry.offerFallbackTimer = null;
-        }
-
-        if (offerCollision && pc.signalingState === 'have-local-offer') {
-          await pc.setLocalDescription({ type: 'rollback' });
-        }
-
-        entry.isSettingRemoteAnswerPending = description.type === 'answer';
-        try {
-          await pc.setRemoteDescription(tuneOpusSdp(description));
-        } finally {
-          entry.isSettingRemoteAnswerPending = false;
-        }
-
-        await flushPendingCandidates(entry);
-
-        if (description.type === 'offer') {
-          await pc.setLocalDescription();
-          emitSignal(senderId, { description: tuneOpusSdp(pc.localDescription) });
-        }
-      } catch {
-        // ignore stale SDP during peer departure
+  function restartPeerIce(peerId) {
+    const entry = peers.get(peerId);
+    if (!entry) return Promise.resolve();
+    return enqueuePeerOp(peerId, entry, async () => {
+      const { pc } = entry;
+      if (typeof pc.createOffer === 'function') {
+        await performOffer(peerId, entry, { iceRestart: true });
+      } else {
+        pc.restartIce?.();
       }
-      return;
-    }
+    });
+  }
 
-    if (candidate !== undefined) {
-      if (!pc.remoteDescription) {
-        if (!entry.ignoreOffer) entry.pendingCandidates.push(candidate);
+  function handleSignal({ senderId, description, candidate } = {}) {
+    const { activeRoomCode, myPlayerId } = getSessionIds();
+    if (!activeRoomCode || !senderId || senderId === myPlayerId) return Promise.resolve();
+    const entry = createPeerEntry(senderId, { fromOffer: description?.type === 'offer' });
+
+    return enqueuePeerOp(senderId, entry, async () => {
+      const { pc } = entry;
+      if (description) {
+        try {
+          const readyForOffer =
+            !entry.makingOffer &&
+            (pc.signalingState === 'stable' || entry.isSettingRemoteAnswerPending);
+          const offerCollision = description.type === 'offer' && !readyForOffer;
+          entry.ignoreOffer = !entry.isPolite && offerCollision;
+          if (entry.ignoreOffer) {
+            // if our initial offer was lost, re-send it once if peer still has not answered
+            if (pc.signalingState === 'have-local-offer' && pc.localDescription && !entry.glareResendTimer) {
+              entry.glareResendTimer = setTimeout(() => {
+                entry.glareResendTimer = null;
+                if (
+                  peers.get(senderId) === entry &&
+                  pc.signalingState === 'have-local-offer' &&
+                  !pc.remoteDescription &&
+                  pc.localDescription
+                ) {
+                  emitSignal(senderId, { description: pc.localDescription });
+                }
+              }, GLARE_LOST_OFFER_RESEND_MS);
+            }
+            return;
+          }
+
+          if (entry.offerFallbackTimer) {
+            clearTimeout(entry.offerFallbackTimer);
+            entry.offerFallbackTimer = null;
+          }
+          if (entry.offerStaggerTimer) {
+            clearTimeout(entry.offerStaggerTimer);
+            entry.offerStaggerTimer = null;
+          }
+
+          if (offerCollision && pc.signalingState === 'have-local-offer') {
+            await pc.setLocalDescription({ type: 'rollback' });
+          }
+
+          entry.isSettingRemoteAnswerPending = description.type === 'answer';
+          try {
+            await pc.setRemoteDescription(description);
+          } finally {
+            entry.isSettingRemoteAnswerPending = false;
+          }
+
+          await flushPendingCandidates(entry);
+
+          if (description.type === 'offer') {
+            const answer = await createAndSetLocalDescription(pc, 'answer');
+            if (peers.get(senderId) === entry && answer) {
+              emitSignal(senderId, { description: answer });
+            }
+          }
+        } catch {
+          entry.needsNegotiation = true;
+        }
         return;
       }
-      try {
-        await pc.addIceCandidate(candidate);
-      } catch {
-        // ignore late ICE on closed/ignored offers
+
+      if (candidate !== undefined) {
+        if (candidate && candidate.candidate === '') return;
+        if (!pc.remoteDescription) {
+          if (!entry.ignoreOffer && candidate) entry.pendingCandidates.push(candidate);
+          return;
+        }
+        try {
+          await pc.addIceCandidate(candidate);
+        } catch {
+          // ignore late ICE on closed or replaced offers
+        }
       }
-    }
+    });
   }
 
-  async function attachLocalTrackToPeers(track, stream) {
-    for (const [peerId, entry] of peers.entries()) {
-      const audioTransceiver = entry.pc
-        .getTransceivers?.()
-        .find((t) => t.receiver?.track?.kind === 'audio' || t.sender?.track?.kind === 'audio');
-      if (audioTransceiver) {
-        const needsRenegotiation =
-          audioTransceiver.direction !== 'sendrecv' && audioTransceiver.direction !== 'sendonly';
-        audioTransceiver.direction = 'sendrecv';
-        await audioTransceiver.sender.replaceTrack(track).catch(() => {});
-        if (stream && typeof audioTransceiver.sender.setStreams === 'function') {
-          audioTransceiver.sender.setStreams(stream);
-        }
-        tuneVoiceSender(audioTransceiver.sender);
-        if (needsRenegotiation && entry.pc.signalingState === 'stable') {
-          await sendOffer(peerId, entry);
-        }
-      } else if (stream) {
-        tuneVoiceSender(entry.pc.addTrack(track, stream));
-      }
-    }
+  function attachLocalTrackToPeers(track, stream) {
+    return Promise.all(
+      Array.from(peers.entries()).map(([peerId, entry]) =>
+        enqueuePeerOp(peerId, entry, async () => {
+          const audioTransceiver = entry.pc
+            .getTransceivers?.()
+            .find((t) => t.receiver?.track?.kind === 'audio' || t.sender?.track?.kind === 'audio');
+          if (audioTransceiver) {
+            const curDir = audioTransceiver.currentDirection || audioTransceiver.direction;
+            const needsRenegotiation =
+              (audioTransceiver.direction !== 'sendrecv' &&
+                audioTransceiver.direction !== 'sendonly') ||
+              (curDir !== 'sendrecv' && curDir !== 'sendonly');
+            audioTransceiver.direction = 'sendrecv';
+            await audioTransceiver.sender.replaceTrack(track).catch(() => {});
+            if (stream && typeof audioTransceiver.sender.setStreams === 'function') {
+              audioTransceiver.sender.setStreams(stream);
+            }
+            tuneVoiceSender(audioTransceiver.sender);
+            if (needsRenegotiation) {
+              await performOffer(peerId, entry);
+            }
+          } else if (stream) {
+            tuneVoiceSender(entry.pc.addTrack(track, stream));
+          }
+        })
+      )
+    );
   }
 
   function closeAll() {
     for (const peerId of Array.from(peers.keys())) {
       closePeer(peerId);
     }
+    knownEpochs.clear();
+    myEpoch = null;
   }
 
   return {
@@ -348,6 +540,9 @@ export function createPeerMesh({ emitSignal, getIceConfig, getSessionIds }) {
     syncPeers,
     handleSignal,
     attachLocalTrackToPeers,
+    rebuildPeer,
+    restartPeerIce,
+    closePeer,
     closeAll
   };
 }

@@ -25,7 +25,10 @@ export const CLIENT = Object.freeze({
   AVATAR_EMOTE: 'avatar:emote',
   VOICE_JOIN: 'voice:join',
   VOICE_LEAVE: 'voice:leave',
-  VOICE_SIGNAL: 'voice:signal'
+  VOICE_SIGNAL: 'voice:signal',
+  VOICE_RESET: 'voice:reset',
+  VOICE_HEARTBEAT: 'voice:heartbeat',
+  VOICE_HOST_MUTE: 'voice:host_mute'
 });
 
 export const SERVER = Object.freeze({
@@ -45,7 +48,8 @@ export const SERVER = Object.freeze({
   AVATAR_LOOK: 'avatar:look',
   AVATAR_EMOTE: 'avatar:emote',
   VOICE_PEERS: 'voice:peers',
-  VOICE_SIGNAL: 'voice:signal'
+  VOICE_SIGNAL: 'voice:signal',
+  VOICE_RESET: 'voice:reset'
 });
 
 export const EVENTS = Object.freeze({

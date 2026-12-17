@@ -130,7 +130,9 @@ export function createRoomCoordinator({
 
   function syncVoiceLeave(code, playerId) {
     const peers = voiceRegistry.leave(code, playerId);
-    if (peers) io.to(code).emit(EVENTS.VOICE_PEERS, { peers });
+    if (!peers) return;
+    const payload = voiceRegistry.getPeersWithEpochs?.(code) || { peers };
+    io.to(code).emit(EVENTS.VOICE_PEERS, payload);
   }
 
   function cleanupRoomResources(room, { prevMatch = null, endReason = 'room_expired' } = {}) {

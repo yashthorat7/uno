@@ -8,6 +8,24 @@ import { createVoiceRoomRegistry } from './voice.js';
 
 const FACE_BY_ID = new Map(FACE_EMOTES.map((f) => [f.id, f]));
 const defaultTelemetry = createTelemetry();
+const VOICE_PAIR_RESET_COOLDOWN_MS = 6000;
+const MAX_SDP_BYTES = 65536;
+
+function isValidVoiceDescription(desc) {
+  return Boolean(
+    desc &&
+      typeof desc === 'object' &&
+      (desc.type === 'offer' || desc.type === 'answer') &&
+      typeof desc.sdp === 'string' &&
+      desc.sdp.length > 0 &&
+      desc.sdp.length <= MAX_SDP_BYTES
+  );
+}
+
+function isValidVoiceCandidate(candidate) {
+  if (candidate === null) return true;
+  return Boolean(candidate && typeof candidate === 'object' && typeof candidate.candidate === 'string');
+}
 
 export function registerSocketHandlers(
   io,
@@ -30,6 +48,72 @@ export function registerSocketHandlers(
     });
   const activeSocketsByClient = new Map();
   const socketMetaMap = new WeakMap();
+  const pairResetCooldown = new Map();
+  let voiceMonitorTimer = null;
+
+  function emitVoicePeers(code) {
+    const payload = voiceRegistry.getPeersWithEpochs?.(code) || {
+      peers: voiceRegistry.getPeers(code)
+    };
+    io.to(code).emit(EVENTS.VOICE_PEERS, payload);
+    return payload;
+  }
+
+  function runVoiceMonitorTick() {
+    if (typeof voiceRegistry.auditRoom !== 'function') return;
+    const now = Date.now();
+    let hasVoiceRooms = false;
+    for (const room of roomManager.rooms.values()) {
+      if (!room.settings?.voiceCall) continue;
+      if (voiceRegistry.getPeers(room.code).length === 0) continue;
+      hasVoiceRooms = true;
+      const activeSeatIds = new Set(
+        room.seats.filter((s) => s.connected !== false && s.socketId).map((s) => s.id)
+      );
+      const { pruned, missingPairs, peers, epochs } = voiceRegistry.auditRoom(
+        room.code,
+        activeSeatIds,
+        now,
+        LIMITS.VOICE_MONITOR_MS
+      );
+      if (pruned) {
+        io.to(room.code).emit(EVENTS.VOICE_PEERS, { peers, epochs });
+      }
+      if (missingPairs.length === 0) continue;
+      const seatById = new Map(room.seats.map((s) => [s.id, s]));
+      for (const [idA, idB] of missingPairs) {
+        const seatA = seatById.get(idA);
+        const seatB = seatById.get(idB);
+        if (!seatA?.socketId || !seatB?.socketId) continue;
+        const pairKey = `${room.code}:${idA < idB ? `${idA}:${idB}` : `${idB}:${idA}`}`;
+        const lastReset = pairResetCooldown.get(pairKey) || 0;
+        if (now - lastReset < VOICE_PAIR_RESET_COOLDOWN_MS) continue;
+        pairResetCooldown.set(pairKey, now);
+        io.to(seatA.socketId).emit(EVENTS.VOICE_PEERS, { peers, epochs });
+        io.to(seatB.socketId).emit(EVENTS.VOICE_PEERS, { peers, epochs });
+        io.to(seatA.socketId).emit(EVENTS.VOICE_RESET, { senderId: idB });
+        io.to(seatB.socketId).emit(EVENTS.VOICE_RESET, { senderId: idA });
+      }
+    }
+    if (!hasVoiceRooms && voiceMonitorTimer) {
+      clearInterval(voiceMonitorTimer);
+      voiceMonitorTimer = null;
+      pairResetCooldown.clear();
+    }
+  }
+
+  function ensureVoiceMonitor() {
+    if (voiceMonitorTimer || typeof voiceRegistry.auditRoom !== 'function') return;
+    voiceMonitorTimer = setInterval(runVoiceMonitorTick, LIMITS.VOICE_MONITOR_MS);
+    voiceMonitorTimer.unref?.();
+  }
+
+  io.httpServer?.once?.('close', () => {
+    if (voiceMonitorTimer) {
+      clearInterval(voiceMonitorTimer);
+      voiceMonitorTimer = null;
+    }
+  });
 
   roomManager.setOnRoomExpired?.((room) => {
     activeCoordinator.handleRoomExpired?.(room);
@@ -195,8 +279,15 @@ export function registerSocketHandlers(
       }
       if (!res.room.seatMeta) res.room.seatMeta = new Map();
       res.room.seatMeta.set(clientId, meta);
+      if (res.renamedFrom) {
+        activeCoordinator.syncVoiceLeave(res.room.code, res.renamedFrom);
+      }
       socket.join(res.room.code);
       activeCoordinator.broadcastRoomState(res.room);
+      if (res.room.settings?.voiceCall) {
+        const vp = voiceRegistry.getPeersWithEpochs?.(res.room.code);
+        if (vp?.peers?.length) socket.emit(EVENTS.VOICE_PEERS, vp);
+      }
       activeCoordinator.syncActiveMatchToSocket(socket, res.room, clientId);
       if (typeof ack === 'function') {
         ack({ ok: true, code: res.room.code, status: res.room.status });
@@ -261,7 +352,7 @@ export function registerSocketHandlers(
       if (!room) return;
       if (!room.settings?.voiceCall) {
         voiceRegistry.clearRoom(room.code);
-        io.to(room.code).emit(EVENTS.VOICE_PEERS, { peers: [] });
+        io.to(room.code).emit(EVENTS.VOICE_PEERS, { peers: [], epochs: {} });
       }
       activeCoordinator.broadcastRoomState(room);
       activeCoordinator.persistRoomTouch?.(room, { settings: room.settings });
@@ -511,11 +602,16 @@ export function registerSocketHandlers(
       });
     });
 
-    socket.on(EVENTS.VOICE_JOIN, () => {
+    socket.on(EVENTS.VOICE_JOIN, (_payload, ack) => {
       const found = roomManager.getRoomBySocket(socket.id);
-      if (!found || !found.room.settings?.voiceCall) return;
-      const peers = voiceRegistry.join(found.room.code, found.playerId);
-      io.to(found.room.code).emit(EVENTS.VOICE_PEERS, { peers });
+      if (!found || !found.room.settings?.voiceCall) {
+        if (typeof ack === 'function') ack({ ok: false });
+        return;
+      }
+      voiceRegistry.join(found.room.code, found.playerId, { socketId: socket.id });
+      const payload = emitVoicePeers(found.room.code);
+      ensureVoiceMonitor();
+      if (typeof ack === 'function') ack({ ok: true, ...payload });
     });
 
     socket.on(EVENTS.VOICE_LEAVE, () => {
@@ -524,19 +620,55 @@ export function registerSocketHandlers(
       activeCoordinator.syncVoiceLeave(found.room.code, found.playerId);
     });
 
-    socket.on(EVENTS.VOICE_SIGNAL, ({ targetId, description, candidate } = {}) => {
+    socket.on(EVENTS.VOICE_HEARTBEAT, (payload) => {
+      const found = roomManager.getRoomBySocket(socket.id);
+      if (!found || !found.room.settings?.voiceCall) return;
+      voiceRegistry.recordHeartbeat?.(found.room.code, found.playerId, payload);
+    });
+
+    socket.on(EVENTS.VOICE_RESET, ({ targetId } = {}) => {
       const found = roomManager.getRoomBySocket(socket.id);
       if (!found || !found.room.settings?.voiceCall) return;
       const target = String(targetId || '').trim();
       if (!target || target === found.playerId) return;
       const targetSeat = found.room.seats.find((s) => s.id === target);
       if (!targetSeat?.socketId) return;
-      if (!description && candidate === undefined) return;
+      io.to(targetSeat.socketId).emit(EVENTS.VOICE_RESET, { senderId: found.playerId });
+    });
+
+    socket.on(EVENTS.VOICE_HOST_MUTE, ({ targetId, muted } = {}) => {
+      const room = roomManager.setHostMuted?.(socket.id, targetId, muted);
+      if (room) activeCoordinator.broadcastRoomState(room);
+    });
+
+    socket.on(EVENTS.VOICE_SIGNAL, ({ targetId, description, candidate } = {}, ack) => {
+      const found = roomManager.getRoomBySocket(socket.id);
+      if (!found || !found.room.settings?.voiceCall) {
+        if (typeof ack === 'function') ack({ ok: false, reason: 'inactive' });
+        return;
+      }
+      const target = String(targetId || '').trim();
+      if (!target || target === found.playerId) {
+        if (typeof ack === 'function') ack({ ok: false, reason: 'invalid_target' });
+        return;
+      }
+      const targetSeat = found.room.seats.find((s) => s.id === target);
+      if (!targetSeat?.socketId) {
+        if (typeof ack === 'function') ack({ ok: false, reason: 'peer_offline' });
+        return;
+      }
+      const hasDesc = description !== undefined && isValidVoiceDescription(description);
+      const hasCand = candidate !== undefined && isValidVoiceCandidate(candidate);
+      if (!hasDesc && !hasCand) {
+        if (typeof ack === 'function') ack({ ok: false, reason: 'invalid_signal' });
+        return;
+      }
       io.to(targetSeat.socketId).emit(EVENTS.VOICE_SIGNAL, {
         senderId: found.playerId,
-        ...(description ? { description } : {}),
-        ...(candidate !== undefined ? { candidate } : {})
+        ...(hasDesc ? { description } : {}),
+        ...(hasCand ? { candidate } : {})
       });
+      if (typeof ack === 'function') ack({ ok: true });
     });
 
     socket.on('disconnect', () => {
