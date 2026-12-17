@@ -129,15 +129,14 @@ body,
   }
 }
 
-@keyframes speakPulse {
-  0%,
-  100% {
-    transform: translate(-50%, -50%) scale(1);
-    opacity: 0.85;
+@keyframes speakRipple {
+  0% {
+    transform: scale(calc(var(--speak-scale, 1) * 0.98));
+    opacity: 0.72;
   }
-  50% {
-    transform: translate(-50%, -50%) scale(1.08);
-    opacity: 1;
+  100% {
+    transform: scale(calc(var(--speak-scale, 1) * 1.4));
+    opacity: 0;
   }
 }
 
@@ -233,8 +232,13 @@ body,
   will-change: transform;
 }
 
-.speak-ring {
-  animation: speakPulse 1.2s ease-in-out infinite;
+.speak-ripple {
+  animation: speakRipple 1.45s cubic-bezier(0.16, 0.84, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.speak-ripple-delay {
+  animation-delay: -0.725s;
 }
 
 .pop-in {
@@ -308,7 +312,7 @@ body,
   .sheen,
   .pop,
   .comic-rays,
-  .speak-ring,
+  .speak-ripple,
   .first-user-nudge {
     animation: none;
   }

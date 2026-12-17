@@ -1,5 +1,14 @@
+import { useEffect, useRef } from 'react';
 import { CloseIcon, ClothesIcon, MicIcon, SoundIcon } from '@/components/icons/index.js';
+import { dampVoiceLevel, getVoiceLevel } from '@/net/voice/audioVad.js';
 import { tapHaptic } from '@/utils/haptics.js';
+
+function isSeatMuted(seat, myId, voiceCall, voice) {
+  if (!voiceCall) return false;
+  const hostMuted = Boolean(seat.hostMuted || voice.hostMutedIds?.[seat.id]);
+  if (hostMuted) return true;
+  return seat.id === myId ? Boolean(voice.muted) : Boolean(voice.mutedPeers?.[seat.id]);
+}
 
 export function LobbySeatOverlay({
   seatSlots,
@@ -21,6 +30,44 @@ export function LobbySeatOverlay({
   kickPlayer,
   onOpenClothes
 }) {
+  const ringRefs = useRef(new Map());
+  const smoothLvls = useRef(new Map());
+
+  const hasActiveSpeakers = Boolean(
+    voiceCall &&
+    seatSlots.some(
+      (seat) => seat && voice.speakers[seat.id] && !isSeatMuted(seat, myId, voiceCall, voice)
+    )
+  );
+
+  useEffect(() => {
+    if (!hasActiveSpeakers) {
+      smoothLvls.current.clear();
+      return undefined;
+    }
+    let rafId = 0;
+    let lastTs = performance.now();
+    const tick = (now) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+      lastTs = now;
+      if (!document.hidden) {
+        for (const [id, el] of ringRefs.current) {
+          const prev = smoothLvls.current.get(id);
+          const cur = prev || 0;
+          const next = dampVoiceLevel(cur, getVoiceLevel(id), dt);
+          if (prev === undefined || Math.abs(next - cur) >= 0.001) {
+            smoothLvls.current.set(id, next);
+            el.style.setProperty('--speak-scale', (1 + next * 0.16).toFixed(3));
+            el.style.setProperty('--speak-alpha', (0.64 + next * 0.36).toFixed(3));
+          }
+        }
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [hasActiveSpeakers]);
+
   function startPointerSession(e, seatId, fromIndex) {
     if (e.button !== undefined && e.button !== 0) return;
     const stageRect = stageRef.current.getBoundingClientRect();
@@ -64,9 +111,7 @@ export function LobbySeatOverlay({
 
         const isMe = seat.id === myId;
         const hostMuted = Boolean(seat.hostMuted || voice.hostMutedIds?.[seat.id]);
-        const muted =
-          Boolean(voiceCall) &&
-          (hostMuted || (isMe ? voice.muted : Boolean(voice.mutedPeers?.[seat.id])));
+        const muted = isSeatMuted(seat, myId, voiceCall, voice);
         const peerStatus = voiceCall && !isMe ? voice.peerStates?.[seat.id] : null;
         const peerDegraded =
           seat.connected !== false &&
@@ -88,15 +133,36 @@ export function LobbySeatOverlay({
           <div key={seat.id}>
             {speaking && !isDragging && (
               <span
+                ref={(el) => {
+                  if (el) ringRefs.current.set(seat.id, el);
+                  else ringRefs.current.delete(seat.id);
+                }}
                 style={{
                   left: `${pt.x}px`,
                   top: `${pt.y}px`,
-                  width: `${layout.hitSize + 12}px`,
-                  height: `${layout.hitSize + 12}px`,
-                  borderColor: speakColor
+                  width: `${layout.hitSize + 10}px`,
+                  height: `${layout.hitSize + 10}px`,
+                  transform: 'translate(-50%,-50%)'
                 }}
-                className="speak-ring pointer-events-none absolute z-10 rounded-full border-[3px]"
-              />
+                className="pointer-events-none absolute z-10"
+              >
+                <span
+                  style={{
+                    borderColor: speakColor,
+                    transform: 'scale(var(--speak-scale, 1.03))',
+                    opacity: 'var(--speak-alpha, 0.78)'
+                  }}
+                  className="absolute inset-0 rounded-full border-[3.5px]"
+                />
+                <span
+                  style={{ borderColor: speakColor }}
+                  className="speak-ripple absolute inset-0 rounded-full border-[2.5px]"
+                />
+                <span
+                  style={{ borderColor: speakColor }}
+                  className="speak-ripple speak-ripple-delay absolute inset-0 rounded-full border-[2.5px]"
+                />
+              </span>
             )}
 
             {isDropTarget && (

@@ -253,7 +253,10 @@ describe('voiceClient P2P WebRTC', () => {
     expect(emitted.some((e) => e.event === EVENTS.VOICE_JOIN)).toBe(true);
     expect(useRoomStore.getState().voice.connected).toBe(true);
 
-    await mockSocket.trigger(EVENTS.VOICE_PEERS, { peers: ['u_a', 'u_b'], epochs: { u_a: 1, u_b: 1 } });
+    await mockSocket.trigger(EVENTS.VOICE_PEERS, {
+      peers: ['u_a', 'u_b'],
+      epochs: { u_a: 1, u_b: 1 }
+    });
     expect(pcControl.instances).toHaveLength(1);
     const pc = pcControl.instances[0];
     expect(pc.transceivers[0]?.direction).toBe('recvonly');
@@ -414,5 +417,41 @@ describe('voiceClient P2P WebRTC', () => {
     await new Promise((r) => setTimeout(r, 15));
     expect(useRoomStore.getState().voice.muted).toBe(false);
     expect(useRoomStore.getState().voice.micError).toBeNull();
+  });
+
+  it('tracks normalized voice levels and clears suppressed speakers immediately', async () => {
+    const { getVoiceLevel, setVoiceLevelForTest, clearPeerSpeaking } =
+      await import('../client/src/net/voice/audioVad.js');
+    useRoomStore.setState({
+      myId: 'u_a',
+      voice: {
+        ...useRoomStore.getState().voice,
+        muted: false,
+        speakerMuted: false,
+        mutedPeers: {},
+        hostMutedIds: {}
+      }
+    });
+
+    setVoiceLevelForTest('u_a', 0.65);
+    setVoiceLevelForTest('u_b', 1.4);
+    expect(getVoiceLevel('u_a')).toBeCloseTo(0.65, 3);
+    expect(getVoiceLevel('u_b')).toBe(1);
+
+    useRoomStore.getState().setVoiceState({ muted: true });
+    expect(getVoiceLevel('u_a')).toBe(0);
+    expect(getVoiceLevel('u_b')).toBe(1);
+
+    useRoomStore.getState().setVoiceState({ muted: false, mutedPeers: { u_b: true } });
+    expect(getVoiceLevel('u_b')).toBe(0);
+
+    useRoomStore.getState().setVoiceState({ mutedPeers: {}, speakerMuted: true });
+    expect(getVoiceLevel('u_b')).toBe(0);
+
+    useRoomStore.getState().setVoiceState({ speakerMuted: false });
+    clearPeerSpeaking('u_a');
+    clearPeerSpeaking('u_b');
+    expect(getVoiceLevel('u_a')).toBe(0);
+    expect(getVoiceLevel('u_b')).toBe(0);
   });
 });

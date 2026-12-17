@@ -136,7 +136,9 @@ export function createFriendAvatar(seat, { withGameAttachments = true } = {}) {
     emoteHeadYaw: 0,
     emoteHeadPitch: 0,
     emoteHeadRoll: 0,
-    emoteLockGaze: false
+    emoteLockGaze: false,
+    speakLevel: 0,
+    speakPhase: 0
   };
 }
 

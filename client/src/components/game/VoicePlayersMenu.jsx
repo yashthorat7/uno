@@ -131,9 +131,12 @@ export function VoicePlayersMenu({
               const peerMuted = Boolean(hostMuted || voice.mutedPeers?.[p.id]);
               const peerLocked = Boolean(hostMuted && !isHost);
               const peerStatus = voiceCall ? voice.peerStates?.[p.id] : null;
-              const voteOnPeer = kickVotes.find(
-                (v) => v.targetId === p.id && v.expiresAt > nowMs
-              );
+              const hasStatusDot =
+                peerStatus === 'connecting' ||
+                peerStatus === 'reconnecting' ||
+                peerStatus === 'failed';
+              const peerSpeaking = Boolean(voiceCall && voice.speakers?.[p.id] && !peerMuted);
+              const voteOnPeer = kickVotes.find((v) => v.targetId === p.id && v.expiresAt > nowMs);
               const myVotedKick = Boolean(voteOnPeer?.yesIds?.includes(myId));
               const voteRatio = voteOnPeer
                 ? Math.max(0, (voteOnPeer.expiresAt - nowMs) / LIMITS.VOTE_WINDOW_MS)
@@ -146,15 +149,22 @@ export function VoicePlayersMenu({
                   className="flex items-center justify-between gap-1.5 h-7 px-1.5 rounded-[9px] bg-white/[0.06]"
                 >
                   <div className="min-w-0 flex-1 flex items-center gap-1.5">
-                    {voiceCall && (peerStatus === 'connecting' || peerStatus === 'reconnecting') && (
-                      <span
-                        className="w-1.5 h-1.5 shrink-0 rounded-full bg-[#F7B500] animate-pulse"
-                        aria-hidden="true"
-                      />
-                    )}
+                    {voiceCall &&
+                      (peerStatus === 'connecting' || peerStatus === 'reconnecting') && (
+                        <span
+                          className="w-1.5 h-1.5 shrink-0 rounded-full bg-[#F7B500] animate-pulse"
+                          aria-hidden="true"
+                        />
+                      )}
                     {voiceCall && peerStatus === 'failed' && (
                       <span
                         className="w-1.5 h-1.5 shrink-0 rounded-full bg-[#FF6B6B]"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {peerSpeaking && !hasStatusDot && (
+                      <span
+                        className="w-1.5 h-1.5 shrink-0 rounded-full bg-white/85 animate-pulse"
                         aria-hidden="true"
                       />
                     )}

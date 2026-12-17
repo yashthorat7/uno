@@ -138,7 +138,10 @@ describe('tableIndicators ring redesign & head badge timings', () => {
     const scene = new THREE.Scene();
     const glow = new THREE.PointLight(0xffffff, 0, 2.6, 1.3);
     const indicators = createTableIndicators(scene, glow);
-    const av = createFriendAvatar({ id: 'p2', name: 'Otter', seatIndex: 1 }, { withGameAttachments: true });
+    const av = createFriendAvatar(
+      { id: 'p2', name: 'Otter', seatIndex: 1 },
+      { withGameAttachments: true }
+    );
 
     expect(av.wildOrb.parent).toBe(av.upper);
     expect(av.unoBadge.parent).toBe(av.upper);
@@ -353,7 +356,7 @@ describe('tableIndicators ring redesign & head badge timings', () => {
         avatars: []
       });
       const y = indicators.dirRingGroup.rotation.y;
-      if (Math.abs(y - (-Math.PI / 2)) > 0.01 && y !== prevY) {
+      if (Math.abs(y - -Math.PI / 2) > 0.01 && y !== prevY) {
         expect(y).toBeGreaterThan(prevY);
         sawPositiveSweep = true;
       }
@@ -418,6 +421,78 @@ describe('tableIndicators ring redesign & head badge timings', () => {
     });
     expect(indicators.dirRingGroup.visible).toBe(true);
     expect(ringMesh.material.opacity).toBeGreaterThan(0.5);
+    indicators.dispose();
+  });
+
+  it('renders subtle floor speaking ripples only under speaking seats during active voiceCall', () => {
+    const scene = new THREE.Scene();
+    const glow = new THREE.PointLight(0xffffff, 0, 2.6, 1.3);
+    const indicators = createTableIndicators(scene, glow);
+    const av1 = createFriendAvatar({ id: 'p2', name: 'Otter', seatIndex: 1, x: 0.9, z: -0.4 });
+    const av2 = createFriendAvatar({ id: 'p3', name: 'Panda', seatIndex: 2, x: -0.9, z: -0.4 });
+
+    av1.speakLevel = 0.25;
+    av1.speakPhase = 0.35;
+    av2.speakLevel = 0.9;
+    av2.speakPhase = 0.7;
+
+    indicators.update(0.016, 0.5, {
+      activeColor: 'blue',
+      direction: 1,
+      targetAngle: 0,
+      gameOver: false,
+      voiceCall: false,
+      avatars: [av1, av2]
+    });
+    expect(indicators.speakRippleInst.visible).toBe(false);
+    expect(indicators.speakRippleInst.count).toBe(0);
+
+    indicators.update(0.016, 0.52, {
+      activeColor: 'blue',
+      direction: 1,
+      targetAngle: 0,
+      gameOver: false,
+      voiceCall: true,
+      avatars: [av1, av2]
+    });
+    expect(indicators.speakRippleInst.visible).toBe(true);
+    expect(indicators.speakRippleInst.count).toBe(4);
+
+    const m0 = new THREE.Matrix4();
+    const m1 = new THREE.Matrix4();
+    const m2 = new THREE.Matrix4();
+    const pos0 = new THREE.Vector3();
+    const pos2 = new THREE.Vector3();
+    const scale0 = new THREE.Vector3();
+    const scale1 = new THREE.Vector3();
+    const scale2 = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    indicators.speakRippleInst.getMatrixAt(0, m0);
+    indicators.speakRippleInst.getMatrixAt(1, m1);
+    indicators.speakRippleInst.getMatrixAt(2, m2);
+    m0.decompose(pos0, q, scale0);
+    m1.decompose(pos0, q, scale1);
+    m2.decompose(pos2, q, scale2);
+
+    expect(pos0.x).toBeCloseTo(0.9, 4);
+    expect(pos0.z).toBeCloseTo(-0.4, 4);
+    expect(pos0.y).toBeCloseTo(0.0052, 4);
+    expect(scale1.x).toBeGreaterThan(scale0.x);
+    expect(scale2.x).toBeGreaterThan(scale0.x);
+    const alphas = indicators.speakRippleInst.geometry.getAttribute('aAlpha');
+    expect(alphas.getX(0)).toBeCloseTo(0.2825, 3);
+    expect(alphas.getX(2)).toBeCloseTo(0.393, 3);
+
+    indicators.update(0.016, 0.54, {
+      activeColor: 'blue',
+      direction: 1,
+      targetAngle: 0,
+      gameOver: true,
+      voiceCall: true,
+      avatars: [av1, av2]
+    });
+    expect(indicators.speakRippleInst.visible).toBe(false);
+    expect(indicators.speakRippleInst.count).toBe(0);
     indicators.dispose();
   });
 });

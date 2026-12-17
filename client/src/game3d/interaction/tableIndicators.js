@@ -1,7 +1,17 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { UNO_HEX } from '@uno/shared';
-import { SCALE_TABLE, tmpColorA, tmpColorB, tmpE1, tmpM4, tmpQ1, tmpV1 } from '../core/scratch.js';
+import {
+  ID_QUAT,
+  SCALE_TABLE,
+  tmpColorA,
+  tmpColorB,
+  tmpE1,
+  tmpM4,
+  tmpQ1,
+  tmpScale,
+  tmpV1
+} from '../core/scratch.js';
 import { PILE_Z } from '../room/seatingLayout.js';
 
 const RING_IN = 0.372;
@@ -263,7 +273,10 @@ function getStickerTexture(kind = 'uno') {
 }
 
 function getNameBadgeTexture(name = 'Player') {
-  const clean = String(name || 'Player').trim().slice(0, 14) || 'Player';
+  const clean =
+    String(name || 'Player')
+      .trim()
+      .slice(0, 14) || 'Player';
   const key = `name_badge_${clean}`;
   if (texCache.has(key)) return texCache.get(key);
   const tex = createStickerCanvas((ctx) => {
@@ -343,7 +356,14 @@ function createTurnRingGeometry() {
   shape.absarc(0, tipCY, rTip, beta, Math.PI - beta, false);
   shape.lineTo(-flankX, flankY);
   shape.quadraticCurveTo(-shX, shY, -arcX, arcY);
-  shape.absarc(0, 0, RING_OUT, Math.PI / 2 + filletAng, Math.PI * 2 + Math.PI / 2 - filletAng, false);
+  shape.absarc(
+    0,
+    0,
+    RING_OUT,
+    Math.PI / 2 + filletAng,
+    Math.PI * 2 + Math.PI / 2 - filletAng,
+    false
+  );
 
   const hole = new THREE.Path();
   hole.absarc(0, 0, RING_IN, 0, Math.PI * 2, true);
@@ -394,6 +414,26 @@ function directionalAngleDiff(from, to, direction) {
   return diff === 0 ? 0 : diff - TAU;
 }
 
+const SPEAK_VERT = `
+attribute float aAlpha;
+varying float vAlpha;
+void main() {
+  vAlpha = aAlpha;
+  vec4 p = vec4(position, 1.0);
+  #ifdef USE_INSTANCING
+    p = instanceMatrix * p;
+  #endif
+  gl_Position = projectionMatrix * modelViewMatrix * p;
+}
+`;
+
+const SPEAK_FRAG = `
+varying float vAlpha;
+void main() {
+  gl_FragColor = vec4(1.0, 1.0, 1.0, vAlpha);
+}
+`;
+
 export function createTableIndicators(scene, wildGlowLight) {
   const dirRingGroup = new THREE.Group();
   dirRingGroup.position.set(0, 0.0075, PILE_Z);
@@ -425,7 +465,27 @@ export function createTableIndicators(scene, wildGlowLight) {
   trianglesGroup.add(triMesh);
   dirRingGroup.add(trianglesGroup);
 
-  scene.add(dirRingGroup);
+  const speakGeo = new THREE.RingGeometry(0.375, 0.445, 36);
+  speakGeo.rotateX(-Math.PI / 2);
+  const speakData = new Float32Array(20);
+  const speakAttr = new THREE.InstancedBufferAttribute(speakData, 1);
+  speakAttr.setUsage(THREE.DynamicDrawUsage);
+  speakGeo.setAttribute('aAlpha', speakAttr);
+  const speakMat = new THREE.ShaderMaterial({
+    vertexShader: SPEAK_VERT,
+    fragmentShader: SPEAK_FRAG,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false
+  });
+  const speakRippleInst = new THREE.InstancedMesh(speakGeo, speakMat, 20);
+  speakRippleInst.renderOrder = 2;
+  speakRippleInst.frustumCulled = false;
+  speakRippleInst.count = 0;
+  speakRippleInst.visible = false;
+
+  scene.add(dirRingGroup, speakRippleInst);
 
   let ringErrorSec = 0;
   let ringErrorDur = 1.5;
@@ -500,7 +560,7 @@ export function createTableIndicators(scene, wildGlowLight) {
   function clearAllChestBadges(av) {
     const hadVisible = Boolean(
       (av.wildOrb?.visible && (av.wildAlpha || 0) > 0.01) ||
-        (av.unoBadge?.visible && (av.unoAlpha || 0) > 0.01)
+      (av.unoBadge?.visible && (av.unoAlpha || 0) > 0.01)
     );
     clearWildOrb(av);
     clearStickerBadge(av);
@@ -573,10 +633,50 @@ export function createTableIndicators(scene, wildGlowLight) {
     setStickerBadge(target, tex, durationSec, 0, true);
   }
 
+  function updateSpeakRipples(gameOver, voiceCall, avatars) {
+    let speakIdx = 0;
+    if (!gameOver && voiceCall && Array.isArray(avatars)) {
+      for (const av of avatars) {
+        const lvl = av?.speakLevel || 0;
+        if (lvl <= 0.01 || speakIdx + 2 > 20) continue;
+        const clamped = Math.min(1, lvl);
+        const s = 0.98 + clamped * 0.15;
+        tmpV1.set(av.root.position.x, 0.0052, av.root.position.z);
+        tmpScale.set(s, 1, s);
+        tmpM4.compose(tmpV1, ID_QUAT, tmpScale);
+        speakRippleInst.setMatrixAt(speakIdx, tmpM4);
+        speakData[speakIdx] = 0.24 + clamped * 0.17;
+        speakIdx += 1;
+
+        const phase = av.speakPhase || 0;
+        const rs = s * (1 + phase * 0.24);
+        tmpScale.set(rs, 1, rs);
+        tmpM4.compose(tmpV1, ID_QUAT, tmpScale);
+        speakRippleInst.setMatrixAt(speakIdx, tmpM4);
+        speakData[speakIdx] = (1 - phase) * (0.21 + clamped * 0.15);
+        speakIdx += 1;
+      }
+    }
+    speakRippleInst.count = speakIdx;
+    speakRippleInst.visible = speakIdx > 0;
+    if (speakIdx > 0) {
+      speakRippleInst.instanceMatrix.needsUpdate = true;
+      speakAttr.needsUpdate = true;
+    }
+  }
+
   function update(
     dt,
     sec,
-    { activeColor, direction, targetAngle, gameOver, showTurnRing = true, avatars }
+    {
+      activeColor,
+      direction,
+      targetAngle,
+      gameOver,
+      showTurnRing = true,
+      voiceCall = false,
+      avatars
+    }
   ) {
     const smoothPtr = 1 - Math.exp(-TURN_SMOOTH_RATE * dt);
     const smoothBadge = 1 - Math.exp(-9 * dt);
@@ -604,7 +704,10 @@ export function createTableIndicators(scene, wildGlowLight) {
     } else {
       const targetDiff = shortestAngleDiff(queuedTargetAngle, targetAngle);
       if (Math.abs(targetDiff) > POINTER_THRESHOLD) {
-        if (holdRemainingSec <= 0 && Math.abs(shortestAngleDiff(pointerAngle, targetAngle)) > POINTER_THRESHOLD) {
+        if (
+          holdRemainingSec <= 0 &&
+          Math.abs(shortestAngleDiff(pointerAngle, targetAngle)) > POINTER_THRESHOLD
+        ) {
           holdRemainingSec = TURN_HOLD_SEC;
         }
         queuedTargetAngle = targetAngle;
@@ -627,7 +730,8 @@ export function createTableIndicators(scene, wildGlowLight) {
     }
     spinAngle -= dt * (spinActive ? 2.4 : 0.55) * direction;
 
-    const shakeNorm = ringErrorSec > 0 ? Math.min(1, ringErrorSec / Math.max(0.4, ringErrorDur * 0.5)) : 0;
+    const shakeNorm =
+      ringErrorSec > 0 ? Math.min(1, ringErrorSec / Math.max(0.4, ringErrorDur * 0.5)) : 0;
     const shakeAmp = shakeNorm * 0.026;
     const shakeX = shakeAmp > 0 ? Math.sin(ringShakePhase * 46) * shakeAmp : 0;
     const shakeZ = shakeAmp > 0 ? Math.cos(ringShakePhase * 34) * shakeAmp * 0.45 : 0;
@@ -721,16 +825,21 @@ export function createTableIndicators(scene, wildGlowLight) {
         wildGlowLight.intensity = 0;
       }
     }
+
+    updateSpeakRipples(gameOver, voiceCall, avatars);
   }
 
   function dispose() {
     for (const tex of texCache.values()) tex.dispose();
     texCache.clear();
+    speakGeo.dispose();
+    speakMat.dispose();
   }
 
   return {
     dirRingGroup,
     trianglesGroup,
+    speakRippleInst,
     setDeckScale,
     snapPointerAngle,
     spinToStarter,

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { EVENTS, LIMITS, MISTAKE_MODES } from '@uno/shared';
 import { emitVolatile } from '@/net/socket.js';
+import { dampVoiceLevel, getVoiceLevel } from '@/net/voice/audioVad.js';
 import { useGameStore } from '@/store/useGameStore.js';
 import { useProfileStore } from '@/store/useProfileStore.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
@@ -21,7 +22,12 @@ import { playSound, unlockAudio } from './interaction/sfx.js';
 import { createTableIndicators } from './interaction/tableIndicators.js';
 import { buildPropsAndShadows } from './room/propsAndShadows.js';
 import { buildCozyLivingRoom } from './room/roomScene.js';
-import { PILE_Z, computeDrawPilePose, computeSeatingLayout, getResponsiveConfig } from './room/seatingLayout.js';
+import {
+  PILE_Z,
+  computeDrawPilePose,
+  computeSeatingLayout,
+  getResponsiveConfig
+} from './room/seatingLayout.js';
 
 function createSceneLights(scene) {
   scene.add(new THREE.HemisphereLight(0xffe9cf, 0x3b2419, 1.32));
@@ -59,7 +65,12 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   let currentCfg = getResponsiveConfig(w / Math.max(1, h), h);
   let paniniMetrics = computePaniniMetrics(w / Math.max(1, h), h, currentCfg.fov);
 
-  const camera = new THREE.PerspectiveCamera(paniniMetrics.worldFovDeg, w / Math.max(1, h), 0.12, 28);
+  const camera = new THREE.PerspectiveCamera(
+    paniniMetrics.worldFovDeg,
+    w / Math.max(1, h),
+    0.12,
+    28
+  );
   camera.position.copy(CAM_POS);
   camera.rotation.order = 'YXZ';
 
@@ -238,7 +249,11 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
         }
       }
     }
-    cardSystem.updateOpponentFans(avatars, useGameStore.getState().opponents, nextOppSig !== curOppSig);
+    cardSystem.updateOpponentFans(
+      avatars,
+      useGameStore.getState().opponents,
+      nextOppSig !== curOppSig
+    );
   }
 
   const initialGame = useGameStore.getState();
@@ -338,8 +353,8 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   function isFreshMatchState(gameState) {
     return Boolean(
       !gameState?.over &&
-        gameState?.history?.length === 1 &&
-        gameState.history[0]?.action === 'open'
+      gameState?.history?.length === 1 &&
+      gameState.history[0]?.action === 'open'
     );
   }
 
@@ -545,13 +560,10 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
         if (payload.seatId === myId && bounceCards.length) {
           const mySeat = seatLayouts.find((s) => s.id === myId) || seatLayouts[0];
           bounceCards.forEach((c, idx) =>
-            cardSystem.animatePlayerPlay(
-              c,
-              true,
-              idx === 0 ? () => playSound('bad') : null,
-              idx,
-              { ...payload, seatAngle: mySeat?.ringAngle ?? 0 }
-            )
+            cardSystem.animatePlayerPlay(c, true, idx === 0 ? () => playSound('bad') : null, idx, {
+              ...payload,
+              seatAngle: mySeat?.ringAngle ?? 0
+            })
           );
         } else if (payload.seatId && bounceCards.length) {
           const av = avatars.find((a) => a.id === payload.seatId);
@@ -749,7 +761,22 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
       hoveringDraw: rayState.hoveringDraw
     });
 
-    const showTurnRing = useRoomStore.getState().currentRoom?.settings?.showTurnRing !== false;
+    const roomState = useRoomStore.getState();
+    const roomSettings = roomState.currentRoom?.settings;
+    const showTurnRing = roomSettings?.showTurnRing !== false;
+    const voiceCall = Boolean(roomSettings?.voiceCall);
+    const winnerActive = winnerStage.isActive();
+
+    if (!winnerActive) {
+      for (const av of avatars) {
+        const targetLvl = voiceCall ? getVoiceLevel(av.id, roomState.voice, roomState.myId) : 0;
+        const nextLvl = dampVoiceLevel(av.speakLevel || 0, targetLvl, dt);
+        av.speakLevel = nextLvl;
+        av.speakPhase =
+          nextLvl > 0.01 ? ((av.speakPhase || 0) + dt * (0.68 + nextLvl * 0.28)) % 1 : 0;
+      }
+    }
+
     indicators.update(dt, sec, {
       activeColor: g.activeColor,
       direction: g.direction,
@@ -757,6 +784,7 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
       activeSeatId: g.turnSeatId,
       gameOver: g.podium.length > 0,
       showTurnRing,
+      voiceCall,
       avatars
     });
 
