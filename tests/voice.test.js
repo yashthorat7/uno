@@ -90,7 +90,12 @@ describe('voice room registry & server monitor', () => {
     });
 
     let onConnection;
-    const fakeIo = { ...io, on: (ev, cb) => { if (ev === 'connection') onConnection = cb; } };
+    const fakeIo = {
+      ...io,
+      on: (ev, cb) => {
+        if (ev === 'connection') onConnection = cb;
+      }
+    };
     registerSocketHandlers(fakeIo, rm, voteManager, voiceRegistry);
 
     const makeSocket = (id, clientId) => {
@@ -154,19 +159,30 @@ describe('voice room registry & server monitor', () => {
     );
     expect(sigAcks[0]).toEqual({ ok: false, reason: 'peer_offline' });
 
-    // simulate u1 missing u3 after 4s -> 4s monitor emits VOICE_RESET between u1 and u3
+    // 12s grace: no reset before grace expires, then server emits audit reset to offerer (u1) only
     vi.advanceTimersByTime(LIMITS.VOICE_MONITOR_MS + 100);
     s1.trigger(EVENTS.VOICE_HEARTBEAT, { connectedPeerIds: ['u2'], hasMic: true });
     s2.trigger(EVENTS.VOICE_HEARTBEAT, { connectedPeerIds: ['u1', 'u3'], hasMic: true });
     s3.trigger(EVENTS.VOICE_HEARTBEAT, { connectedPeerIds: ['u2'], hasMic: true });
     vi.advanceTimersByTime(LIMITS.VOICE_MONITOR_MS);
+    expect(s1.received.some((m) => m.ev === EVENTS.VOICE_RESET)).toBe(false);
+    expect(s3.received.some((m) => m.ev === EVENTS.VOICE_RESET)).toBe(false);
 
-    expect(s1.received.some((m) => m.ev === EVENTS.VOICE_RESET && m.payload.senderId === 'u3')).toBe(
-      true
-    );
-    expect(s3.received.some((m) => m.ev === EVENTS.VOICE_RESET && m.payload.senderId === 'u1')).toBe(
-      true
-    );
+    vi.advanceTimersByTime(LIMITS.VOICE_MONITOR_MS);
+    s1.trigger(EVENTS.VOICE_HEARTBEAT, { connectedPeerIds: ['u2'], hasMic: true });
+    s2.trigger(EVENTS.VOICE_HEARTBEAT, { connectedPeerIds: ['u1', 'u3'], hasMic: true });
+    s3.trigger(EVENTS.VOICE_HEARTBEAT, { connectedPeerIds: ['u2'], hasMic: true });
+    vi.advanceTimersByTime(LIMITS.VOICE_MONITOR_MS);
+
+    expect(
+      s1.received.some(
+        (m) =>
+          m.ev === EVENTS.VOICE_RESET && m.payload.senderId === 'u3' && m.payload.reason === 'audit'
+      )
+    ).toBe(true);
+    expect(
+      s3.received.some((m) => m.ev === EVENTS.VOICE_RESET && m.payload.senderId === 'u1')
+    ).toBe(false);
 
     room.match?.dispose();
     s1.trigger(EVENTS.ROOM_LEAVE);

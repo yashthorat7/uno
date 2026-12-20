@@ -1,4 +1,4 @@
-import { EVENTS } from '@uno/shared';
+import { DEFAULT_ICE_SERVERS, EVENTS } from '@uno/shared';
 import { fetchIceServers } from '@/net/api.js';
 import { emitSocket, getSocket } from '@/net/socket.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
@@ -19,18 +19,22 @@ import {
   watchAudioDevices,
   watchMicPermission
 } from './voice/micStream.js';
-import { createPeerHealthMonitor } from './voice/peerHealth.js';
+import { createPeerHealthMonitor, derivePeerStatus } from './voice/peerHealth.js';
 import { createPeerMesh } from './voice/peerMesh.js';
 
 const LEAVE_GRACE_MS = 40;
 const MIC_NO_INPUT_DELAY_MS = 3000;
 const ICE_REFRESH_MS = 8 * 60_000;
+const TURN_RETRY_FAST_MS = 5_000;
 const TURN_RETRY_MS = 15_000;
+const VOICE_JOIN_RETRY_MS = 1000;
 
 let joinSeq = 0;
 let pendingLeaveTimer = null;
 let micNoInputTimer = null;
 let iceRefreshTimer = null;
+let voiceJoinRetryTimer = null;
+let turnRetryAttempts = 0;
 let boundTrack = null;
 let joiningTarget = null;
 let activeRoomCode = null;
@@ -62,12 +66,24 @@ function isEffectiveMicMuted() {
   return Boolean(useRoomStore.getState().voice.muted || isSelfHostMuted());
 }
 
+function isSocketLive() {
+  const sock = getSocket();
+  return !sock || sock.connected !== false;
+}
+
 const mesh = createPeerMesh({
-  emitSignal: (targetId, payload) => emitSocket(EVENTS.VOICE_SIGNAL, { targetId, ...payload }),
+  emitSignal: (targetId, payload) => {
+    if (!isSocketLive()) return false;
+    return emitSocket(EVENTS.VOICE_SIGNAL, { targetId, ...payload });
+  },
   getIceConfig: () => iceConfig,
   getSessionIds: () => ({ activeRoomCode, myPlayerId }),
   isPeerHostMuted: (peerId) => Boolean(useRoomStore.getState().voice.hostMutedIds?.[peerId]),
-  onPeerStateChange: () => healthMonitor.publishStates()
+  onPeerStateChange: () => healthMonitor.publishStates(),
+  onPeerRebuild: (peerId) => {
+    if (!activeRoomCode || !peerId || !isSocketLive()) return;
+    emitSocket(EVENTS.VOICE_RESET, { targetId: peerId });
+  }
 });
 
 const healthMonitor = createPeerHealthMonitor({
@@ -76,11 +92,11 @@ const healthMonitor = createPeerHealthMonitor({
   getLocalStream,
   isHostMutedSelf: isSelfHostMuted,
   onEmitHeartbeat: ({ connectedPeerIds, hasMic }) => {
-    if (!activeRoomCode) return;
+    if (!activeRoomCode || !isSocketLive()) return;
     emitSocket(EVENTS.VOICE_HEARTBEAT, { connectedPeerIds, hasMic });
   },
   onEmitReset: (targetId) => {
-    if (!activeRoomCode || !targetId) return;
+    if (!activeRoomCode || !targetId || !isSocketLive()) return;
     emitSocket(EVENTS.VOICE_RESET, { targetId });
   },
   onEnsureAudioPlaying: (peerId, entry) => {
@@ -109,23 +125,48 @@ function clearIceRefreshTimer() {
   }
 }
 
+function clearVoiceJoinRetryTimer() {
+  if (voiceJoinRetryTimer) {
+    clearTimeout(voiceJoinRetryTimer);
+    voiceJoinRetryTimer = null;
+  }
+}
+
 function scheduleIceRefresh(hasTurn) {
   clearIceRefreshTimer();
   if (!activeRoomCode) return;
-  const delay = hasTurn ? ICE_REFRESH_MS : TURN_RETRY_MS;
+  const delay = hasTurn
+    ? ICE_REFRESH_MS
+    : turnRetryAttempts === 0
+      ? TURN_RETRY_FAST_MS
+      : TURN_RETRY_MS;
   iceRefreshTimer = setTimeout(async () => {
     iceRefreshTimer = null;
     if (!activeRoomCode) return;
+    const prevHadTurn = hasTurnInServers(iceConfig?.iceServers || []);
     const servers = await fetchIceServers();
-    if (!activeRoomCode || !Array.isArray(servers) || servers.length === 0) return;
-    iceConfig = { iceServers: servers };
+    if (!activeRoomCode || !Array.isArray(servers) || servers.length === 0) {
+      scheduleIceRefresh(prevHadTurn);
+      return;
+    }
     const nextHasTurn = hasTurnInServers(servers);
+    // never downgrade working turn config to stun-only on a transient refresh failure
+    if (prevHadTurn && !nextHasTurn) {
+      turnRetryAttempts += 1;
+      scheduleIceRefresh(true);
+      return;
+    }
+    turnRetryAttempts = nextHasTurn ? 0 : turnRetryAttempts + 1;
+    iceConfig = { iceServers: servers };
     useRoomStore.getState().setVoiceState({ hasTurn: nextHasTurn });
-    for (const entry of mesh.peers.values()) {
+    for (const [peerId, entry] of mesh.peers) {
       try {
         entry.pc.setConfiguration?.(iceConfig);
       } catch {
         // ignore browsers rejecting live ice server updates
+      }
+      if (!prevHadTurn && nextHasTurn && derivePeerStatus(entry) !== 'connected') {
+        void mesh.restartPeerIce(peerId);
       }
     }
     scheduleIceRefresh(nextHasTurn);
@@ -243,15 +284,41 @@ function handlePeersMessage(payload) {
 function handlePeerResetMessage(payload) {
   const senderId = payload?.senderId;
   if (!activeRoomCode || !senderId || senderId === myPlayerId) return;
+  const existing = mesh.peers.get(senderId);
+  if (payload?.reason === 'audit') {
+    if (existing && derivePeerStatus(existing) === 'connected') {
+      healthMonitor.emitHeartbeatNow();
+      return;
+    }
+    const isOfferer = String(myPlayerId || '') < String(senderId);
+    const isBroken =
+      !existing ||
+      existing.pc.iceConnectionState === 'failed' ||
+      existing.pc.iceConnectionState === 'closed' ||
+      existing.pc.connectionState === 'failed' ||
+      existing.pc.connectionState === 'closed';
+    if (!isOfferer && !isBroken) return;
+  }
   mesh.rebuildPeer(senderId);
   healthMonitor.publishStates();
 }
 
-function emitVoiceJoinAndSync() {
+function emitVoiceJoinAndSync({ allowRetry = true } = {}) {
   if (!activeRoomCode) return;
+  clearVoiceJoinRetryTimer();
   bindSocketListeners();
   emitSocket(EVENTS.VOICE_JOIN, { roomCode: activeRoomCode }, (res) => {
-    if (!activeRoomCode || !res?.ok) return;
+    if (!activeRoomCode) return;
+    if (!res?.ok) {
+      if (allowRetry && !voiceJoinRetryTimer) {
+        voiceJoinRetryTimer = setTimeout(() => {
+          voiceJoinRetryTimer = null;
+          emitVoiceJoinAndSync({ allowRetry: false });
+        }, VOICE_JOIN_RETRY_MS);
+        voiceJoinRetryTimer.unref?.();
+      }
+      return;
+    }
     mesh.syncPeers(res.peers, res.epochs || null);
     healthMonitor.publishStates();
   });
@@ -361,6 +428,8 @@ function teardownVoiceSession({ clearDeferred = true } = {}) {
     pendingLeaveTimer = null;
   }
   clearIceRefreshTimer();
+  clearVoiceJoinRetryTimer();
+  turnRetryAttempts = 0;
   unbindEnvironmentWatchers();
 
   const hadRoom = Boolean(activeRoomCode);
@@ -516,6 +585,9 @@ export async function joinVoiceRoom({ roomCode, playerId }) {
 
   if (activeRoomCode === roomCode && myPlayerId === playerId) {
     emitVoiceJoinAndSync();
+    bindEnvironmentWatchers();
+    startVadLoop(() => ({ myPlayerId, peers: mesh.peers }));
+    healthMonitor.start();
     return;
   }
 
@@ -532,7 +604,11 @@ export async function joinVoiceRoom({ roomCode, playerId }) {
   const icePromise = fetchIceServers();
   const micPromise = requestMicStream(initialMuted);
 
-  const iceServers = await icePromise;
+  const rawIceServers = await icePromise;
+  const iceServers =
+    Array.isArray(rawIceServers) && rawIceServers.length > 0
+      ? rawIceServers
+      : [...DEFAULT_ICE_SERVERS];
   if (seq !== joinSeq) {
     const mic = await micPromise;
     if (mic?.stream && mic.stream !== getLocalStream()) {

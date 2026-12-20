@@ -8,23 +8,26 @@ import { createVoiceRoomRegistry } from './voice.js';
 
 const FACE_BY_ID = new Map(FACE_EMOTES.map((f) => [f.id, f]));
 const defaultTelemetry = createTelemetry();
-const VOICE_PAIR_RESET_COOLDOWN_MS = 6000;
+const VOICE_PAIR_GRACE_MS = 12_000;
+const VOICE_PAIR_RESET_COOLDOWN_MS = 15_000;
 const MAX_SDP_BYTES = 65536;
 
 function isValidVoiceDescription(desc) {
   return Boolean(
     desc &&
-      typeof desc === 'object' &&
-      (desc.type === 'offer' || desc.type === 'answer') &&
-      typeof desc.sdp === 'string' &&
-      desc.sdp.length > 0 &&
-      desc.sdp.length <= MAX_SDP_BYTES
+    typeof desc === 'object' &&
+    (desc.type === 'offer' || desc.type === 'answer') &&
+    typeof desc.sdp === 'string' &&
+    desc.sdp.length > 0 &&
+    desc.sdp.length <= MAX_SDP_BYTES
   );
 }
 
 function isValidVoiceCandidate(candidate) {
   if (candidate === null) return true;
-  return Boolean(candidate && typeof candidate === 'object' && typeof candidate.candidate === 'string');
+  return Boolean(
+    candidate && typeof candidate === 'object' && typeof candidate.candidate === 'string'
+  );
 }
 
 export function registerSocketHandlers(
@@ -74,7 +77,7 @@ export function registerSocketHandlers(
         room.code,
         activeSeatIds,
         now,
-        LIMITS.VOICE_MONITOR_MS
+        VOICE_PAIR_GRACE_MS
       );
       if (pruned) {
         io.to(room.code).emit(EVENTS.VOICE_PEERS, { peers, epochs });
@@ -85,15 +88,24 @@ export function registerSocketHandlers(
         const seatA = seatById.get(idA);
         const seatB = seatById.get(idB);
         if (!seatA?.socketId || !seatB?.socketId) continue;
-        const pairKey = `${room.code}:${idA < idB ? `${idA}:${idB}` : `${idB}:${idA}`}`;
+        const [offererId, answererId] = idA < idB ? [idA, idB] : [idB, idA];
+        const pairKey = `${room.code}:${offererId}:${answererId}`;
         const lastReset = pairResetCooldown.get(pairKey) || 0;
         if (now - lastReset < VOICE_PAIR_RESET_COOLDOWN_MS) continue;
         pairResetCooldown.set(pairKey, now);
-        io.to(seatA.socketId).emit(EVENTS.VOICE_PEERS, { peers, epochs });
-        io.to(seatB.socketId).emit(EVENTS.VOICE_PEERS, { peers, epochs });
-        io.to(seatA.socketId).emit(EVENTS.VOICE_RESET, { senderId: idB });
-        io.to(seatB.socketId).emit(EVENTS.VOICE_RESET, { senderId: idA });
+        const offererSeat = seatById.get(offererId);
+        const answererSeat = seatById.get(answererId);
+        io.to(offererSeat.socketId).emit(EVENTS.VOICE_PEERS, { peers, epochs });
+        io.to(answererSeat.socketId).emit(EVENTS.VOICE_PEERS, { peers, epochs });
+        // reset only the offerer to avoid double-teardown offer glare
+        io.to(offererSeat.socketId).emit(EVENTS.VOICE_RESET, {
+          senderId: answererId,
+          reason: 'audit'
+        });
       }
+    }
+    for (const [k, ts] of pairResetCooldown) {
+      if (now - ts > VOICE_PAIR_RESET_COOLDOWN_MS * 4) pairResetCooldown.delete(k);
     }
     if (!hasVoiceRooms && voiceMonitorTimer) {
       clearInterval(voiceMonitorTimer);
@@ -656,8 +668,10 @@ export function registerSocketHandlers(
       if (!found || !found.room.settings?.voiceCall) return;
       const target = String(targetId || '').trim();
       if (!target || target === found.playerId) return;
+      const peers = voiceRegistry.getPeers(found.room.code);
+      if (!peers.includes(target)) return;
       const targetSeat = found.room.seats.find((s) => s.id === target);
-      if (!targetSeat?.socketId) return;
+      if (!targetSeat?.socketId || targetSeat.connected === false) return;
       io.to(targetSeat.socketId).emit(EVENTS.VOICE_RESET, { senderId: found.playerId });
     });
 
@@ -678,7 +692,7 @@ export function registerSocketHandlers(
         return;
       }
       const targetSeat = found.room.seats.find((s) => s.id === target);
-      if (!targetSeat?.socketId) {
+      if (!targetSeat?.socketId || targetSeat.connected === false) {
         if (typeof ack === 'function') ack({ ok: false, reason: 'peer_offline' });
         return;
       }

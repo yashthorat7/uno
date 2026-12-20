@@ -113,7 +113,10 @@ function createNetworkSimulator({ playerIds, withMicIds = new Set(), dropRule = 
     }
 
     async createAnswer() {
-      const t = this._ensureTransceiver(this.transceivers[0]?.direction || 'recvonly', this.transceivers[0]?.sender.track || null);
+      const t = this._ensureTransceiver(
+        this.transceivers[0]?.direction || 'recvonly',
+        this.transceivers[0]?.sender.track || null
+      );
       return {
         type: 'answer',
         sdp: `v=0\r\nm=audio 9\r\na=rtpmap:111 opus/48000/2\r\na=dir:${t.direction}\r\na=ice:${this._iceGen}`
@@ -132,7 +135,9 @@ function createNetworkSimulator({ playerIds, withMicIds = new Set(), dropRule = 
       this.onsignalingstatechange?.();
       queueMicrotask(() => {
         if (!this.closed) {
-          this.onicecandidate?.({ candidate: { candidate: `cand:${this.ownerId}:${this._iceGen}` } });
+          this.onicecandidate?.({
+            candidate: { candidate: `cand:${this.ownerId}:${this._iceGen}` }
+          });
         }
       });
     }
@@ -142,10 +147,14 @@ function createNetworkSimulator({ playerIds, withMicIds = new Set(), dropRule = 
       const remoteDirMatch = desc.sdp?.match(/a=dir:(\w+)/);
       const remoteDir = remoteDirMatch?.[1] || 'sendrecv';
       const localHasTrack = Boolean(this.transceivers[0]?.sender.track);
-      const t = this._ensureTransceiver(localHasTrack ? 'sendrecv' : 'recvonly', this.transceivers[0]?.sender.track || null);
+      const t = this._ensureTransceiver(
+        localHasTrack ? 'sendrecv' : 'recvonly',
+        this.transceivers[0]?.sender.track || null
+      );
 
       const remoteSends = remoteDir === 'sendrecv' || remoteDir === 'sendonly';
-      const localSends = Boolean(t.sender.track) && (t.direction === 'sendrecv' || t.direction === 'sendonly');
+      const localSends =
+        Boolean(t.sender.track) && (t.direction === 'sendrecv' || t.direction === 'sendonly');
       if (localSends && remoteSends) t.currentDirection = 'sendrecv';
       else if (localSends) t.currentDirection = 'sendonly';
       else if (remoteSends) t.currentDirection = 'recvonly';
@@ -154,7 +163,10 @@ function createNetworkSimulator({ playerIds, withMicIds = new Set(), dropRule = 
       this.signalingState = desc.type === 'offer' ? 'have-remote-offer' : 'stable';
       this.onsignalingstatechange?.();
 
-      if (!this._deliveredTrack && (remoteSends || desc.type === 'answer' || desc.type === 'offer')) {
+      if (
+        !this._deliveredTrack &&
+        (remoteSends || desc.type === 'answer' || desc.type === 'offer')
+      ) {
         this._deliveredTrack = true;
         const remoteStream = new MockMediaStream([t.receiver.track]);
         queueMicrotask(() => {
@@ -345,7 +357,12 @@ describe('10-player WebRTC full mesh & fault tolerance', () => {
       playerIds: ids,
       withMicIds: new Set(ids),
       dropRule: ({ from, to, payload }) => {
-        if (dropInitialOffer && from === 'p_1' && to === 'p_4' && payload?.description?.type === 'offer') {
+        if (
+          dropInitialOffer &&
+          from === 'p_1' &&
+          to === 'p_4' &&
+          payload?.description?.type === 'offer'
+        ) {
           dropInitialOffer = false;
           return true;
         }
@@ -368,7 +385,10 @@ describe('10-player WebRTC full mesh & fault tolerance', () => {
     const oldPcOnP4 = nodes.get('p_4').mesh.peers.get('p_2').pc;
     for (const id of ids) {
       if (id === 'p_4') continue;
-      nodes.get(id).mesh.syncPeers(ids.filter((x) => x !== 'p_4'), epochs);
+      nodes.get(id).mesh.syncPeers(
+        ids.filter((x) => x !== 'p_4'),
+        epochs
+      );
     }
     epochs.p_4 = 2;
     for (const node of nodes.values()) {
@@ -438,11 +458,17 @@ describe('10-player WebRTC full mesh & fault tolerance', () => {
     await Promise.all([
       nodes.get('p_a').mesh.handleSignal({
         senderId: 'p_c',
-        description: { type: 'offer', sdp: 'v=0\r\nm=audio 9\r\na=rtpmap:111 opus/48000/2\r\na=dir:sendrecv' }
+        description: {
+          type: 'offer',
+          sdp: 'v=0\r\nm=audio 9\r\na=rtpmap:111 opus/48000/2\r\na=dir:sendrecv'
+        }
       }),
       nodes.get('p_c').mesh.handleSignal({
         senderId: 'p_a',
-        description: { type: 'offer', sdp: 'v=0\r\nm=audio 9\r\na=rtpmap:111 opus/48000/2\r\na=dir:sendrecv' }
+        description: {
+          type: 'offer',
+          sdp: 'v=0\r\nm=audio 9\r\na=rtpmap:111 opus/48000/2\r\na=dir:sendrecv'
+        }
       }),
       nodes.get('p_a').mesh.handleSignal({
         senderId: 'p_c',
@@ -454,6 +480,81 @@ describe('10-player WebRTC full mesh & fault tolerance', () => {
     expect(ca.pc.signalingState).toBe('stable');
     expect(ac.pc.iceConnectionState).toBe('connected');
     expect(ca.pc.iceConnectionState).toBe('connected');
+
+    for (const node of nodes.values()) {
+      node.health.stop();
+      node.mesh.closeAll();
+    }
+  });
+
+  it('marks listen-only connected peers as connected and recovers stuck have-local-offer on restart', async () => {
+    const { derivePeerStatus } = await import('../client/src/net/voice/peerHealth.js');
+    const listenOnlyEntry = {
+      hasRemoteTrack: false,
+      recoveryAttempts: 0,
+      pc: { iceConnectionState: 'connected', connectionState: 'connected' }
+    };
+    expect(derivePeerStatus(listenOnlyEntry)).toBe('connected');
+
+    const ids = ['p_a', 'p_b'];
+    let dropFirstAnswer = true;
+    const { nodes } = createNetworkSimulator({
+      playerIds: ids,
+      withMicIds: new Set(['p_a']),
+      dropRule: ({ from, payload }) => {
+        if (dropFirstAnswer && from === 'p_b' && payload?.description?.type === 'answer') {
+          dropFirstAnswer = false;
+          return true;
+        }
+        return false;
+      }
+    });
+    const epochs = { p_a: 1, p_b: 1 };
+    for (const node of nodes.values()) node.mesh.syncPeers(ids, epochs);
+    await new Promise((r) => setTimeout(r, 80));
+
+    expect(nodes.get('p_a').mesh.peers.get('p_b').pc.signalingState).toBe('have-local-offer');
+    await nodes.get('p_a').mesh.restartPeerIce('p_b');
+    await new Promise((r) => setTimeout(r, 80));
+
+    expect(nodes.get('p_a').mesh.peers.get('p_b').pc.signalingState).toBe('stable');
+    expect(nodes.get('p_a').mesh.peers.get('p_b').pc.iceConnectionState).toBe('connected');
+    expect(nodes.get('p_b').mesh.peers.get('p_a').pc.iceConnectionState).toBe('connected');
+
+    for (const node of nodes.values()) {
+      node.health.stop();
+      node.mesh.closeAll();
+    }
+  });
+
+  it('coalesces simultaneous ice+dtls failed events and buffers candidates arriving before offer', async () => {
+    const ids = ['p_a', 'p_b'];
+    const { nodes } = createNetworkSimulator({
+      playerIds: ids,
+      withMicIds: new Set(ids)
+    });
+    // candidate arrives before offer or syncPeers -> must not spawn premature peer
+    await nodes.get('p_b').mesh.handleSignal({
+      senderId: 'p_a',
+      candidate: { candidate: 'cand:early' }
+    });
+    expect(nodes.get('p_b').mesh.peers.size).toBe(0);
+
+    const epochs = { p_a: 1, p_b: 1 };
+    for (const node of nodes.values()) node.mesh.syncPeers(ids, epochs);
+    await new Promise((r) => setTimeout(r, 100));
+
+    const entry = nodes.get('p_a').mesh.peers.get('p_b');
+    const origPc = entry.pc;
+    entry.recoveryAttempts = 0;
+    entry.lastRecoveryAt = 0;
+    origPc.iceConnectionState = 'failed';
+    origPc.connectionState = 'failed';
+    origPc.oniceconnectionstatechange?.();
+    origPc.onconnectionstatechange?.();
+
+    expect(entry.recoveryAttempts).toBe(1);
+    expect(nodes.get('p_a').mesh.peers.get('p_b').pc).toBe(origPc);
 
     for (const node of nodes.values()) {
       node.health.stop();

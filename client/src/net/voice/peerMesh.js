@@ -14,27 +14,37 @@ export { tuneOpusSdp };
 const OFFER_FALLBACK_MS = 1500;
 const GLARE_LOST_OFFER_RESEND_MS = 250;
 const ICE_DISCONNECT_RESTART_MS = 2500;
+const FAILED_RETRY_COOLDOWN_MS = 3000;
+const REBUILD_COOLDOWN_MS = 3000;
 const OFFER_STAGGER_MS = 25;
+const MAX_PENDING_CANDIDATES = 40;
+const MAX_EARLY_CANDIDATES = 30;
 
 export function createPeerMesh({
   emitSignal,
   getIceConfig,
   getSessionIds,
   isPeerHostMuted,
-  onPeerStateChange
+  onPeerStateChange,
+  onPeerRebuild
 }) {
   const peers = new Map();
   const knownEpochs = new Map();
+  const earlyCandidates = new Map();
+  const lastRebuildAt = new Map();
   let myEpoch = null;
 
   function enqueuePeerOp(peerId, entry, task) {
-    entry.opChain = entry.opChain.then(async () => {
-      if (peers.get(peerId) !== entry) return;
-      await task();
-    }, async () => {
-      if (peers.get(peerId) !== entry) return;
-      await task();
-    });
+    entry.opChain = entry.opChain.then(
+      async () => {
+        if (peers.get(peerId) !== entry) return;
+        await task();
+      },
+      async () => {
+        if (peers.get(peerId) !== entry) return;
+        await task();
+      }
+    );
     return entry.opChain;
   }
 
@@ -62,7 +72,11 @@ export function createPeerMesh({
   }
 
   function closePeer(peerId, { keepEpoch = false } = {}) {
-    if (!keepEpoch) knownEpochs.delete(peerId);
+    if (!keepEpoch) {
+      knownEpochs.delete(peerId);
+      earlyCandidates.delete(peerId);
+      lastRebuildAt.delete(peerId);
+    }
     const entry = peers.get(peerId);
     if (!entry) return;
     peers.delete(peerId);
@@ -218,6 +232,11 @@ export function createPeerMesh({
       vad: null,
       opChain: Promise.resolve()
     };
+    const buffered = earlyCandidates.get(peerId);
+    if (buffered) {
+      earlyCandidates.delete(peerId);
+      entry.pendingCandidates.push(...buffered);
+    }
     peers.set(peerId, entry);
 
     const track = getLocalAudioTrack();
@@ -228,7 +247,7 @@ export function createPeerMesh({
       pc.addTransceiver('audio', { direction: 'recvonly' });
     }
 
-    if (!isOfferer && !fromOffer) {
+    if (!fromOffer) {
       armOfferFallback(peerId, entry);
     }
 
@@ -274,10 +293,17 @@ export function createPeerMesh({
       const state = pc.iceConnectionState;
       const conn = pc.connectionState;
       if (state === 'failed' || conn === 'failed') {
-        entry.lastRecoveryAt = Date.now();
+        const nowMs = Date.now();
+        // coalesce simultaneous ice+dtls failed events so retries are not burned instantly
+        if (entry.lastRecoveryAt > 0 && nowMs - entry.lastRecoveryAt < FAILED_RETRY_COOLDOWN_MS) {
+          notifyState(peerId, entry);
+          return;
+        }
+        entry.lastRecoveryAt = nowMs;
         entry.recoveryAttempts += 1;
         if (entry.recoveryAttempts >= 3) {
-          rebuildPeer(peerId);
+          rebuildPeer(peerId, { force: true });
+          onPeerRebuild?.(peerId);
         } else {
           void restartPeerIce(peerId);
         }
@@ -378,7 +404,12 @@ export function createPeerMesh({
       }
       const nextEpoch = epochs?.[peerId];
       const curEpoch = peers.get(peerId)?.epoch;
-      if (nextEpoch !== undefined && nextEpoch !== null && curEpoch !== null && curEpoch !== nextEpoch) {
+      if (
+        nextEpoch !== undefined &&
+        nextEpoch !== null &&
+        curEpoch !== null &&
+        curEpoch !== nextEpoch
+      ) {
         closePeer(peerId);
       }
     }
@@ -395,10 +426,23 @@ export function createPeerMesh({
     }
   }
 
-  function rebuildPeer(peerId) {
+  function rebuildPeer(peerId, { force = false } = {}) {
     const { activeRoomCode, myPlayerId } = getSessionIds();
     if (!activeRoomCode || !myPlayerId || !peerId || peerId === myPlayerId) return null;
-    const prevEpoch = peers.get(peerId)?.epoch ?? knownEpochs.get(peerId) ?? null;
+    const now = Date.now();
+    const prevRebuild = lastRebuildAt.get(peerId) || 0;
+    const existing = peers.get(peerId);
+    const isBroken =
+      !existing ||
+      existing.pc.iceConnectionState === 'failed' ||
+      existing.pc.iceConnectionState === 'closed' ||
+      existing.pc.connectionState === 'failed' ||
+      existing.pc.connectionState === 'closed';
+    if (!force && !isBroken && now - prevRebuild < REBUILD_COOLDOWN_MS) {
+      return existing;
+    }
+    lastRebuildAt.set(peerId, now);
+    const prevEpoch = existing?.epoch ?? knownEpochs.get(peerId) ?? null;
     closePeer(peerId, { keepEpoch: true });
     return createPeerEntry(peerId, { epoch: prevEpoch });
   }
@@ -408,6 +452,26 @@ export function createPeerMesh({
     if (!entry) return Promise.resolve();
     return enqueuePeerOp(peerId, entry, async () => {
       const { pc } = entry;
+      if (pc.signalingState === 'have-local-offer' && !entry.makingOffer) {
+        try {
+          await pc.setLocalDescription({ type: 'rollback' });
+        } catch {
+          if (peers.get(peerId) === entry && pc.localDescription) {
+            emitSignal(peerId, { description: pc.localDescription });
+          }
+          return;
+        }
+      } else if (pc.signalingState === 'have-remote-offer' && !entry.makingOffer) {
+        try {
+          const answer = await createAndSetLocalDescription(pc, 'answer');
+          if (peers.get(peerId) === entry && answer) {
+            emitSignal(peerId, { description: answer });
+          }
+        } catch {
+          entry.needsNegotiation = true;
+        }
+        return;
+      }
       if (typeof pc.createOffer === 'function') {
         await performOffer(peerId, entry, { iceRestart: true });
       } else {
@@ -419,6 +483,21 @@ export function createPeerMesh({
   function handleSignal({ senderId, description, candidate } = {}) {
     const { activeRoomCode, myPlayerId } = getSessionIds();
     if (!activeRoomCode || !senderId || senderId === myPlayerId) return Promise.resolve();
+    if (!description && candidate !== undefined) {
+      if (candidate && candidate.candidate === '') return Promise.resolve();
+      const existing = peers.get(senderId);
+      if (!existing) {
+        if (candidate) {
+          let queue = earlyCandidates.get(senderId);
+          if (!queue) {
+            queue = [];
+            earlyCandidates.set(senderId, queue);
+          }
+          if (queue.length < MAX_EARLY_CANDIDATES) queue.push(candidate);
+        }
+        return Promise.resolve();
+      }
+    }
     const entry = createPeerEntry(senderId, { fromOffer: description?.type === 'offer' });
 
     return enqueuePeerOp(senderId, entry, async () => {
@@ -432,7 +511,11 @@ export function createPeerMesh({
           entry.ignoreOffer = !entry.isPolite && offerCollision;
           if (entry.ignoreOffer) {
             // if our initial offer was lost, re-send it once if peer still has not answered
-            if (pc.signalingState === 'have-local-offer' && pc.localDescription && !entry.glareResendTimer) {
+            if (
+              pc.signalingState === 'have-local-offer' &&
+              pc.localDescription &&
+              !entry.glareResendTimer
+            ) {
               entry.glareResendTimer = setTimeout(() => {
                 entry.glareResendTimer = null;
                 if (
@@ -471,6 +554,24 @@ export function createPeerMesh({
           await flushPendingCandidates(entry);
 
           if (description.type === 'offer') {
+            const localTrack = getLocalAudioTrack();
+            if (localTrack) {
+              const audioT = pc
+                .getTransceivers?.()
+                .find(
+                  (t) =>
+                    !t.stopped &&
+                    (t.receiver?.track?.kind === 'audio' || t.sender?.track?.kind === 'audio')
+                );
+              if (audioT) {
+                if (audioT.direction !== 'sendrecv' && audioT.direction !== 'sendonly') {
+                  audioT.direction = 'sendrecv';
+                }
+                if (audioT.sender && audioT.sender.track !== localTrack) {
+                  await audioT.sender.replaceTrack(localTrack).catch(() => {});
+                }
+              }
+            }
             const answer = await createAndSetLocalDescription(pc, 'answer');
             if (peers.get(senderId) === entry && answer) {
               emitSignal(senderId, { description: answer });
@@ -485,7 +586,10 @@ export function createPeerMesh({
       if (candidate !== undefined) {
         if (candidate && candidate.candidate === '') return;
         if (!pc.remoteDescription) {
-          if (!entry.ignoreOffer && candidate) entry.pendingCandidates.push(candidate);
+          // keep candidates arriving during glare so valid answer candidates are never lost
+          if (candidate && entry.pendingCandidates.length < MAX_PENDING_CANDIDATES) {
+            entry.pendingCandidates.push(candidate);
+          }
           return;
         }
         try {
@@ -503,7 +607,11 @@ export function createPeerMesh({
         enqueuePeerOp(peerId, entry, async () => {
           const audioTransceiver = entry.pc
             .getTransceivers?.()
-            .find((t) => t.receiver?.track?.kind === 'audio' || t.sender?.track?.kind === 'audio');
+            .find(
+              (t) =>
+                !t.stopped &&
+                (t.receiver?.track?.kind === 'audio' || t.sender?.track?.kind === 'audio')
+            );
           if (audioTransceiver) {
             const curDir = audioTransceiver.currentDirection || audioTransceiver.direction;
             const needsRenegotiation =
@@ -511,16 +619,26 @@ export function createPeerMesh({
                 audioTransceiver.direction !== 'sendonly') ||
               (curDir !== 'sendrecv' && curDir !== 'sendonly');
             audioTransceiver.direction = 'sendrecv';
-            await audioTransceiver.sender.replaceTrack(track).catch(() => {});
+            if (audioTransceiver.sender.track !== track) {
+              await audioTransceiver.sender.replaceTrack(track).catch(() => {});
+            }
             if (stream && typeof audioTransceiver.sender.setStreams === 'function') {
-              audioTransceiver.sender.setStreams(stream);
+              try {
+                audioTransceiver.sender.setStreams(stream);
+              } catch {
+                // ignore browsers rejecting sender stream binding
+              }
             }
             tuneVoiceSender(audioTransceiver.sender);
             if (needsRenegotiation) {
               await performOffer(peerId, entry);
             }
           } else if (stream) {
-            tuneVoiceSender(entry.pc.addTrack(track, stream));
+            try {
+              tuneVoiceSender(entry.pc.addTrack(track, stream));
+            } catch {
+              // ignore closed peer track attach race
+            }
           }
         })
       )
@@ -532,6 +650,8 @@ export function createPeerMesh({
       closePeer(peerId);
     }
     knownEpochs.clear();
+    earlyCandidates.clear();
+    lastRebuildAt.clear();
     myEpoch = null;
   }
 

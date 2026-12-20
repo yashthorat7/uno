@@ -4,7 +4,7 @@ import { config } from './config.js';
 const METERED_CACHE_TTL_MS = 10 * 60_000;
 const METERED_FAIL_COOLDOWN_MS = 30_000;
 const METERED_TIMEOUT_MS = 3500;
-const VOICE_PAIR_GRACE_MS = 4000;
+const VOICE_PAIR_GRACE_MS = 12_000;
 
 let meteredCache = { expiresAt: 0, retryAfter: 0, servers: null };
 
@@ -33,9 +33,10 @@ async function fetchMeteredIceServers() {
   }
   try {
     const domain = config.meteredDomain.replace(/^https?:\/\//, '').replace(/\/+$/, '');
-    const signal = typeof AbortSignal?.timeout === 'function'
-      ? AbortSignal.timeout(METERED_TIMEOUT_MS)
-      : undefined;
+    const signal =
+      typeof AbortSignal?.timeout === 'function'
+        ? AbortSignal.timeout(METERED_TIMEOUT_MS)
+        : undefined;
     const res = await fetch(
       `https://${domain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(config.meteredApiKey)}`,
       signal ? { signal } : undefined
@@ -53,14 +54,18 @@ async function fetchMeteredIceServers() {
     meteredCache = { expiresAt: now + METERED_CACHE_TTL_MS, retryAfter: 0, servers: list };
     return list;
   } catch {
-    meteredCache = { expiresAt: 0, retryAfter: Date.now() + METERED_FAIL_COOLDOWN_MS, servers: null };
+    meteredCache = {
+      expiresAt: 0,
+      retryAfter: Date.now() + METERED_FAIL_COOLDOWN_MS,
+      servers: null
+    };
     return null;
   }
 }
 
 export async function getIceServers() {
   const metered = await fetchMeteredIceServers();
-  if (metered) {
+  if (metered && (hasTurnServer(metered) || !config.turnUrls)) {
     return [...DEFAULT_ICE_SERVERS, ...metered];
   }
   if (config.turnUrls) {
@@ -72,7 +77,7 @@ export async function getIceServers() {
       const turn = { urls };
       if (config.turnUsername) turn.username = config.turnUsername;
       if (config.turnCredential) turn.credential = config.turnCredential;
-      return [...DEFAULT_ICE_SERVERS, turn];
+      return [...DEFAULT_ICE_SERVERS, ...(metered || []), turn];
     }
   }
   return [...DEFAULT_ICE_SERVERS];
@@ -151,13 +156,20 @@ export function createVoiceRoomRegistry() {
       return buildSnapshot(rooms.get(code));
     },
 
-    recordHeartbeat(code, playerId, { connectedPeerIds = [], hasMic = false } = {}, now = Date.now()) {
+    recordHeartbeat(
+      code,
+      playerId,
+      { connectedPeerIds = [], hasMic = false } = {},
+      now = Date.now()
+    ) {
       const entry = rooms.get(code)?.get(playerId);
       if (!entry) return false;
       entry.lastHeartbeatAt = now;
       entry.hasMic = Boolean(hasMic);
       entry.connectedPeerIds = new Set(
-        Array.isArray(connectedPeerIds) ? connectedPeerIds.filter((id) => typeof id === 'string') : []
+        Array.isArray(connectedPeerIds)
+          ? connectedPeerIds.filter((id) => typeof id === 'string')
+          : []
       );
       return true;
     },
@@ -192,16 +204,16 @@ export function createVoiceRoomRegistry() {
           const entryB = map.get(b);
           if (now - entryB.joinedAt < graceMs) continue;
 
+          const newestJoinAt = Math.max(entryA.joinedAt, entryB.joinedAt);
+          if (now - newestJoinAt < graceMs) continue;
           const aStaleCheck =
-            entryA.lastHeartbeatAt >= entryB.joinedAt + graceMs &&
-            !entryA.connectedPeerIds.has(b);
+            entryA.lastHeartbeatAt >= newestJoinAt + graceMs && !entryA.connectedPeerIds.has(b);
           const bStaleCheck =
-            entryB.lastHeartbeatAt >= entryA.joinedAt + graceMs &&
-            !entryB.connectedPeerIds.has(a);
+            entryB.lastHeartbeatAt >= newestJoinAt + graceMs && !entryB.connectedPeerIds.has(a);
           const bothSilent =
             entryA.lastHeartbeatAt === 0 &&
             entryB.lastHeartbeatAt === 0 &&
-            now - Math.max(entryA.joinedAt, entryB.joinedAt) >= graceMs * 2;
+            now - newestJoinAt >= graceMs * 2;
           if (aStaleCheck || bStaleCheck || bothSilent) {
             missingPairs.push([a, b]);
           }

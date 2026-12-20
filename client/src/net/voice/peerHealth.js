@@ -1,8 +1,8 @@
 import { LIMITS } from '@uno/shared';
 
-const STALL_THRESHOLD_MS = LIMITS.VOICE_MONITOR_MS;
+const STALL_THRESHOLD_MS = 10_000;
 const RETRY_BASE_MS = 4000;
-const RETRY_MAX_MS = 12000;
+const RETRY_MAX_MS = 16_000;
 const REBUILD_THRESHOLD = 3;
 
 export function derivePeerStatus(entry) {
@@ -16,7 +16,7 @@ export function derivePeerStatus(entry) {
     return 'reconnecting';
   }
   if ((ice === 'connected' || ice === 'completed') && (!conn || conn === 'connected')) {
-    return entry.hasRemoteTrack ? 'connected' : 'connecting';
+    return 'connected';
   }
   return entry.recoveryAttempts > 0 ? 'reconnecting' : 'connecting';
 }
@@ -79,9 +79,15 @@ export function createPeerHealthMonitor({
         if (canSend) {
           const t = pc
             .getTransceivers?.()
-            .find((tr) => tr.receiver?.track?.kind === 'audio' || tr.sender?.track?.kind === 'audio');
+            .find(
+              (tr) => tr.receiver?.track?.kind === 'audio' || tr.sender?.track?.kind === 'audio'
+            );
           const activeDir = t?.currentDirection || t?.direction;
-          if (!t || t.sender?.track !== localTrack || (activeDir !== 'sendrecv' && activeDir !== 'sendonly')) {
+          if (
+            !t ||
+            t.sender?.track !== localTrack ||
+            (activeDir !== 'sendrecv' && activeDir !== 'sendonly')
+          ) {
             needsTrackAttach = true;
           }
         }
@@ -89,11 +95,9 @@ export function createPeerHealthMonitor({
       }
 
       const ageMs = now - (entry.lastRecoveryAt || entry.createdAt || now);
-      const failedNow = ice === 'failed' || conn === 'failed' || ice === 'closed' || conn === 'closed';
-      const backoffMs = Math.min(
-        RETRY_MAX_MS,
-        RETRY_BASE_MS * Math.max(1, entry.recoveryAttempts)
-      );
+      const failedNow =
+        ice === 'failed' || conn === 'failed' || ice === 'closed' || conn === 'closed';
+      const backoffMs = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * Math.max(1, entry.recoveryAttempts));
 
       if (!failedNow && ageMs < STALL_THRESHOLD_MS) continue;
       if (entry.recoveryAttempts > 0 && now - entry.lastRecoveryAt < backoffMs) continue;
@@ -104,9 +108,8 @@ export function createPeerHealthMonitor({
       if (entry.recoveryAttempts >= REBUILD_THRESHOLD || ice === 'closed' || conn === 'closed') {
         mesh.rebuildPeer(peerId);
         onEmitReset?.(peerId);
-      } else if (!pc.remoteDescription && !entry.isOfferer) {
+      } else if (!pc.remoteDescription && !entry.isOfferer && entry.recoveryAttempts === 1) {
         onEmitReset?.(peerId);
-        mesh.restartPeerIce(peerId);
       } else {
         mesh.restartPeerIce(peerId);
       }
@@ -142,10 +145,23 @@ export function createPeerHealthMonitor({
     }
   }
 
+  function emitHeartbeatNow() {
+    const localTrack = getLocalAudioTrack?.();
+    const connectedPeerIds = [];
+    for (const [peerId, entry] of mesh.peers) {
+      if (derivePeerStatus(entry) === 'connected') connectedPeerIds.push(peerId);
+    }
+    onEmitHeartbeat?.({
+      connectedPeerIds,
+      hasMic: Boolean(localTrack)
+    });
+  }
+
   return {
     start,
     stop,
     runCheck,
+    emitHeartbeatNow,
     publishStates
   };
 }
