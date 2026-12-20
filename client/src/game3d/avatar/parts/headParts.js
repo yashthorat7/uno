@@ -613,21 +613,18 @@ export function populateDynamicFace(headCenterGrp, cfg, colors, mats, batched, g
   sweatDrop.visible = false;
   headCenterGrp.add(sweatDrop);
 
-  let laughDropL = null;
-  let laughDropR = null;
-  if (!hidesEyes) {
-    laughDropL = new THREE.Mesh(geos.sweatDrop, laughDropMat);
-    laughDropL.position.set(0.112, -0.006, 0.184);
-    laughDropL.rotation.z = 0.88;
-    laughDropL.visible = false;
+  const dropZ = hidesEyes ? 0.228 : 0.184;
+  const laughDropL = new THREE.Mesh(geos.sweatDrop, laughDropMat);
+  laughDropL.position.set(0.112, -0.006, dropZ);
+  laughDropL.rotation.z = 0.88;
+  laughDropL.visible = false;
 
-    laughDropR = new THREE.Mesh(geos.sweatDrop, laughDropMat);
-    laughDropR.position.set(-0.112, -0.006, 0.184);
-    laughDropR.rotation.z = -0.88;
-    laughDropR.visible = false;
+  const laughDropR = new THREE.Mesh(geos.sweatDrop, laughDropMat);
+  laughDropR.position.set(-0.112, -0.006, dropZ);
+  laughDropR.rotation.z = -0.88;
+  laughDropR.visible = false;
 
-    headCenterGrp.add(laughDropL, laughDropR);
-  }
+  headCenterGrp.add(laughDropL, laughDropR);
 
   const faceRig = {
     hidesEyes,

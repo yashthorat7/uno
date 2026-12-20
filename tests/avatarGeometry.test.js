@@ -13,7 +13,7 @@ import {
 } from '../client/src/game3d/avatar/avatarBuilder.js';
 import { buildStylizedAvatar } from '../client/src/game3d/avatar/avatarModel.js';
 import { getThumbCameraFraming } from '../client/src/game3d/avatar/avatarThumbnails.js';
-import { createEmoteSystem } from '../client/src/game3d/interaction/emoteSystem.js';
+import { applyFaceEmote, createEmoteSystem } from '../client/src/game3d/interaction/emoteSystem.js';
 
 describe('avatar 3D geometry & thumbnail framing invariants', () => {
   it('keeps monkey cap cutout completely clear of eyes, nose, and smile', () => {
@@ -177,12 +177,26 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
     expect(shades.faceRig.eyes).toHaveLength(0);
     expect(shades.faceRig.mouth.smile.visible).toBe(true);
     expect(shades.hasEyesOpen).toBe(false);
+    expect(shades.faceRig.drops.laughDropL).toBeTruthy();
+    expect(shades.faceRig.drops.laughDropR).toBeTruthy();
 
     const visor = buildStylizedAvatar({ face: { s: 19, c: '#226CE0' } }, { batched: true });
     expect(visor.faceRig.eyes).toHaveLength(0);
     expect(visor.faceRig.brows).toHaveLength(0);
     expect(visor.faceRig.mouth.smile.visible).toBe(true);
     expect(visor.hasEyesOpen).toBe(false);
+    expect(visor.faceRig.drops.laughDropL).toBeTruthy();
+    expect(visor.faceRig.drops.laughDropR).toBeTruthy();
+
+    for (const rig of [shades, visor]) {
+      for (const emoteId of ['laugh', 'cry']) {
+        applyFaceEmote(rig.faceRig, emoteId, 0.2, 1);
+        expect(rig.faceRig.drops.laughDropL.visible).toBe(true);
+        expect(rig.faceRig.drops.laughDropR.visible).toBe(true);
+        expect(rig.faceRig.drops.laughDropL.position.z).toBeGreaterThan(0.22);
+        expect(rig.faceRig.drops.laughDropR.position.z).toBeGreaterThan(0.22);
+      }
+    }
 
     const ghost = buildStylizedAvatar({}, { batched: true, ghost: true });
     expect(ghost.faceRig).toBeNull();

@@ -238,10 +238,11 @@ export function applyFaceEmote(rig, id, elapsed, mix) {
     if (rig.drops.laughDropL && rig.drops.laughDropR) {
       const loop = (elapsed * 1.4) % 1;
       const ts = (0.65 + Math.sin(loop * Math.PI) * 0.25) * mix;
+      const dropZ = rig.hidesEyes ? 0.228 : 0.184;
       rig.drops.laughDropL.visible = true;
       rig.drops.laughDropR.visible = true;
-      rig.drops.laughDropL.position.set(0.112 + loop * 0.024, -0.006 - loop * 0.038, 0.184);
-      rig.drops.laughDropR.position.set(-0.112 - loop * 0.024, -0.006 - loop * 0.038, 0.184);
+      rig.drops.laughDropL.position.set(0.112 + loop * 0.024, -0.006 - loop * 0.038, dropZ);
+      rig.drops.laughDropR.position.set(-0.112 - loop * 0.024, -0.006 - loop * 0.038, dropZ);
       rig.drops.laughDropL.scale.setScalar(ts);
       rig.drops.laughDropR.scale.setScalar(ts);
       rig.drops.laughDropMat.opacity = (1 - loop * 0.55) * mix;
@@ -276,10 +277,11 @@ export function applyFaceEmote(rig, id, elapsed, mix) {
     if (rig.drops.laughDropL && rig.drops.laughDropR) {
       const loop = (elapsed * 1.35) % 1;
       const ts = (0.72 + Math.sin(loop * Math.PI) * 0.22) * mix;
+      const dropZ = rig.hidesEyes ? 0.228 : 0.184;
       rig.drops.laughDropL.visible = true;
       rig.drops.laughDropR.visible = true;
-      rig.drops.laughDropL.position.set(0.088, -0.012 - loop * 0.056, 0.184);
-      rig.drops.laughDropR.position.set(-0.088, -0.012 - loop * 0.056, 0.184);
+      rig.drops.laughDropL.position.set(0.088, -0.012 - loop * 0.056, dropZ);
+      rig.drops.laughDropR.position.set(-0.088, -0.012 - loop * 0.056, dropZ);
       rig.drops.laughDropL.scale.setScalar(ts);
       rig.drops.laughDropR.scale.setScalar(ts);
       rig.drops.laughDropMat.opacity = (1 - loop * 0.45) * mix;
