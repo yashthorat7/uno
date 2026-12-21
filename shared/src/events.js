@@ -48,6 +48,7 @@ export const SERVER = Object.freeze({
   AVATAR_LOOK: 'avatar:look',
   AVATAR_EMOTE: 'avatar:emote',
   VOICE_PEERS: 'voice:peers',
+  VOICE_STATE: 'voice:state',
   VOICE_SIGNAL: 'voice:signal',
   VOICE_RESET: 'voice:reset'
 });

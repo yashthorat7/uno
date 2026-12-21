@@ -4,6 +4,9 @@ const STALL_THRESHOLD_MS = 10_000;
 const RETRY_BASE_MS = 4000;
 const RETRY_MAX_MS = 16_000;
 const REBUILD_THRESHOLD = 3;
+const RX_STALL_TICKS = 2;
+const RX_RELAY_REBUILD_TICKS = 3;
+const RX_RECOVERY_COOLDOWN_MS = 8000;
 
 export function derivePeerStatus(entry) {
   if (!entry?.pc) return 'connecting';
@@ -31,18 +34,83 @@ function mapsEqual(a, b) {
   return true;
 }
 
+function parsePeerStats(stats, entry, prev) {
+  let selectedPair = null;
+  let bytesReceived = 0;
+  let bytesSent = 0;
+  const candidates = new Map();
+
+  for (const report of stats.values()) {
+    if (report.type === 'inbound-rtp' && (report.kind === 'audio' || report.mediaType === 'audio')) {
+      bytesReceived += Number(report.bytesReceived) || 0;
+    } else if (
+      report.type === 'outbound-rtp' &&
+      (report.kind === 'audio' || report.mediaType === 'audio')
+    ) {
+      bytesSent += Number(report.bytesSent) || 0;
+    } else if (report.type === 'local-candidate' || report.type === 'remote-candidate') {
+      candidates.set(report.id, report);
+    } else if (report.type === 'candidate-pair') {
+      if (report.selected || (report.state === 'succeeded' && report.nominated)) {
+        selectedPair = report;
+      }
+    } else if (report.type === 'transport' && report.selectedCandidatePairId && !selectedPair) {
+      selectedPair = typeof stats.get === 'function' ? stats.get(report.selectedCandidatePairId) : null;
+    }
+  }
+
+  let isRelay = Boolean(entry.isRelayOnly);
+  let rttMs = null;
+  if (selectedPair) {
+    const localCand = candidates.get(selectedPair.localCandidateId);
+    const remoteCand = candidates.get(selectedPair.remoteCandidateId);
+    if (localCand?.candidateType === 'relay' || remoteCand?.candidateType === 'relay') {
+      isRelay = true;
+    }
+    if (Number.isFinite(selectedPair.currentRoundTripTime)) {
+      rttMs = Math.round(selectedPair.currentRoundTripTime * 1000);
+    }
+  }
+
+  const hasPrev = Boolean(prev);
+  const rxDelta = hasPrev ? bytesReceived - prev.bytesReceived : 0;
+  const txDelta = hasPrev ? bytesSent - prev.bytesSent : 0;
+  const rxActive = hasPrev ? rxDelta > 0 : bytesReceived > 0;
+  const txActive = hasPrev ? txDelta > 0 : bytesSent > 0;
+  const zeroRxTicks = rxActive ? 0 : (prev?.zeroRxTicks || 0) + 1;
+
+  return {
+    bytesReceived,
+    bytesSent,
+    rxActive,
+    txActive,
+    rttMs,
+    zeroRxTicks,
+    rxStalled: zeroRxTicks >= RX_STALL_TICKS,
+    transport: isRelay ? 'relay' : 'direct',
+    sampled: hasPrev || bytesReceived > 0 || bytesSent > 0
+  };
+}
+
 export function createPeerHealthMonitor({
   mesh,
   getLocalAudioTrack,
   getLocalStream,
   isHostMutedSelf,
+  isMutedSelf,
+  hasTurnConfigured,
+  shouldExpectAudioFromPeer,
   onEmitHeartbeat,
   onEmitReset,
   onEnsureAudioPlaying,
-  onStatesChange
+  onStatesChange,
+  onStatsUpdate
 }) {
   let timer = null;
   let lastStates = {};
+  const peerStats = new Map();
+  const rxRecoveryAt = new Map();
+  const statsInFlight = new Set();
 
   function publishStates() {
     const next = {};
@@ -56,13 +124,75 @@ export function createPeerHealthMonitor({
     return next;
   }
 
+  function buildTelemetry(connectedPeerIds) {
+    const rxFrom = [];
+    let anyRelay = false;
+    let anySampled = false;
+    let anyTx = false;
+
+    for (const peerId of connectedPeerIds) {
+      const entry = mesh.peers.get(peerId);
+      const st = peerStats.get(peerId);
+      if (entry?.isRelayOnly || st?.transport === 'relay') anyRelay = true;
+      if (!st) continue;
+      if (st.sampled) anySampled = true;
+      if (st.rxActive) rxFrom.push(peerId);
+      if (st.txActive) anyTx = true;
+    }
+
+    const canSend = Boolean(getLocalAudioTrack?.() && !isHostMutedSelf?.() && !isMutedSelf?.());
+    const txActive = !canSend ? false : anySampled ? anyTx : null;
+    const transport = connectedPeerIds.length > 0 && anyRelay ? 'relay' : 'direct';
+
+    return { rxFrom, txActive, transport };
+  }
+
+  function samplePeerStats(peerId, entry) {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    const pc = entry?.pc;
+    if (
+      !pc ||
+      pc.iceConnectionState === 'closed' ||
+      pc.connectionState === 'closed' ||
+      typeof pc.getStats !== 'function' ||
+      statsInFlight.has(peerId)
+    ) {
+      return;
+    }
+    statsInFlight.add(peerId);
+    Promise.resolve()
+      .then(() => pc.getStats())
+      .then((stats) => {
+        if (!stats || typeof stats.values !== 'function' || mesh.peers.get(peerId) !== entry) {
+          return;
+        }
+        const parsed = parsePeerStats(stats, entry, peerStats.get(peerId));
+        peerStats.set(peerId, parsed);
+        onStatsUpdate?.(peerId, parsed);
+      })
+      .catch(() => {
+        // ignore getStats errors on closing peer connections
+      })
+      .finally(() => {
+        statsInFlight.delete(peerId);
+      });
+  }
+
   function runCheck() {
     const now = Date.now();
     const localTrack = getLocalAudioTrack?.();
     const localStream = getLocalStream?.();
     const canSend = Boolean(localTrack && localStream && !isHostMutedSelf?.());
+    const canTurn = Boolean(hasTurnConfigured?.() ?? mesh.hasTurnConfigured?.());
     const connectedPeerIds = [];
     let needsTrackAttach = false;
+
+    for (const peerId of Array.from(peerStats.keys())) {
+      if (!mesh.peers.has(peerId)) {
+        peerStats.delete(peerId);
+        rxRecoveryAt.delete(peerId);
+      }
+    }
 
     for (const [peerId, entry] of Array.from(mesh.peers.entries())) {
       const status = derivePeerStatus(entry);
@@ -75,6 +205,25 @@ export function createPeerHealthMonitor({
         entry.recoveryAttempts = 0;
         entry.lastConnectedAt = now;
         onEnsureAudioPlaying?.(peerId, entry);
+        samplePeerStats(peerId, entry);
+
+        const st = peerStats.get(peerId);
+        if (st?.rxStalled && (shouldExpectAudioFromPeer?.(peerId) ?? true)) {
+          const lastRxAt = rxRecoveryAt.get(peerId) || 0;
+          if (now - lastRxAt >= RX_RECOVERY_COOLDOWN_MS) {
+            rxRecoveryAt.set(peerId, now);
+            entry.lastRecoveryAt = now;
+            if (st.zeroRxTicks >= RX_RELAY_REBUILD_TICKS && canTurn) {
+              mesh.rebuildPeer(peerId, { force: true, relayOnly: true });
+              onEmitReset?.(peerId, { relayOnly: true });
+            } else {
+              mesh.restartPeerIce(peerId);
+            }
+            continue;
+          }
+        } else if (st && !st.rxStalled) {
+          rxRecoveryAt.delete(peerId);
+        }
 
         if (canSend) {
           const t = pc
@@ -105,11 +254,14 @@ export function createPeerHealthMonitor({
       entry.recoveryAttempts += 1;
       entry.lastRecoveryAt = now;
 
-      if (entry.recoveryAttempts >= REBUILD_THRESHOLD || ice === 'closed' || conn === 'closed') {
-        mesh.rebuildPeer(peerId);
-        onEmitReset?.(peerId);
+      if (ice === 'closed' || conn === 'closed' || entry.recoveryAttempts >= REBUILD_THRESHOLD) {
+        mesh.rebuildPeer(peerId, { force: true });
+        onEmitReset?.(peerId, { relayOnly: false });
+      } else if (entry.recoveryAttempts === 2 && canTurn) {
+        mesh.rebuildPeer(peerId, { force: true, relayOnly: true });
+        onEmitReset?.(peerId, { relayOnly: true });
       } else if (!pc.remoteDescription && !entry.isOfferer && entry.recoveryAttempts === 1) {
-        onEmitReset?.(peerId);
+        onEmitReset?.(peerId, { relayOnly: false });
       } else {
         mesh.restartPeerIce(peerId);
       }
@@ -119,12 +271,17 @@ export function createPeerHealthMonitor({
       void mesh.attachLocalTrackToPeers(localTrack, localStream);
     }
 
+    const peerStates = publishStates();
+    const { rxFrom, txActive, transport } = buildTelemetry(connectedPeerIds);
+
     onEmitHeartbeat?.({
       connectedPeerIds,
-      hasMic: Boolean(localTrack)
+      hasMic: Boolean(localTrack),
+      txActive,
+      rxFrom,
+      peerStates,
+      transport
     });
-
-    publishStates();
   }
 
   function start() {
@@ -139,6 +296,9 @@ export function createPeerHealthMonitor({
       clearInterval(timer);
       timer = null;
     }
+    peerStats.clear();
+    rxRecoveryAt.clear();
+    statsInFlight.clear();
     if (Object.keys(lastStates).length > 0) {
       lastStates = {};
       onStatesChange?.({});
@@ -151,9 +311,15 @@ export function createPeerHealthMonitor({
     for (const [peerId, entry] of mesh.peers) {
       if (derivePeerStatus(entry) === 'connected') connectedPeerIds.push(peerId);
     }
+    const peerStates = publishStates();
+    const { rxFrom, txActive, transport } = buildTelemetry(connectedPeerIds);
     onEmitHeartbeat?.({
       connectedPeerIds,
-      hasMic: Boolean(localTrack)
+      hasMic: Boolean(localTrack),
+      txActive,
+      rxFrom,
+      peerStates,
+      transport
     });
   }
 

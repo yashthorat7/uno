@@ -6,12 +6,20 @@ import {
   SoundIcon,
   UsersIcon
 } from '@/components/icons/index.js';
+import { reconnectPeer } from '@/net/voiceClient.js';
 import { tapHaptic } from '@/utils/haptics.js';
 
 const KICK_R = 10.5;
 const KICK_C = 2 * Math.PI * KICK_R;
+const BROKEN_MIC_STATES = new Set(['denied', 'not_found', 'no_input', 'unavailable']);
 
 const shortName = (n) => (n && n.length > 9 ? `${n.slice(0, 9)}…` : n || 'Player');
+
+function getBrokenMicTitle(micState) {
+  if (micState === 'no_input') return 'No audio';
+  if (micState === 'not_found') return 'No mic';
+  return 'Mic off';
+}
 
 export function VoicePlayersMenu({
   opponents,
@@ -127,15 +135,43 @@ export function VoicePlayersMenu({
         {open && (
           <div className="min-h-0 flex-1 flex flex-col gap-1 px-[3px] pt-1 pb-[3px] overflow-y-auto no-scrollbar">
             {opponents.map((p) => {
-              const hostMuted = Boolean(p.hostMuted || voice.hostMutedIds?.[p.id]);
+              const hub = voiceCall ? voice.hubStates?.[p.id] : null;
+              const hubMicState = hub?.micState || null;
+              const hostMuted = Boolean(
+                p.hostMuted || voice.hostMutedIds?.[p.id] || hubMicState === 'host_muted'
+              );
+              const peerHubMuted = Boolean(
+                hub?.muted || hubMicState === 'muted' || hubMicState === 'host_muted'
+              );
+              const peerMicBroken = Boolean(
+                hub && BROKEN_MIC_STATES.has(hubMicState) && !peerHubMuted && !hostMuted
+              );
               const peerMuted = Boolean(hostMuted || voice.mutedPeers?.[p.id]);
               const peerLocked = Boolean(hostMuted && !isHost);
               const peerStatus = voiceCall ? voice.peerStates?.[p.id] : null;
-              const hasStatusDot =
-                peerStatus === 'connecting' ||
-                peerStatus === 'reconnecting' ||
-                peerStatus === 'failed';
-              const peerSpeaking = Boolean(voiceCall && voice.speakers?.[p.id] && !peerMuted);
+              const peerShowMutedIcon = Boolean(peerMuted || peerHubMuted || peerMicBroken);
+              const peerConnecting = Boolean(
+                voiceCall &&
+                  !peerShowMutedIcon &&
+                  (peerStatus === 'connecting' || peerStatus === 'reconnecting')
+              );
+              const peerFailed = Boolean(
+                voiceCall && !peerMuted && !peerHubMuted && (peerStatus === 'failed' || peerMicBroken)
+              );
+              const canReconnect = Boolean(
+                voiceCall && (peerStatus === 'failed' || peerStatus === 'reconnecting')
+              );
+              const statusTitle = peerMicBroken
+                ? getBrokenMicTitle(hubMicState)
+                : peerStatus === 'failed'
+                  ? 'Connection failed'
+                  : peerConnecting
+                    ? 'Reconnecting'
+                    : '';
+              const peerSpeaking = Boolean(
+                voiceCall && voice.speakers?.[p.id] && !peerShowMutedIcon
+              );
+              const hasStatusDot = peerConnecting || peerFailed;
               const voteOnPeer = kickVotes.find((v) => v.targetId === p.id && v.expiresAt > nowMs);
               const myVotedKick = Boolean(voteOnPeer?.yesIds?.includes(myId));
               const voteRatio = voteOnPeer
@@ -149,19 +185,34 @@ export function VoicePlayersMenu({
                   className="flex items-center justify-between gap-1.5 h-7 px-1.5 rounded-[9px] bg-white/[0.06]"
                 >
                   <div className="min-w-0 flex-1 flex items-center gap-1.5">
-                    {voiceCall &&
-                      (peerStatus === 'connecting' || peerStatus === 'reconnecting') && (
+                    {hasStatusDot &&
+                      (canReconnect ? (
+                        <button
+                          type="button"
+                          title={statusTitle}
+                          aria-label={`Reconnect ${p.name}`}
+                          onClick={() => {
+                            tapHaptic(6);
+                            reconnectPeer?.(p.id);
+                          }}
+                          className="w-3 h-3 shrink-0 -mx-0.5 flex items-center justify-center rounded-full cursor-pointer outline-none active:scale-90"
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              peerFailed ? 'bg-[#FF6B6B]' : 'bg-[#F7B500] animate-pulse'
+                            }`}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      ) : (
                         <span
-                          className="w-1.5 h-1.5 shrink-0 rounded-full bg-[#F7B500] animate-pulse"
+                          title={statusTitle}
+                          className={`w-1.5 h-1.5 shrink-0 rounded-full ${
+                            peerFailed ? 'bg-[#FF6B6B]' : 'bg-[#F7B500] animate-pulse'
+                          }`}
                           aria-hidden="true"
                         />
-                      )}
-                    {voiceCall && peerStatus === 'failed' && (
-                      <span
-                        className="w-1.5 h-1.5 shrink-0 rounded-full bg-[#FF6B6B]"
-                        aria-hidden="true"
-                      />
-                    )}
+                      ))}
                     {peerSpeaking && !hasStatusDot && (
                       <span
                         className="w-1.5 h-1.5 shrink-0 rounded-full bg-white/85 animate-pulse"
@@ -170,7 +221,7 @@ export function VoicePlayersMenu({
                     )}
                     <span
                       className={`min-w-0 truncate text-[13px] leading-none font-normal ${
-                        peerMuted ? 'text-white/40' : 'text-white/90'
+                        peerShowMutedIcon ? 'text-white/40' : 'text-white/90'
                       }`}
                     >
                       {shortName(p.name)}
@@ -182,6 +233,13 @@ export function VoicePlayersMenu({
                       <button
                         type="button"
                         disabled={peerLocked}
+                        title={
+                          peerMicBroken
+                            ? getBrokenMicTitle(hubMicState)
+                            : peerHubMuted && !hostMuted
+                              ? 'Mic off'
+                              : undefined
+                        }
                         aria-label={peerMuted ? `Unmute ${p.name}` : `Mute ${p.name}`}
                         onClick={() => {
                           if (peerLocked) return;
@@ -192,13 +250,13 @@ export function VoicePlayersMenu({
                         className={`w-[22px] h-[22px] shrink-0 rounded-full flex items-center justify-center outline-none transition-colors ${
                           peerLocked
                             ? 'text-white/25 cursor-not-allowed'
-                            : peerMuted
+                            : peerShowMutedIcon
                               ? 'text-white/35 cursor-pointer active:scale-90'
                               : 'text-white/75 cursor-pointer active:scale-90'
                         }`}
                       >
-                        {isHost || hostMuted ? (
-                          <MicIcon muted={peerMuted} className="w-3 h-3" />
+                        {isHost || hostMuted || peerHubMuted || peerMicBroken ? (
+                          <MicIcon muted={peerShowMutedIcon} className="w-3 h-3" />
                         ) : (
                           <SoundIcon muted={peerMuted} className="w-3 h-3" />
                         )}

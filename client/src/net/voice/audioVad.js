@@ -131,6 +131,19 @@ export function removePendingAudio(el) {
   if (pendingPlay.size === 0) unbindAutoplayUnlock();
 }
 
+export function ensureAudioResumed(peers) {
+  resumeContextIfNeeded();
+  if (!peers) return;
+  const { speakerMuted, mutedPeers, hostMutedIds } = useRoomStore.getState().voice;
+  for (const [peerId, entry] of peers) {
+    if (!entry?.audioEl) continue;
+    const suppressed = Boolean(speakerMuted || mutedPeers?.[peerId] || hostMutedIds?.[peerId]);
+    if (!suppressed && entry.audioEl.paused && entry.audioEl.srcObject) {
+      playAudioElement(entry.audioEl);
+    }
+  }
+}
+
 export function applyAudioSuppression(peers) {
   const { speakerMuted, mutedPeers, hostMutedIds } = useRoomStore.getState().voice;
   for (const [peerId, entry] of peers) {

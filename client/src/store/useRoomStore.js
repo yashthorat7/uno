@@ -37,6 +37,7 @@ const INITIAL_VOICE = {
   mutedPeers: {},
   hostMutedIds: {},
   peerStates: {},
+  hubStates: {},
   hasTurn: null,
   joining: false,
   connected: false,

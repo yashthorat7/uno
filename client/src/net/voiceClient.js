@@ -1,4 +1,4 @@
-import { DEFAULT_ICE_SERVERS, EVENTS } from '@uno/shared';
+import { DEFAULT_ICE_SERVERS, EVENTS, VOICE_MIC_STATES } from '@uno/shared';
 import { fetchIceServers } from '@/net/api.js';
 import { emitSocket, getSocket } from '@/net/socket.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
@@ -6,6 +6,7 @@ import { eventBus } from '@/utils/eventBus.js';
 import {
   applyAudioSuppression,
   disposeAudioAnalysis,
+  ensureAudioResumed,
   playAudioElement,
   setLocalAnalyserStream,
   startVadLoop
@@ -28,24 +29,33 @@ const ICE_REFRESH_MS = 8 * 60_000;
 const TURN_RETRY_FAST_MS = 5_000;
 const TURN_RETRY_MS = 15_000;
 const VOICE_JOIN_RETRY_MS = 1000;
+const MIC_RETRY_BASE_MS = 2000;
+const MIC_RETRY_MAX_MS = 15_000;
+const NO_INPUT_TX_STALL_CHECKS = 2;
 
 let joinSeq = 0;
 let pendingLeaveTimer = null;
 let micNoInputTimer = null;
+let micRecoveryTimer = null;
 let iceRefreshTimer = null;
 let voiceJoinRetryTimer = null;
 let turnRetryAttempts = 0;
+let micRecoveryAttempt = 0;
+let silentTxChecks = 0;
 let boundTrack = null;
 let joiningTarget = null;
 let activeRoomCode = null;
 let myPlayerId = null;
 let iceConfig = null;
+let cachedIceServers = null;
 let boundSocket = null;
 let unbindEventBus = null;
 let unwatchDevices = null;
 let unwatchPermission = null;
 let visibilityBound = false;
+let windowRecoveryBound = false;
 let hadLiveMic = false;
+let userMutedSelf = false;
 let silentRecovering = false;
 const deferredStopStreams = new Set();
 
@@ -71,6 +81,44 @@ function isSocketLive() {
   return !sock || sock.connected !== false;
 }
 
+function deriveMicState(hasMic) {
+  const { muted, micError } = useRoomStore.getState().voice;
+  if (isSelfHostMuted()) return VOICE_MIC_STATES.HOST_MUTED;
+  if (
+    micError === VOICE_MIC_STATES.DENIED ||
+    micError === VOICE_MIC_STATES.NOT_FOUND ||
+    micError === VOICE_MIC_STATES.NO_INPUT ||
+    micError === VOICE_MIC_STATES.UNAVAILABLE
+  ) {
+    return micError;
+  }
+  if (muted || !hasMic) return VOICE_MIC_STATES.MUTED;
+  return VOICE_MIC_STATES.ACTIVE;
+}
+
+function trackTxNoInput(connectedPeerIds, hasMic, txActive) {
+  if (!hasMic || isEffectiveMicMuted() || connectedPeerIds.length === 0 || txActive === null) {
+    silentTxChecks = 0;
+    return;
+  }
+  if (txActive) {
+    silentTxChecks = 0;
+    if (useRoomStore.getState().voice.micError === 'no_input') {
+      useRoomStore.getState().setVoiceState({ micError: null });
+    }
+    return;
+  }
+  silentTxChecks += 1;
+  if (silentTxChecks > NO_INPUT_TX_STALL_CHECKS) {
+    if (useRoomStore.getState().voice.micError !== 'no_input') {
+      useRoomStore.getState().setVoiceState({
+        micError: 'no_input',
+        micPromptDismissed: false
+      });
+    }
+  }
+}
+
 const mesh = createPeerMesh({
   emitSignal: (targetId, payload) => {
     if (!isSocketLive()) return false;
@@ -80,24 +128,63 @@ const mesh = createPeerMesh({
   getSessionIds: () => ({ activeRoomCode, myPlayerId }),
   isPeerHostMuted: (peerId) => Boolean(useRoomStore.getState().voice.hostMutedIds?.[peerId]),
   onPeerStateChange: () => healthMonitor.publishStates(),
-  onPeerRebuild: (peerId) => {
+  onPeerRebuild: (peerId, opts) => {
     if (!activeRoomCode || !peerId || !isSocketLive()) return;
-    emitSocket(EVENTS.VOICE_RESET, { targetId: peerId });
+    emitSocket(EVENTS.VOICE_RESET, {
+      targetId: peerId,
+      ...(opts?.relayOnly ? { relayOnly: true } : {})
+    });
   }
 });
+
+function shouldExpectAudioFromPeer(peerId) {
+  const { speakerMuted, mutedPeers, hostMutedIds, hubStates } = useRoomStore.getState().voice;
+  if (speakerMuted || mutedPeers?.[peerId] || hostMutedIds?.[peerId]) return false;
+  const hub = hubStates?.[peerId];
+  if (!hub) return true;
+  if (hub.muted) return false;
+  if (
+    hub.micState === VOICE_MIC_STATES.MUTED ||
+    hub.micState === VOICE_MIC_STATES.HOST_MUTED ||
+    hub.micState === VOICE_MIC_STATES.DENIED ||
+    hub.micState === VOICE_MIC_STATES.NOT_FOUND ||
+    hub.micState === VOICE_MIC_STATES.UNAVAILABLE
+  ) {
+    return false;
+  }
+  return true;
+}
 
 const healthMonitor = createPeerHealthMonitor({
   mesh,
   getLocalAudioTrack,
   getLocalStream,
   isHostMutedSelf: isSelfHostMuted,
-  onEmitHeartbeat: ({ connectedPeerIds, hasMic }) => {
+  isMutedSelf: isEffectiveMicMuted,
+  hasTurnConfigured: () => hasTurnInServers(iceConfig?.iceServers || []),
+  shouldExpectAudioFromPeer,
+  onEmitHeartbeat: ({ connectedPeerIds, hasMic, txActive, rxFrom, peerStates, transport }) => {
     if (!activeRoomCode || !isSocketLive()) return;
-    emitSocket(EVENTS.VOICE_HEARTBEAT, { connectedPeerIds, hasMic });
+    trackTxNoInput(connectedPeerIds, hasMic, txActive);
+    const { muted, micError } = useRoomStore.getState().voice;
+    emitSocket(EVENTS.VOICE_HEARTBEAT, {
+      connectedPeerIds,
+      hasMic,
+      muted: Boolean(muted || isSelfHostMuted()),
+      micState: deriveMicState(hasMic),
+      micError: micError || null,
+      txActive: Boolean(txActive),
+      rxFrom: rxFrom || [],
+      peerStates: peerStates || {},
+      transport: transport || 'direct'
+    });
   },
-  onEmitReset: (targetId) => {
+  onEmitReset: (targetId, opts) => {
     if (!activeRoomCode || !targetId || !isSocketLive()) return;
-    emitSocket(EVENTS.VOICE_RESET, { targetId });
+    emitSocket(EVENTS.VOICE_RESET, {
+      targetId,
+      ...(opts?.relayOnly ? { relayOnly: true } : {})
+    });
   },
   onEnsureAudioPlaying: (peerId, entry) => {
     const { speakerMuted, mutedPeers, hostMutedIds } = useRoomStore.getState().voice;
@@ -116,6 +203,36 @@ function clearMicNoInputTimer() {
     clearTimeout(micNoInputTimer);
     micNoInputTimer = null;
   }
+}
+
+function clearMicRecoveryTimer() {
+  if (micRecoveryTimer) {
+    clearTimeout(micRecoveryTimer);
+    micRecoveryTimer = null;
+  }
+}
+
+function resetMicRecoveryBackoff() {
+  clearMicRecoveryTimer();
+  micRecoveryAttempt = 0;
+}
+
+function shouldRetryMic() {
+  if (!activeRoomCode || isSelfHostMuted() || userMutedSelf) return false;
+  const { micError } = useRoomStore.getState().voice;
+  return Boolean(hadLiveMic || micError);
+}
+
+function scheduleMicRecovery(reason = 'unavailable') {
+  if (!shouldRetryMic() || getLocalAudioTrack() || micRecoveryTimer) return;
+  const delay = Math.min(MIC_RETRY_MAX_MS, MIC_RETRY_BASE_MS * 2 ** micRecoveryAttempt);
+  micRecoveryAttempt += 1;
+  micRecoveryTimer = setTimeout(() => {
+    micRecoveryTimer = null;
+    if (!shouldRetryMic() || getLocalAudioTrack()) return;
+    void trySilentMicRecovery(reason);
+  }, delay);
+  micRecoveryTimer.unref?.();
 }
 
 function clearIceRefreshTimer() {
@@ -157,6 +274,7 @@ function scheduleIceRefresh(hasTurn) {
       return;
     }
     turnRetryAttempts = nextHasTurn ? 0 : turnRetryAttempts + 1;
+    cachedIceServers = servers;
     iceConfig = { iceServers: servers };
     useRoomStore.getState().setVoiceState({ hasTurn: nextHasTurn });
     for (const [peerId, entry] of mesh.peers) {
@@ -184,23 +302,28 @@ function unbindLocalTrackEvents() {
 }
 
 async function trySilentMicRecovery(reason = 'unavailable') {
-  if (!activeRoomCode || silentRecovering || isSelfHostMuted()) return false;
+  if (!activeRoomCode || silentRecovering || isSelfHostMuted() || userMutedSelf) return false;
   silentRecovering = true;
+  clearMicRecoveryTimer();
   try {
     bindLocalMicStream(null);
     const acquired = await requestMicStream(isSelfHostMuted());
-    if (!acquired?.track || !activeRoomCode || isSelfHostMuted()) {
+    if (!acquired?.track || !activeRoomCode || isSelfHostMuted() || userMutedSelf) {
       stopStreamTracks(acquired?.stream);
-      if (!isSelfHostMuted()) {
+      if (activeRoomCode && !isSelfHostMuted() && !userMutedSelf) {
+        const err = acquired?.error || reason;
         useRoomStore.getState().setVoiceState({
           muted: true,
-          micError: acquired?.error || reason,
+          micError: err,
           micPromptDismissed: false
         });
+        // avoid hammering getUserMedia when user explicitly blocked permission
+        if (err !== 'denied') scheduleMicRecovery(err);
       }
       return false;
     }
     hadLiveMic = true;
+    resetMicRecoveryBackoff();
     useRoomStore.getState().setVoiceState({ muted: false });
     bindLocalMicStream(acquired.stream);
     await mesh.attachLocalTrackToPeers(acquired.track, getLocalStream());
@@ -284,6 +407,9 @@ function handlePeersMessage(payload) {
 function handlePeerResetMessage(payload) {
   const senderId = payload?.senderId;
   if (!activeRoomCode || !senderId || senderId === myPlayerId) return;
+  if (Number.isFinite(payload?.pairGen) && !mesh.setPeerPairGen(senderId, payload.pairGen)) {
+    return;
+  }
   const existing = mesh.peers.get(senderId);
   if (payload?.reason === 'audit') {
     if (existing && derivePeerStatus(existing) === 'connected') {
@@ -299,8 +425,17 @@ function handlePeerResetMessage(payload) {
       existing.pc.connectionState === 'closed';
     if (!isOfferer && !isBroken) return;
   }
-  mesh.rebuildPeer(senderId);
+  mesh.rebuildPeer(senderId, {
+    force: payload?.reason !== 'audit',
+    relayOnly: Boolean(payload?.relayOnly),
+    pairGen: payload?.pairGen
+  });
   healthMonitor.publishStates();
+}
+
+function handleVoiceStateMessage(payload) {
+  if (!activeRoomCode) return;
+  useRoomStore.getState().setVoiceState({ hubStates: payload?.states || {} });
 }
 
 function emitVoiceJoinAndSync({ allowRetry = true } = {}) {
@@ -340,6 +475,7 @@ function unbindSocketListeners() {
     boundSocket.off(EVENTS.VOICE_PEERS, handlePeersMessage);
     boundSocket.off(EVENTS.VOICE_SIGNAL, mesh.handleSignal);
     boundSocket.off(EVENTS.VOICE_RESET, handlePeerResetMessage);
+    boundSocket.off(EVENTS.VOICE_STATE, handleVoiceStateMessage);
     boundSocket = null;
   }
   if (unbindEventBus) {
@@ -355,16 +491,21 @@ function bindSocketListeners() {
       boundSocket.off(EVENTS.VOICE_PEERS, handlePeersMessage);
       boundSocket.off(EVENTS.VOICE_SIGNAL, mesh.handleSignal);
       boundSocket.off(EVENTS.VOICE_RESET, handlePeerResetMessage);
+      boundSocket.off(EVENTS.VOICE_STATE, handleVoiceStateMessage);
     }
     boundSocket = socket;
     socket.on(EVENTS.VOICE_PEERS, handlePeersMessage);
     socket.on(EVENTS.VOICE_SIGNAL, mesh.handleSignal);
     socket.on(EVENTS.VOICE_RESET, handlePeerResetMessage);
+    socket.on(EVENTS.VOICE_STATE, handleVoiceStateMessage);
   }
   if (!unbindEventBus) {
     const offJoined = eventBus.on('socket:room_joined', handleRoomJoined);
     const offDisc = eventBus.on('socket:disconnected', handleSocketDisconnected);
-    const offConn = eventBus.on('socket:connected', () => bindSocketListeners());
+    const offConn = eventBus.on('socket:connected', () => {
+      bindSocketListeners();
+      handleForegroundRecovery();
+    });
     unbindEventBus = () => {
       offJoined();
       offDisc();
@@ -376,18 +517,20 @@ function bindSocketListeners() {
 function bindEnvironmentWatchers() {
   if (!unwatchDevices) {
     unwatchDevices = watchAudioDevices(() => {
-      if (!activeRoomCode || isEffectiveMicMuted()) return;
+      if (!activeRoomCode || isSelfHostMuted() || userMutedSelf) return;
       const track = getLocalAudioTrack();
       if (!track || track.muted) {
+        resetMicRecoveryBackoff();
         void trySilentMicRecovery('unavailable');
       }
     });
   }
   if (!unwatchPermission) {
     unwatchPermission = watchMicPermission(() => {
-      if (!activeRoomCode || isSelfHostMuted()) return;
+      if (!activeRoomCode || isSelfHostMuted() || userMutedSelf) return;
       const { micError } = useRoomStore.getState().voice;
-      if (micError === 'denied' && !getLocalAudioTrack()) {
+      if ((micError === 'denied' || micError === 'unavailable') && !getLocalAudioTrack()) {
+        resetMicRecoveryBackoff();
         void retryVoiceMic();
       }
     });
@@ -395,6 +538,16 @@ function bindEnvironmentWatchers() {
   if (typeof document !== 'undefined' && !visibilityBound) {
     visibilityBound = true;
     document.addEventListener('visibilitychange', handleVisibilityCheck);
+  }
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.addEventListener === 'function' &&
+    !windowRecoveryBound
+  ) {
+    windowRecoveryBound = true;
+    window.addEventListener('online', handleForegroundRecovery);
+    window.addEventListener('pageshow', handleForegroundRecovery);
+    window.addEventListener('focus', handleForegroundRecovery);
   }
 }
 
@@ -411,15 +564,29 @@ function unbindEnvironmentWatchers() {
     visibilityBound = false;
     document.removeEventListener('visibilitychange', handleVisibilityCheck);
   }
+  if (typeof window !== 'undefined' && windowRecoveryBound) {
+    windowRecoveryBound = false;
+    window.removeEventListener?.('online', handleForegroundRecovery);
+    window.removeEventListener?.('pageshow', handleForegroundRecovery);
+    window.removeEventListener?.('focus', handleForegroundRecovery);
+  }
+}
+
+function handleForegroundRecovery() {
+  if (!activeRoomCode) return;
+  ensureAudioResumed(mesh.peers);
+  if (shouldRetryMic() && !getLocalAudioTrack()) {
+    resetMicRecoveryBackoff();
+    void trySilentMicRecovery('unavailable');
+  }
+  emitVoiceJoinAndSync();
+  healthMonitor.runCheck();
+  healthMonitor.emitHeartbeatNow();
 }
 
 function handleVisibilityCheck() {
   if (typeof document !== 'undefined' && document.hidden) return;
-  if (!activeRoomCode) return;
-  if (hadLiveMic && !isEffectiveMicMuted() && !getLocalAudioTrack()) {
-    void trySilentMicRecovery('unavailable');
-  }
-  healthMonitor.runCheck();
+  handleForegroundRecovery();
 }
 
 function teardownVoiceSession({ clearDeferred = true } = {}) {
@@ -429,7 +596,9 @@ function teardownVoiceSession({ clearDeferred = true } = {}) {
   }
   clearIceRefreshTimer();
   clearVoiceJoinRetryTimer();
+  resetMicRecoveryBackoff();
   turnRetryAttempts = 0;
+  silentTxChecks = 0;
   unbindEnvironmentWatchers();
 
   const hadRoom = Boolean(activeRoomCode);
@@ -437,6 +606,7 @@ function teardownVoiceSession({ clearDeferred = true } = {}) {
   activeRoomCode = null;
   myPlayerId = null;
   hadLiveMic = false;
+  userMutedSelf = false;
   silentRecovering = false;
 
   healthMonitor.stop();
@@ -457,6 +627,7 @@ function teardownVoiceSession({ clearDeferred = true } = {}) {
     joining: false,
     speakers: {},
     peerStates: {},
+    hubStates: {},
     hasTurn: null
   });
 }
@@ -480,20 +651,25 @@ export async function leaveVoiceRoom({ immediate = false } = {}) {
 
 export async function setVoiceMuted(muted) {
   if (!muted && isSelfHostMuted()) return false;
+  userMutedSelf = Boolean(muted);
+  if (userMutedSelf) resetMicRecoveryBackoff();
   const effectiveMuted = Boolean(muted || isSelfHostMuted());
   let track = getLocalAudioTrack();
   if (!effectiveMuted && !track && activeRoomCode) {
     const acquired = await requestMicStream(false);
     if (!acquired?.track || !activeRoomCode || isSelfHostMuted()) {
       stopStreamTracks(acquired?.stream);
+      const err = acquired?.error || 'denied';
       useRoomStore.getState().setVoiceState({
         muted: true,
-        micError: acquired?.error || 'denied',
+        micError: err,
         micPromptDismissed: false
       });
+      if (err !== 'denied') scheduleMicRecovery(err);
       return false;
     }
     hadLiveMic = true;
+    resetMicRecoveryBackoff();
     bindLocalMicStream(acquired.stream);
     await mesh.attachLocalTrackToPeers(acquired.track, getLocalStream());
     useRoomStore.getState().setVoiceState({
@@ -519,6 +695,8 @@ export async function setVoiceMuted(muted) {
 
 export async function retryVoiceMic() {
   if (!activeRoomCode || isSelfHostMuted()) return false;
+  userMutedSelf = false;
+  resetMicRecoveryBackoff();
   const existing = getLocalAudioTrack();
   if (existing?.muted) {
     bindLocalMicStream(null);
@@ -526,14 +704,17 @@ export async function retryVoiceMic() {
   const acquired = await requestMicStream(false);
   if (!acquired?.track || !activeRoomCode) {
     stopStreamTracks(acquired?.stream);
+    const err = acquired?.error || 'denied';
     useRoomStore.getState().setVoiceState({
       muted: true,
-      micError: acquired?.error || 'denied',
+      micError: err,
       micPromptDismissed: false
     });
+    if (err !== 'denied') scheduleMicRecovery(err);
     return false;
   }
   hadLiveMic = true;
+  resetMicRecoveryBackoff();
   bindLocalMicStream(acquired.stream);
   await mesh.attachLocalTrackToPeers(acquired.track, getLocalStream());
   if (acquired.track.muted) {
@@ -577,6 +758,23 @@ export function runVoiceHealthCheckNow() {
   healthMonitor.runCheck();
 }
 
+export function reconnectPeer(peerId) {
+  if (!activeRoomCode || !peerId) return false;
+  if (peerId === myPlayerId) {
+    void retryVoiceMic();
+    emitVoiceJoinAndSync();
+    healthMonitor.runCheck();
+    return true;
+  }
+  const hasTurn = hasTurnInServers(iceConfig?.iceServers || []);
+  mesh.rebuildPeer(peerId, { force: true, relayOnly: hasTurn });
+  if (isSocketLive()) {
+    emitSocket(EVENTS.VOICE_RESET, { targetId: peerId, ...(hasTurn ? { relayOnly: true } : {}) });
+  }
+  healthMonitor.publishStates();
+  return true;
+}
+
 export async function joinVoiceRoom({ roomCode, playerId }) {
   if (pendingLeaveTimer) {
     clearTimeout(pendingLeaveTimer);
@@ -584,7 +782,10 @@ export async function joinVoiceRoom({ roomCode, playerId }) {
   }
 
   if (activeRoomCode === roomCode && myPlayerId === playerId) {
-    emitVoiceJoinAndSync();
+    // avoid duplicate voice:join on StrictMode double-mount over the same socket
+    if (!boundSocket || boundSocket !== getSocket()) {
+      emitVoiceJoinAndSync();
+    }
     bindEnvironmentWatchers();
     startVadLoop(() => ({ myPlayerId, peers: mesh.peers }));
     healthMonitor.start();
@@ -601,29 +802,14 @@ export async function joinVoiceRoom({ roomCode, playerId }) {
     useRoomStore.getState().voice.muted || useRoomStore.getState().voice.hostMutedIds?.[playerId]
   );
 
-  const icePromise = fetchIceServers();
-  const micPromise = requestMicStream(initialMuted);
-
-  const rawIceServers = await icePromise;
-  const iceServers =
-    Array.isArray(rawIceServers) && rawIceServers.length > 0
-      ? rawIceServers
+  const initialIceServers =
+    Array.isArray(cachedIceServers) && cachedIceServers.length > 0
+      ? cachedIceServers
       : [...DEFAULT_ICE_SERVERS];
-  if (seq !== joinSeq) {
-    const mic = await micPromise;
-    if (mic?.stream && mic.stream !== getLocalStream()) {
-      if (!activeRoomCode && !joiningTarget && !pendingLeaveTimer) {
-        stopStreamTracks(mic.stream);
-      } else {
-        deferredStopStreams.add(mic.stream);
-      }
-    }
-    return;
-  }
+  const initialHasTurn = hasTurnInServers(initialIceServers);
 
-  const hasTurn = hasTurnInServers(iceServers);
   joiningTarget = null;
-  iceConfig = { iceServers };
+  iceConfig = { iceServers: initialIceServers };
   activeRoomCode = roomCode;
   myPlayerId = playerId;
 
@@ -631,12 +817,35 @@ export async function joinVoiceRoom({ roomCode, playerId }) {
   bindEnvironmentWatchers();
   startVadLoop(() => ({ myPlayerId, peers: mesh.peers }));
   healthMonitor.start();
-  scheduleIceRefresh(hasTurn);
+  scheduleIceRefresh(initialHasTurn);
 
   useRoomStore.getState().setVoiceState({
     connected: true,
     joining: false,
-    hasTurn
+    hasTurn: initialHasTurn
+  });
+
+  const micPromise = requestMicStream(initialMuted);
+  void fetchIceServers().then((rawIceServers) => {
+    if (seq !== joinSeq || activeRoomCode !== roomCode) return;
+    if (!Array.isArray(rawIceServers) || rawIceServers.length === 0) return;
+    const prevHadTurn = hasTurnInServers(iceConfig?.iceServers || []);
+    const nextHasTurn = hasTurnInServers(rawIceServers);
+    if (prevHadTurn && !nextHasTurn) return;
+    cachedIceServers = rawIceServers;
+    iceConfig = { iceServers: rawIceServers };
+    useRoomStore.getState().setVoiceState({ hasTurn: nextHasTurn });
+    for (const [peerId, entry] of mesh.peers) {
+      try {
+        entry.pc.setConfiguration?.(iceConfig);
+      } catch {
+        // ignore browsers rejecting live ice server updates
+      }
+      if (!prevHadTurn && nextHasTurn && derivePeerStatus(entry) !== 'connected') {
+        void mesh.restartPeerIce(peerId);
+      }
+    }
+    scheduleIceRefresh(nextHasTurn);
   });
 
   const mic = await micPromise;
@@ -656,9 +865,12 @@ export async function joinVoiceRoom({ roomCode, playerId }) {
   const hasMic = Boolean(mic?.track);
   if (hasMic) {
     hadLiveMic = true;
+    resetMicRecoveryBackoff();
     await mesh.attachLocalTrackToPeers(mic.track, getLocalStream());
     // re-apply audio playback after OS mic permission switches mobile audio session
     applyAudioSuppression(mesh.peers);
+  } else if (!initialMuted && !isSelfHostMuted() && mic?.error && mic.error !== 'denied') {
+    scheduleMicRecovery(mic.error);
   }
 
   const hostMutedSelf = isSelfHostMuted();

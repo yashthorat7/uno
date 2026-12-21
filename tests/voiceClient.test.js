@@ -31,10 +31,10 @@ vi.mock('@/net/socket.js', () => ({
   }
 }));
 
-import { tuneOpusSdp } from '../client/src/net/voice/peerMesh.js';
 import {
   joinVoiceRoom,
   leaveVoiceRoom,
+  reconnectPeer,
   retryVoiceMic,
   setVoiceMuted
 } from '../client/src/net/voiceClient.js';
@@ -128,6 +128,10 @@ describe('voiceClient P2P WebRTC', () => {
   });
 
   it('coalesces StrictMode double-mount onto a single mic stream and stops it on leave', async () => {
+    vi.stubGlobal('window', {
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    });
     const p1 = joinVoiceRoom({ roomCode: 'ABCD1', playerId: 'u_a' });
     await leaveVoiceRoom();
     const p2 = joinVoiceRoom({ roomCode: 'ABCD1', playerId: 'u_a' });
@@ -196,7 +200,7 @@ describe('voiceClient P2P WebRTC', () => {
     expect(useRoomStore.getState().voice.connected).toBe(true);
   });
 
-  it('requests noise cancellation + mono speech hint on mic and injects Opus DTX + mono tuning in SDP', async () => {
+  it('requests plain { audio: true, video: false } mic constraints without contentHint tuning', async () => {
     const track = {
       kind: 'audio',
       readyState: 'live',
@@ -211,30 +215,61 @@ describe('voiceClient P2P WebRTC', () => {
 
     await joinVoiceRoom({ roomCode: 'ABCD2', playerId: 'u_a' });
     expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledWith({
-      audio: {
-        echoCancellation: { ideal: true },
-        noiseSuppression: { ideal: true },
-        autoGainControl: { ideal: true },
-        channelCount: { ideal: 1 },
-        sampleRate: { ideal: 48000 }
-      },
+      audio: true,
       video: false
     });
-    expect(track.contentHint).toBe('speech');
+    expect(track.contentHint).toBe('');
+  });
 
-    const rawOffer = {
-      type: 'offer',
-      sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 useinbandfec=1;usedtx=0;stereo=1\r\n'
-    };
-    const tuned = tuneOpusSdp(rawOffer);
-    expect(tuned.sdp).toContain('minptime=10');
-    expect(tuned.sdp).toContain('useinbandfec=1');
-    expect(tuned.sdp).toContain('usedtx=1');
-    expect(tuned.sdp).not.toContain('usedtx=0');
-    expect(tuned.sdp).toContain('stereo=0');
-    expect(tuned.sdp).not.toContain('stereo=1');
-    expect(tuned.sdp).toContain('sprop-stereo=0');
-    expect(tuned.sdp).toContain('maxaveragebitrate=32000');
+  it('stores hubStates from VOICE_STATE, handles VOICE_RESET pairGen/relayOnly, and supports reconnectPeer', async () => {
+    await joinVoiceRoom({ roomCode: 'ABCD7', playerId: 'u_a' });
+    await mockSocket.trigger(EVENTS.VOICE_STATE, {
+      states: {
+        u_b: {
+          micState: 'no_input',
+          micError: 'no_input',
+          muted: false,
+          hasMic: true,
+          txActive: false,
+          rxFrom: [],
+          peerStates: { u_a: 'connected' },
+          transport: 'direct',
+          updatedAt: 1000
+        }
+      }
+    });
+    expect(useRoomStore.getState().voice.hubStates.u_b?.micState).toBe('no_input');
+
+    await mockSocket.trigger(EVENTS.VOICE_PEERS, {
+      peers: ['u_a', 'u_b'],
+      epochs: { u_a: 1, u_b: 1 }
+    });
+    expect(pcControl.instances).toHaveLength(1);
+    const initialPc = pcControl.instances[0];
+
+    await mockSocket.trigger(EVENTS.VOICE_RESET, {
+      senderId: 'u_b',
+      reason: 'audit',
+      pairGen: 3,
+      relayOnly: false
+    });
+    expect(pcControl.instances.length).toBeGreaterThan(1);
+    const rebuiltPc = pcControl.instances.at(-1);
+    expect(rebuiltPc).not.toBe(initialPc);
+
+    // stale pairGen reset must be ignored
+    const countBeforeStale = pcControl.instances.length;
+    await mockSocket.trigger(EVENTS.VOICE_RESET, {
+      senderId: 'u_b',
+      reason: 'audit',
+      pairGen: 2
+    });
+    expect(pcControl.instances.length).toBe(countBeforeStale);
+
+    expect(reconnectPeer('u_b')).toBe(true);
+    expect(
+      emitted.some((e) => e.event === EVENTS.VOICE_RESET && e.payload?.targetId === 'u_b')
+    ).toBe(true);
   });
 
   it('connects to voice peers immediately even while mic permission prompt is still pending', async () => {
@@ -453,5 +488,85 @@ describe('voiceClient P2P WebRTC', () => {
     clearPeerSpeaking('u_b');
     expect(getVoiceLevel('u_a')).toBe(0);
     expect(getVoiceLevel('u_b')).toBe(0);
+  });
+
+  it('emits VOICE_JOIN immediately without waiting for fetchIceServers()', async () => {
+    const { fetchIceServers } = await import('@/net/api.js');
+    let resolveIce;
+    fetchIceServers.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveIce = resolve;
+        })
+    );
+
+    const joinPromise = joinVoiceRoom({ roomCode: 'FAST1', playerId: 'u_a' });
+    expect(emitted.some((e) => e.event === EVENTS.VOICE_JOIN)).toBe(true);
+    expect(useRoomStore.getState().voice.connected).toBe(true);
+
+    resolveIce([{ urls: 'stun:stun.l.google.com:19302' }]);
+    await joinPromise;
+  });
+
+  it('escalates connected rxStalled peers from ICE restart to TURN relayOnly rebuild', async () => {
+    vi.useFakeTimers();
+    try {
+      const { createPeerHealthMonitor } = await import('../client/src/net/voice/peerHealth.js');
+      const restartPeerIce = vi.fn();
+      const rebuildPeer = vi.fn();
+      const onEmitReset = vi.fn();
+      const onEnsureAudioPlaying = vi.fn();
+      const pc = {
+        iceConnectionState: 'connected',
+        connectionState: 'connected',
+        getTransceivers: () => [],
+        getStats: vi.fn(async () => new Map([['in', { type: 'inbound-rtp', kind: 'audio', bytesReceived: 0 }]]))
+      };
+      const entry = { pc, hasRemoteTrack: true, recoveryAttempts: 0, lastRecoveryAt: 0 };
+      const mesh = {
+        peers: new Map([['u_b', entry]]),
+        hasTurnConfigured: () => true,
+        restartPeerIce,
+        rebuildPeer
+      };
+
+      const monitor = createPeerHealthMonitor({
+        mesh,
+        getLocalAudioTrack: () => null,
+        getLocalStream: () => null,
+        isHostMutedSelf: () => false,
+        shouldExpectAudioFromPeer: () => true,
+        onEmitHeartbeat: () => {},
+        onEmitReset,
+        onEnsureAudioPlaying,
+        onStatesChange: () => {}
+      });
+
+      const flush = async () => {
+        for (let i = 0; i < 6; i += 1) await Promise.resolve();
+      };
+
+      // tick 1 & 2 -> sample zero bytesReceived, trigger ICE restart on stall
+      monitor.runCheck();
+      await flush();
+      monitor.runCheck();
+      await flush();
+      monitor.runCheck();
+      expect(onEnsureAudioPlaying).toHaveBeenCalled();
+      expect(restartPeerIce).toHaveBeenCalledWith('u_b');
+
+      // tick 3 past 8s cooldown -> persistent stall escalates to TURN relayOnly rebuild + VOICE_RESET
+      vi.advanceTimersByTime(8500);
+      await flush();
+      monitor.runCheck();
+      await flush();
+      monitor.runCheck();
+      expect(rebuildPeer).toHaveBeenCalledWith('u_b', { force: true, relayOnly: true });
+      expect(onEmitReset).toHaveBeenCalledWith('u_b', { relayOnly: true });
+
+      monitor.stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

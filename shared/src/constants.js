@@ -27,6 +27,24 @@ export const TURN_TIMEOUTS = Object.freeze([0, 15, 30, 45]);
 
 export const GRAPHICS_MODES = Object.freeze(['eco', 'med', 'high']);
 
+export const VOICE_MIC_STATES = Object.freeze({
+  ACTIVE: 'active',
+  MUTED: 'muted',
+  HOST_MUTED: 'host_muted',
+  DENIED: 'denied',
+  NOT_FOUND: 'not_found',
+  NO_INPUT: 'no_input',
+  UNAVAILABLE: 'unavailable'
+});
+
+export const VOICE_LINK_STATES = Object.freeze({
+  CONNECTING: 'connecting',
+  CONNECTED: 'connected',
+  RELAY: 'relay',
+  RECONNECTING: 'reconnecting',
+  FAILED: 'failed'
+});
+
 export const DEFAULT_ICE_SERVERS = Object.freeze([
   { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: 'stun:stun.l.google.com:19302' },

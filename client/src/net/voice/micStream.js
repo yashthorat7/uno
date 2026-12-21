@@ -1,11 +1,3 @@
-const AUDIO_CONSTRAINTS = {
-  echoCancellation: { ideal: true },
-  noiseSuppression: { ideal: true },
-  autoGainControl: { ideal: true },
-  channelCount: { ideal: 1 },
-  sampleRate: { ideal: 48000 }
-};
-
 let localStream = null;
 let micInFlight = null;
 
@@ -21,12 +13,6 @@ function classifyMicError(err) {
     return 'unavailable';
   }
   return 'denied';
-}
-
-function configureAudioTrack(track) {
-  if (!track) return;
-  // hint speech encoder for native apm noise suppression without extra latency
-  if ('contentHint' in track) track.contentHint = 'speech';
 }
 
 export function stopStreamTracks(stream) {
@@ -55,7 +41,6 @@ export function getLocalAudioTrack() {
 export async function requestMicStream(muted) {
   const existing = getLocalAudioTrack();
   if (existing && localStream) {
-    configureAudioTrack(existing);
     existing.enabled = !muted;
     return { stream: localStream, track: existing, error: null };
   }
@@ -64,16 +49,12 @@ export async function requestMicStream(muted) {
     return { stream: null, track: null, error: 'unavailable' };
   }
   if (!micInFlight) {
+    // raw audio constraint avoids mobile browser apm dropouts
     micInFlight = mediaDevices
-      .getUserMedia({ audio: AUDIO_CONSTRAINTS, video: false })
-      .catch((err) => {
-        if (classifyMicError(err) === 'denied') throw err;
-        return mediaDevices.getUserMedia({ audio: true, video: false });
-      })
+      .getUserMedia({ audio: true, video: false })
       .then((stream) => {
         const track = stream?.getAudioTracks()?.[0] || null;
         if (!track) return { stream: null, track: null, error: 'not_found' };
-        configureAudioTrack(track);
         return { stream, track, error: null };
       })
       .catch((err) => ({ stream: null, track: null, error: classifyMicError(err) }))

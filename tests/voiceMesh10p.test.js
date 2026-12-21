@@ -561,4 +561,108 @@ describe('10-player WebRTC full mesh & fault tolerance', () => {
       node.mesh.closeAll();
     }
   });
+
+  it('drops stale pairGen signals and escalates stuck peer to TURN relayOnly rebuild when TURN is configured', async () => {
+    const configs = [];
+    vi.stubGlobal(
+      'RTCPeerConnection',
+      class {
+        constructor(config) {
+          configs.push(config);
+          this.config = config;
+          this.signalingState = 'stable';
+          this.iceConnectionState = 'new';
+          this.connectionState = 'new';
+          this.localDescription = null;
+          this.remoteDescription = null;
+          this.transceivers = [];
+          this.closed = false;
+        }
+        addTrack() {}
+        addTransceiver() {
+          const t = { direction: 'recvonly', sender: { track: null }, receiver: { track: null } };
+          this.transceivers.push(t);
+          return t;
+        }
+        getTransceivers() {
+          return this.transceivers;
+        }
+        async setLocalDescription(desc) {
+          this.localDescription = desc || { type: 'answer', sdp: 'v=0' };
+          this.signalingState = this.localDescription.type === 'offer' ? 'have-local-offer' : 'stable';
+        }
+        async setRemoteDescription(desc) {
+          this.remoteDescription = desc;
+          this.signalingState = desc.type === 'offer' ? 'have-remote-offer' : 'stable';
+        }
+        async addIceCandidate() {}
+        restartIce() {}
+        close() {
+          this.closed = true;
+        }
+      }
+    );
+
+    const emittedSignals = [];
+    const emittedResets = [];
+    const mesh = createPeerMesh({
+      emitSignal: (targetId, payload) => emittedSignals.push({ targetId, payload }),
+      getIceConfig: () => ({
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username: 'u', credential: 'c' }
+        ]
+      }),
+      getSessionIds: () => ({ activeRoomCode: 'TURN1', myPlayerId: 'p_a' }),
+      isPeerHostMuted: () => false
+    });
+
+    mesh.syncPeers(['p_a', 'p_b'], { p_a: 1, p_b: 1 });
+    expect(mesh.setPeerPairGen('p_b', 4)).toBe(true);
+    expect(mesh.setPeerPairGen('p_b', 3)).toBe(false);
+
+    // stale pairGen signal is dropped before touching remoteDescription
+    const entry = mesh.peers.get('p_b');
+    await mesh.handleSignal({
+      senderId: 'p_b',
+      pairGen: 3,
+      description: { type: 'offer', sdp: 'v=0\r\nm=audio 9' }
+    });
+    expect(entry.pc.remoteDescription).toBeNull();
+
+    // newer pairGen signal is accepted
+    await mesh.handleSignal({
+      senderId: 'p_b',
+      pairGen: 5,
+      description: { type: 'offer', sdp: 'v=0\r\nm=audio 9' }
+    });
+    expect(entry.pc.remoteDescription).not.toBeNull();
+    expect(mesh.getPeerPairGen('p_b')).toBe(5);
+
+    const health = createPeerHealthMonitor({
+      mesh,
+      getLocalAudioTrack: () => null,
+      getLocalStream: () => null,
+      isHostMutedSelf: () => false,
+      onEmitHeartbeat: () => {},
+      onEmitReset: (targetId, opts) => emittedResets.push({ targetId, opts }),
+      onEnsureAudioPlaying: () => {},
+      onStatesChange: () => {}
+    });
+
+    // attempt 1 -> ICE restart, attempt 2 -> forced TURN relayOnly rebuild + VOICE_RESET
+    entry.recoveryAttempts = 1;
+    entry.lastRecoveryAt = 0;
+    entry.pc.iceConnectionState = 'failed';
+    entry.pc.connectionState = 'failed';
+    health.runCheck();
+
+    const rebuilt = mesh.peers.get('p_b');
+    expect(rebuilt.isRelayOnly).toBe(true);
+    expect(configs.at(-1)?.iceTransportPolicy).toBe('relay');
+    expect(emittedResets.at(-1)).toEqual({ targetId: 'p_b', opts: { relayOnly: true } });
+
+    health.stop();
+    mesh.closeAll();
+  });
 });

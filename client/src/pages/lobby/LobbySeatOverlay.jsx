@@ -1,7 +1,16 @@
 import { useEffect, useRef } from 'react';
 import { CloseIcon, ClothesIcon, MicIcon, SoundIcon } from '@/components/icons/index.js';
 import { dampVoiceLevel, getVoiceLevel } from '@/net/voice/audioVad.js';
+import { reconnectPeer } from '@/net/voiceClient.js';
 import { tapHaptic } from '@/utils/haptics.js';
+
+const BROKEN_MIC_STATES = new Set(['denied', 'not_found', 'no_input', 'unavailable']);
+
+function getBrokenMicTitle(micState) {
+  if (micState === 'no_input') return 'No audio';
+  if (micState === 'not_found') return 'No mic';
+  return 'Mic off';
+}
 
 function isSeatMuted(seat, myId, voiceCall, voice) {
   if (!voiceCall) return false;
@@ -110,13 +119,44 @@ export function LobbySeatOverlay({
         }
 
         const isMe = seat.id === myId;
-        const hostMuted = Boolean(seat.hostMuted || voice.hostMutedIds?.[seat.id]);
+        const hub = voiceCall && !isMe ? voice.hubStates?.[seat.id] : null;
+        const hubMicState = hub?.micState || null;
+        const hostMuted = Boolean(
+          seat.hostMuted || voice.hostMutedIds?.[seat.id] || hubMicState === 'host_muted'
+        );
+        const peerHubMuted = Boolean(
+          !isMe && (hub?.muted || hubMicState === 'muted' || hubMicState === 'host_muted')
+        );
+        const peerMicBroken = Boolean(
+          !isMe && hub && BROKEN_MIC_STATES.has(hubMicState) && !peerHubMuted && !hostMuted
+        );
         const muted = isSeatMuted(seat, myId, voiceCall, voice);
+        const showMutedIcon = Boolean(muted || peerHubMuted || peerMicBroken);
         const peerStatus = voiceCall && !isMe ? voice.peerStates?.[seat.id] : null;
-        const peerDegraded =
-          seat.connected !== false &&
-          (peerStatus === 'connecting' || peerStatus === 'reconnecting');
-        const speaking = Boolean(voiceCall && voice.speakers[seat.id] && !muted);
+        const peerConnecting = Boolean(
+          !isMe &&
+            seat.connected !== false &&
+            !showMutedIcon &&
+            (peerStatus === 'connecting' || peerStatus === 'reconnecting')
+        );
+        const peerFailed = Boolean(
+          !isMe &&
+            seat.connected !== false &&
+            !muted &&
+            !peerHubMuted &&
+            (peerStatus === 'failed' || peerMicBroken)
+        );
+        const canReconnect = Boolean(
+          voiceCall && !isMe && (peerStatus === 'failed' || peerStatus === 'reconnecting')
+        );
+        const statusTitle = peerMicBroken
+          ? getBrokenMicTitle(hubMicState)
+          : peerStatus === 'failed'
+            ? 'Connection failed'
+            : peerConnecting
+              ? 'Reconnecting'
+              : '';
+        const speaking = Boolean(voiceCall && voice.speakers[seat.id] && !showMutedIcon);
         const muteLocked = Boolean(hostMuted && (isMe || !isHost));
         const isSelected = selectedId === seat.id && !dragState;
         const inwardDist = Math.max(48, layout.r - layout.hitSize * 0.56 - 18);
@@ -216,18 +256,35 @@ export function LobbySeatOverlay({
                     : isSelected
                       ? 'bg-white border-[#1E202B]'
                       : 'bg-white border-[#1E202B]/12'
-                } ${muted || seat.connected === false ? 'text-[#1E202B]/45' : 'text-[#1E202B]'}`}
+                } ${showMutedIcon || seat.connected === false ? 'text-[#1E202B]/45' : 'text-[#1E202B]'}`}
               >
                 <span>{seat.name}</span>
-                {peerDegraded && (
+                {peerFailed && (
                   <span
+                    title={statusTitle}
+                    className="w-1.5 h-1.5 rounded-full bg-[#FF6B6B]"
+                    aria-hidden="true"
+                  />
+                )}
+                {!peerFailed && peerConnecting && (
+                  <span
+                    title={statusTitle}
                     className="w-1.5 h-1.5 rounded-full bg-[#F7B500] animate-pulse"
                     aria-hidden="true"
                   />
                 )}
-                {muted && (
-                  <span className="text-[#1E202B]/45">
-                    {isMe || hostMuted ? (
+                {showMutedIcon && (
+                  <span
+                    title={
+                      peerMicBroken
+                        ? getBrokenMicTitle(hubMicState)
+                        : peerHubMuted && !hostMuted
+                          ? 'Mic off'
+                          : undefined
+                    }
+                    className="text-[#1E202B]/45"
+                  >
+                    {isMe || hostMuted || peerHubMuted || peerMicBroken ? (
                       <MicIcon muted className="w-3.5 h-3.5" />
                     ) : (
                       <SoundIcon muted className="w-3.5 h-3.5" />
@@ -274,11 +331,31 @@ export function LobbySeatOverlay({
                           : 'bg-[#F2F4F9] text-[#1E202B] cursor-pointer active:scale-90'
                     }`}
                   >
-                    {isMe || isHost || hostMuted ? (
-                      <MicIcon muted={muted} className="w-[18px] h-[18px]" />
+                    {isMe || isHost || hostMuted || peerHubMuted || peerMicBroken ? (
+                      <MicIcon muted={showMutedIcon} className="w-[18px] h-[18px]" />
                     ) : (
                       <SoundIcon muted={muted} className="w-[18px] h-[18px]" />
                     )}
+                  </button>
+                )}
+
+                {canReconnect && (
+                  <button
+                    type="button"
+                    title="Reconnect"
+                    aria-label={`Reconnect ${seat.name}`}
+                    onClick={() => {
+                      tapHaptic(6);
+                      reconnectPeer?.(seat.id);
+                    }}
+                    className="w-9 h-9 rounded-full flex items-center justify-center bg-[#F2F4F9] cursor-pointer outline-none active:scale-90 transition-colors"
+                  >
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full ${
+                        peerStatus === 'failed' ? 'bg-[#FF6B6B]' : 'bg-[#F7B500] animate-pulse'
+                      }`}
+                      aria-hidden="true"
+                    />
                   </button>
                 )}
 

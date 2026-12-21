@@ -6,11 +6,27 @@ import { watchMicPermission } from '@/net/voice/micStream.js';
 import { retryVoiceMic } from '@/net/voiceClient.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
 
+const REPROMPT_DELAY_MS = 12_000;
+
 const TITLES = {
   denied: 'Allow microphone access',
   not_found: 'No microphone found',
-  no_input: 'Microphone has no input',
+  no_input: "Your mic isn't sending audio",
   unavailable: 'Turn on your microphone'
+};
+
+const ACTIONS = {
+  denied: 'Turn On',
+  not_found: 'Retry',
+  no_input: 'Restart Mic',
+  unavailable: 'Reconnect Mic'
+};
+
+const HINTS = {
+  denied: 'Turn on microphone in site settings',
+  not_found: 'Connect a microphone and try again',
+  no_input: 'Check your mic input or select another device',
+  unavailable: 'Check your microphone device'
 };
 
 export function MicPermissionModal() {
@@ -21,11 +37,42 @@ export function MicPermissionModal() {
   const micError = useRoomStore((s) => s.voice.micError);
   const micPromptDismissed = useRoomStore((s) => s.voice.micPromptDismissed);
   const dismissMicPrompt = useRoomStore((s) => s.dismissMicPrompt);
+  const setVoiceState = useRoomStore((s) => s.setVoiceState);
 
   const [busy, setBusy] = useState(false);
   const [retryFailed, setRetryFailed] = useState(false);
 
-  const open = Boolean(voiceCall && !isBotMatch && !hostMutedSelf && micError && !micPromptDismissed);
+  const needsPrompt = Boolean(voiceCall && !isBotMatch && !hostMutedSelf && micError);
+  const open = Boolean(needsPrompt && !micPromptDismissed);
+
+  useEffect(() => {
+    if (!needsPrompt || !micPromptDismissed) return undefined;
+    const reopen = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      setVoiceState({ micPromptDismissed: false });
+    };
+    const timer = setTimeout(reopen, REPROMPT_DELAY_MS);
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) reopen();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('focus', reopen);
+      window.addEventListener('pageshow', reopen);
+    }
+    return () => {
+      clearTimeout(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('focus', reopen);
+        window.removeEventListener('pageshow', reopen);
+      }
+    };
+  }, [needsPrompt, micPromptDismissed, setVoiceState]);
 
   useEffect(() => {
     if (!open) {
@@ -33,21 +80,20 @@ export function MicPermissionModal() {
       setRetryFailed(false);
       return undefined;
     }
+    if (micError !== 'denied' && micError !== 'unavailable') return undefined;
     const stopWatch = watchMicPermission(() => {
       retryVoiceMic();
     });
     return () => {
       stopWatch();
     };
-  }, [open]);
+  }, [open, micError]);
 
   if (!open) return null;
 
-  const isDenied = micError === 'denied';
   const title = TITLES[micError] || TITLES.unavailable;
-  const retryHint = isDenied
-    ? 'Turn on microphone in site settings'
-    : 'Check your microphone device';
+  const actionLabel = ACTIONS[micError] || ACTIONS.unavailable;
+  const retryHint = HINTS[micError] || HINTS.unavailable;
 
   async function handleRetry() {
     if (busy) return;
@@ -97,7 +143,7 @@ export function MicPermissionModal() {
           immediate
           onClick={handleRetry}
         >
-          Turn On
+          {actionLabel}
         </PushButton>
       </div>
     </DialogModal>

@@ -143,13 +143,14 @@ describe('voice room registry & server monitor', () => {
     expect(room.status).toBe('playing');
     expect(room.seats.find((s) => s.id === 'u3')?.hostMuted).toBe(true);
 
-    // VOICE_JOIN ack + VOICE_SIGNAL offline ack
+    // VOICE_JOIN ack + VOICE_STATE broadcast + VOICE_SIGNAL offline ack
     const joinAcks = [];
     s1.trigger(EVENTS.VOICE_JOIN, {}, (res) => joinAcks.push(res));
     s2.trigger(EVENTS.VOICE_JOIN, {}, (res) => joinAcks.push(res));
     s3.trigger(EVENTS.VOICE_JOIN, {}, (res) => joinAcks.push(res));
     expect(joinAcks[0]?.ok).toBe(true);
     expect(joinAcks[2]?.peers).toEqual(['u1', 'u2', 'u3']);
+    expect(roomEvents.some((e) => e.target === room.code && e.ev === EVENTS.VOICE_STATE)).toBe(true);
 
     const sigAcks = [];
     s1.trigger(
@@ -174,15 +175,43 @@ describe('voice room registry & server monitor', () => {
     s3.trigger(EVENTS.VOICE_HEARTBEAT, { connectedPeerIds: ['u2'], hasMic: true });
     vi.advanceTimersByTime(LIMITS.VOICE_MONITOR_MS);
 
-    expect(
-      s1.received.some(
-        (m) =>
-          m.ev === EVENTS.VOICE_RESET && m.payload.senderId === 'u3' && m.payload.reason === 'audit'
-      )
-    ).toBe(true);
+    const auditReset1 = s1.received.find(
+      (m) => m.ev === EVENTS.VOICE_RESET && m.payload.senderId === 'u3' && m.payload.reason === 'audit'
+    );
+    expect(auditReset1).toBeTruthy();
+    expect(typeof auditReset1.payload.pairGen).toBe('number');
+    expect(auditReset1.payload.pairGen).toBeGreaterThanOrEqual(1);
     expect(
       s3.received.some((m) => m.ev === EVENTS.VOICE_RESET && m.payload.senderId === 'u1')
     ).toBe(false);
+
+    // second missing-pair audit past cooldown bumps pairGen and escalates relayOnly: true
+    vi.advanceTimersByTime(16_000);
+    s1.trigger(EVENTS.VOICE_HEARTBEAT, {
+      connectedPeerIds: ['u2'],
+      hasMic: true,
+      micState: 'active',
+      txActive: true
+    });
+    s3.trigger(EVENTS.VOICE_HEARTBEAT, {
+      connectedPeerIds: ['u2'],
+      hasMic: true,
+      micState: 'no_input',
+      micError: 'no_input',
+      txActive: false
+    });
+    vi.advanceTimersByTime(LIMITS.VOICE_MONITOR_MS);
+
+    const auditReset2 = s1.received
+      .filter((m) => m.ev === EVENTS.VOICE_RESET && m.payload.senderId === 'u3')
+      .at(-1);
+    expect(auditReset2.payload.pairGen).toBeGreaterThan(auditReset1.payload.pairGen);
+    expect(auditReset2.payload.relayOnly).toBe(true);
+
+    const latestVoiceState = roomEvents
+      .filter((e) => e.target === room.code && e.ev === EVENTS.VOICE_STATE)
+      .at(-1);
+    expect(latestVoiceState?.payload?.states?.u3?.micState).toBe('no_input');
 
     room.match?.dispose();
     s1.trigger(EVENTS.ROOM_LEAVE);
