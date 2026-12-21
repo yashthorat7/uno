@@ -2,7 +2,6 @@ import { useState } from 'react';
 import {
   GAME_MODES,
   LIMITS,
-  SEATING_MODES,
   TURN_TIMEOUTS,
   resolveGameMode
 } from '@uno/shared';
@@ -23,11 +22,6 @@ const TIMER_OPTIONS = TURN_TIMEOUTS.map((sec) => ({
   value: sec,
   label: sec === 0 ? 'Off' : `${sec}s`
 }));
-
-const SEATING_OPTIONS = [
-  { value: SEATING_MODES.RANDOMIZED, label: 'Random' },
-  { value: SEATING_MODES.MANUAL, label: 'Manual' }
-];
 
 export function RoomSettingsFields({
   settings,
@@ -85,11 +79,7 @@ export function RoomSettingsFields({
         />
       </SettingCard>
 
-      <div
-        className={`grid grid-cols-1 gap-3 mland:gap-2.5 mland:col-span-2 ${
-          !isBots ? 'sm:grid-cols-2' : ''
-        }`}
-      >
+      <div className="grid grid-cols-1 gap-3 mland:gap-2.5 mland:col-span-2">
         <SettingCard label="Turn Timer" locked={readOnly} compact={compact}>
           <SegmentedControl
             ariaLabel="Turn Timer"
@@ -99,18 +89,6 @@ export function RoomSettingsFields({
             disabled={readOnly}
           />
         </SettingCard>
-
-        {!isBots && (
-          <SettingCard label="Seating" locked={readOnly} compact={compact}>
-            <SegmentedControl
-              ariaLabel="Seating Mode"
-              options={SEATING_OPTIONS}
-              value={settings.seatingMode}
-              onChange={(seatingMode) => onChange({ seatingMode })}
-              disabled={readOnly}
-            />
-          </SettingCard>
-        )}
       </div>
 
       {!isBots && (

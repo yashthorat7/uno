@@ -377,6 +377,18 @@ export const useRoomStore = create((set, get) => ({
     emitSocket(EVENTS.ROOM_KICK, { targetId });
   },
 
+  addBot(slot) {
+    const room = get().currentRoom;
+    if (!room || room.hostId !== get().myId || room.status !== 'lobby') return;
+    emitSocket(EVENTS.ROOM_ADD_BOT, Number.isInteger(slot) ? { slot } : {});
+  },
+
+  removeBot(botId) {
+    const room = get().currentRoom;
+    if (!room || room.hostId !== get().myId || room.status !== 'lobby' || !botId) return;
+    emitSocket(EVENTS.ROOM_REMOVE_BOT, { botId });
+  },
+
   reorderSeats(activeId, target) {
     const room = get().currentRoom;
     if (!activeId || !room) return;

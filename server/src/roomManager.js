@@ -1,8 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import {
+  CUTE_ANIMAL_NAMES,
   DEFAULT_ROOM_SETTINGS,
   LIMITS,
   SEATING_MODES,
   clampInt,
+  createRandomAvatarConfig,
   createSeat,
   findFirstFreeSlot,
   findNextHostSeat,
@@ -89,7 +92,14 @@ export function createRoomManager({
   }
 
   function hasConnectedPlayers(room) {
-    return room.seats.some((s) => s.connected !== false);
+    return room.seats.some((s) => !s.isBot && s.connected !== false);
+  }
+
+  function pickUniqueBotName(seats) {
+    const used = new Set(seats.map((s) => String(s.name || '').trim().toLowerCase()));
+    const available = CUTE_ANIMAL_NAMES.filter((n) => !used.has(n.toLowerCase()));
+    const pool = available.length > 0 ? available : CUTE_ANIMAL_NAMES;
+    return pool[Math.floor(Math.random() * pool.length)] || 'Panda';
   }
 
   function clearGhostTimer(room) {
@@ -276,7 +286,7 @@ export function createRoomManager({
         error: 'Match in progress'
       };
     }
-    if (room.seats.length >= room.settings.roomSize) {
+    if (room.seats.length >= room.settings.roomSize && !room.seats.some((s) => s.isBot)) {
       return { code, exists: true, status: room.status, joinable: false, error: 'Room full' };
     }
     return { code, exists: true, status: room.status, joinable: true, error: null };
@@ -440,7 +450,13 @@ export function createRoomManager({
     }
 
     if (room.status !== 'lobby') return { error: 'Match in progress' };
-    if (room.seats.length >= room.settings.roomSize) return { error: 'Room full' };
+    let replacedBotSlot = null;
+    if (room.seats.length >= room.settings.roomSize) {
+      const botIdx = room.seats.findIndex((s) => s.isBot);
+      if (botIdx < 0) return { error: 'Room full' };
+      const [replacedBot] = room.seats.splice(botIdx, 1);
+      replacedBotSlot = Number.isInteger(replacedBot?.slot) ? replacedBot.slot : null;
+    }
 
     clearGhostTimer(room);
     room.lastConnectedAt = null;
@@ -451,9 +467,11 @@ export function createRoomManager({
       Boolean(hostKey && room.hostKey && hostKey === room.hostKey && !creatorPresent);
 
     const assignedSlot =
-      room.settings.seatingMode === SEATING_MODES.RANDOMIZED
-        ? findRandomFreeSlot(room.seats, room.settings.roomSize)
-        : findFirstFreeSlot(room.seats, room.settings.roomSize);
+      replacedBotSlot !== null
+        ? replacedBotSlot
+        : room.settings.seatingMode === SEATING_MODES.RANDOMIZED
+          ? findRandomFreeSlot(room.seats, room.settings.roomSize)
+          : findFirstFreeSlot(room.seats, room.settings.roomSize);
     const nextSeat = createSeat({
       id: playerId,
       socketId,
@@ -493,7 +511,7 @@ export function createRoomManager({
       socketIndex.delete(removed.socketId);
     }
 
-    if (room.seats.length === 0) {
+    if (room.seats.length === 0 || room.seats.every((s) => s.isBot)) {
       const outcome = resetRoomToEmpty(room, { reason: 'left' });
       return {
         empty: true,
@@ -505,7 +523,7 @@ export function createRoomManager({
     }
 
     if (room.hostId === playerId || room.creatorId === playerId) {
-      const nextHost = findNextHostSeat(room.seats);
+      const nextHost = findNextHostSeat(room.seats.filter((s) => !s.isBot));
       if (nextHost) {
         restoreCreatorAsHost(room, nextHost.id);
         room.hostKey = null;
@@ -591,7 +609,7 @@ export function createRoomManager({
     if (room.hostId !== playerId || !room.settings?.voiceCall) return null;
     if (!targetId || targetId === playerId) return null;
     const seat = room.seats.find((s) => s.id === targetId);
-    if (!seat) return null;
+    if (!seat || seat.isBot) return null;
     const nextMuted = Boolean(muted);
     if (Boolean(seat.hostMuted) === nextMuted) return room;
     seat.hostMuted = nextMuted;
@@ -639,12 +657,57 @@ export function createRoomManager({
     room.kickedIds.add(targetId);
   }
 
+  function addBotSeat(socketId, { slot } = {}) {
+    const found = getRoomBySocket(socketId);
+    if (!found) return null;
+    const { room, playerId } = found;
+    if (room.hostId !== playerId || room.status !== 'lobby') return null;
+    if (room.seats.length >= room.settings.roomSize) return null;
+
+    const occupied = new Set(room.seats.map((s) => s.slot));
+    const requestedSlot = Number.isInteger(slot) ? slot : null;
+    const assignedSlot =
+      requestedSlot !== null &&
+      requestedSlot >= 0 &&
+      requestedSlot < room.settings.roomSize &&
+      !occupied.has(requestedSlot)
+        ? requestedSlot
+        : findFirstFreeSlot(room.seats, room.settings.roomSize);
+
+    const botSeat = createSeat({
+      id: `bot_${randomUUID().slice(0, 8)}`,
+      socketId: null,
+      name: pickUniqueBotName(room.seats),
+      avatarConfig: createRandomAvatarConfig(),
+      slot: assignedSlot,
+      isHost: false,
+      isBot: true,
+      ready: true
+    });
+    room.seats.push(botSeat);
+    normalizeSeatSlots(room.seats, room.settings.roomSize);
+    room.lastActiveAt = Date.now();
+    return room;
+  }
+
+  function removeBotSeat(socketId, botId) {
+    const found = getRoomBySocket(socketId);
+    if (!found) return null;
+    const { room, playerId } = found;
+    if (room.hostId !== playerId || room.status !== 'lobby') return null;
+    if (!botId) return null;
+    const idx = room.seats.findIndex((s) => s.id === botId && s.isBot);
+    if (idx < 0) return null;
+    room.seats.splice(idx, 1);
+    room.lastActiveAt = Date.now();
+    return room;
+  }
+
   function reorderSeats(socketId, { activeId, overId, toSlot } = {}) {
     const found = getRoomBySocket(socketId);
     if (!found) return null;
     const { room, playerId } = found;
     if (room.hostId !== playerId || room.status !== 'lobby') return null;
-    if (room.settings.seatingMode !== SEATING_MODES.MANUAL) return null;
 
     const nextSeats = reorderSeatList(room.seats, room.settings.roomSize, {
       activeId,
@@ -689,7 +752,10 @@ export function createRoomManager({
     if (room.hostId !== playerId) return { error: 'Host only' };
     if (room.status !== 'lobby') return { error: 'Already started' };
     if (room.seats.length < LIMITS.MIN_PLAYERS) return { error: 'Need 2+ players' };
-    if (!room.seats.every((s) => s.connected !== false && (s.isHost || s.ready))) {
+    if (!room.seats.some((s) => !s.isBot && s.connected !== false)) {
+      return { error: 'Players not ready' };
+    }
+    if (!room.seats.every((s) => s.isBot || (s.connected !== false && (s.isHost || s.ready)))) {
       return { error: 'Players not ready' };
     }
 
@@ -729,7 +795,7 @@ export function createRoomManager({
 
     for (const seat of room.seats) {
       seat.isHost = seat.id === room.hostId;
-      seat.ready = seat.isHost;
+      seat.ready = seat.isHost || Boolean(seat.isBot);
     }
 
     prevMatch?.dispose?.();
@@ -791,6 +857,8 @@ export function createRoomManager({
     updateProfile,
     kickPlayer,
     markPlayerKicked,
+    addBotSeat,
+    removeBotSeat,
     reorderSeats,
     shuffleSeats,
     toggleReady,

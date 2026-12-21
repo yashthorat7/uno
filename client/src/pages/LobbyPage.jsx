@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_ROOM_SETTINGS, LIMITS, SEATING_MODES, buildSeatSlots } from '@uno/shared';
+import { DEFAULT_ROOM_SETTINGS, LIMITS, buildSeatSlots } from '@uno/shared';
 import { CheckIcon, InfoIcon, ShareIcon, ShuffleIcon } from '@/components/icons/index.js';
 import { LobbyBackdrop } from '@/components/layout/LobbyBackdrop.jsx';
 import { HeaderBar, PageShell } from '@/components/layout/PageShell.jsx';
@@ -20,6 +20,8 @@ export function LobbyPage({ onOpenClothes, initialTheme }) {
   const voice = useRoomStore((s) => s.voice);
   const updateLiveSettings = useRoomStore((s) => s.updateLiveSettings);
   const kickPlayer = useRoomStore((s) => s.kickPlayer);
+  const addBot = useRoomStore((s) => s.addBot);
+  const removeBot = useRoomStore((s) => s.removeBot);
   const reorderSeats = useRoomStore((s) => s.reorderSeats);
   const shuffleSeats = useRoomStore((s) => s.shuffleSeats);
   const toggleReady = useRoomStore((s) => s.toggleReady);
@@ -123,11 +125,13 @@ export function LobbyPage({ onOpenClothes, initialTheme }) {
   const isHost = currentRoom?.hostId === myId;
   const mySeat = seats.find((s) => s.id === myId);
   const needPlayers = seats.length < LIMITS.MIN_PLAYERS;
-  const allConnected = seats.every((s) => s.connected !== false);
-  const allReady = seats.every((s) => s.connected !== false && (s.isHost || s.ready));
+  const humans = seats.filter((s) => !s.isBot);
+  const hasHuman = humans.length > 0;
+  const allConnected = hasHuman && humans.every((s) => s.connected !== false);
+  const allReady = hasHuman && humans.every((s) => s.connected !== false && (s.isHost || s.ready));
   const canStart = !needPlayers && allReady;
   const waitingLabel = needPlayers || !allConnected ? 'Waiting for players' : 'Waiting for ready';
-  const canManualDrag = Boolean(isHost && settings?.seatingMode === SEATING_MODES.MANUAL);
+  const canManualDrag = Boolean(isHost);
   const micModalActive = Boolean(
     settings?.voiceCall && voice.micError && !voice.micPromptDismissed
   );
@@ -147,11 +151,12 @@ export function LobbyPage({ onOpenClothes, initialTheme }) {
     const voiceOn = Boolean(settings?.voiceCall);
     const entries = seatSlots.map((seat, i) => {
       const hostMuted = Boolean(seat?.hostMuted || (seat && voice.hostMutedIds?.[seat.id]));
-      const muted = seat
-        ? seat.connected === false ||
-          (voiceOn &&
-            (hostMuted || (seat.id === myId ? voice.muted : Boolean(voice.mutedPeers?.[seat.id]))))
-        : false;
+      const muted =
+        seat && !seat.isBot
+          ? seat.connected === false ||
+            (voiceOn &&
+              (hostMuted || (seat.id === myId ? voice.muted : Boolean(voice.mutedPeers?.[seat.id]))))
+          : false;
       return { seat, pt: layout.coords[i], muted };
     });
     threeRef.current.syncSeats(entries, {
@@ -376,6 +381,8 @@ export function LobbyPage({ onOpenClothes, initialTheme }) {
             togglePeerMute={togglePeerMute}
             toggleHostMute={toggleHostMute}
             kickPlayer={kickPlayer}
+            addBot={addBot}
+            removeBot={removeBot}
             onOpenClothes={onOpenClothes}
           />
         </section>

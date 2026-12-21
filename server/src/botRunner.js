@@ -1,0 +1,290 @@
+import {
+  MISTAKE_MODES,
+  createBotMemory,
+  createBotTraits,
+  pickBotPlay,
+  pickBotStackChoice,
+  pickBotWildColor
+} from '@uno/shared';
+
+function scheduleTimer(fn, ms) {
+  const timer = setTimeout(fn, ms);
+  timer.unref?.();
+  return timer;
+}
+
+export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
+  const match = room?.match;
+  const botSeats = (room?.seats || []).filter((s) => s.isBot);
+  if (!match || botSeats.length === 0) return null;
+
+  const botIds = new Set(botSeats.map((s) => s.id));
+  const settings = room.settings || {};
+  const traits = createBotTraits(room.seats);
+  const memory = createBotMemory();
+
+  let currentDirection = match.getDirection?.() || 1;
+  let botTimer = null;
+  let unoTimer = null;
+  let lateUnoTimer = null;
+  let disposed = false;
+
+  function clearAllTimers() {
+    clearTimeout(botTimer);
+    clearTimeout(unoTimer);
+    clearTimeout(lateUnoTimer);
+    botTimer = null;
+    unoTimer = null;
+    lateUnoTimer = null;
+  }
+
+  function isActive() {
+    return !disposed && room.match === match && !match.isOver();
+  }
+
+  function getPlayContext(botId) {
+    const active = match.getActivePlayerIds();
+    const idx = active.indexOf(botId);
+    const nextId =
+      idx >= 0 && active.length > 1
+        ? active[(idx + currentDirection + active.length) % active.length]
+        : null;
+    const prevId =
+      idx >= 0 && active.length > 1
+        ? active[(idx - currentDirection + active.length) % active.length]
+        : null;
+    const nextNextId =
+      idx >= 0 && active.length > 2
+        ? active[(idx + currentDirection * 2 + active.length) % active.length]
+        : null;
+
+    return {
+      nextId,
+      nextCount: nextId ? match.getHand(nextId).length : 7,
+      prevCount: prevId ? match.getHand(prevId).length : 7,
+      nextNextCount: nextNextId ? match.getHand(nextNextId).length : 7,
+      activeCount: active.length,
+      settings,
+      trait: traits.get(botId),
+      nextWeak: nextId ? memory.getWeak(nextId) : null,
+      nextStrong: nextId ? memory.getStrong(nextId) : null
+    };
+  }
+
+  function dispatchCallUno(actorId) {
+    if (!isActive()) return;
+    const res = match.callUno(actorId);
+    if (!res) return;
+    const banner = res.kind === 'uno' ? res : res.unoBanner;
+    if (banner) {
+      emitUno?.(room, {
+        playerId: banner.playerId,
+        playerName: banner.playerName,
+        unoVulnerableId: banner.unoVulnerableId ?? null,
+        postTurnUnoId: banner.postTurnUnoId ?? null
+      });
+    }
+    if (res.kind === 'uno') return;
+    emitDelta?.(room, res);
+  }
+
+  function dispatchCatchUno(catcherId) {
+    if (!isActive()) return;
+    const res = match.catchUno(catcherId);
+    if (res) emitDelta?.(room, res);
+  }
+
+  function maybeCallUno(botId, remainingCount) {
+    if (settings.unoRule === false || remainingCount !== 1) return;
+    const chance = traits.get(botId)?.unoRemember ?? 0.74;
+    if (Math.random() < chance) dispatchCallUno(botId);
+  }
+
+  function scheduleUnoReaction(res) {
+    clearTimeout(unoTimer);
+    clearTimeout(lateUnoTimer);
+    unoTimer = null;
+    lateUnoTimer = null;
+    if (settings.unoRule === false || !isActive()) return;
+    const vulnId = res?.unoVulnerableId;
+    if (!vulnId) return;
+
+    if (botIds.has(vulnId)) {
+      const vulnTrait = traits.get(vulnId);
+      if (Math.random() < (vulnTrait?.lateUnoChance ?? 0.32)) {
+        const lateMs = 650 + Math.random() * 650;
+        lateUnoTimer = scheduleTimer(() => {
+          lateUnoTimer = null;
+          if (!isActive() || match.getUnoVulnerableId() !== vulnId) return;
+          dispatchCallUno(vulnId);
+        }, lateMs);
+      }
+    }
+
+    const candidates = botSeats.filter(
+      (s) => s.id !== vulnId && match.getHand(s.id).length > 0
+    );
+    if (candidates.length === 0) return;
+
+    for (let i = candidates.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+    }
+
+    const catcher = candidates.find(
+      (s) => Math.random() < (traits.get(s.id)?.catchChance ?? 0.65)
+    );
+    if (!catcher) return;
+
+    const delay = (traits.get(catcher.id)?.catchDelayMs ?? 1400) + Math.random() * 550;
+    unoTimer = scheduleTimer(() => {
+      unoTimer = null;
+      if (!isActive() || match.getUnoVulnerableId() !== vulnId) return;
+      dispatchCatchUno(catcher.id);
+    }, delay);
+  }
+
+  function scheduleNextTurn(extraDelayMs = 0) {
+    clearTimeout(botTimer);
+    botTimer = null;
+    if (!isActive()) return;
+    const turnId = match.getTurnSeatId();
+    if (!turnId || !botIds.has(turnId)) return;
+    const trait = traits.get(turnId);
+    const basePace = trait?.paceMs ?? 1400;
+    const pendingExtra = match.getPendingDraw() > 0 ? 750 : 0;
+    botTimer = scheduleTimer(
+      () => runBotTurn(turnId),
+      basePace + Math.random() * 1400 + extraDelayMs + pendingExtra
+    );
+  }
+
+  function executeBotChoice(botId, hand, choice, context) {
+    const remaining = hand.filter((c) => !choice.ids.includes(c.id));
+    if (!choice.isMistake) maybeCallUno(botId, remaining.length);
+    const res = match.playCards(botId, {
+      cardIds: choice.ids,
+      wildColor:
+        choice.card.color === 'wild'
+          ? pickBotWildColor(remaining, {
+              nextWeak: context?.nextWeak,
+              nextStrong: context?.nextStrong
+            })
+          : null
+    });
+    if (res.status === 'rejected') {
+      scheduleNextTurn(350);
+      return;
+    }
+    emitDelta?.(room, res);
+  }
+
+  function runBotTurn(botId) {
+    botTimer = null;
+    if (!isActive() || match.getTurnSeatId() !== botId) return;
+    const hand = match.getHand(botId);
+    const top = match.getTopCard();
+    const activeColor = match.getActiveColor();
+    const pendingDraw = match.getPendingDraw();
+    const context = getPlayContext(botId);
+
+    if (pendingDraw > 0) {
+      const stackChoice = pickBotStackChoice(hand, top, pendingDraw, settings, context);
+      if (stackChoice) {
+        executeBotChoice(botId, hand, stackChoice, context);
+        return;
+      }
+      const res = match.draw(botId);
+      if (res) emitDelta?.(room, res);
+      return;
+    }
+
+    const choice = pickBotPlay(hand, top, activeColor, context);
+    if (choice) {
+      executeBotChoice(botId, hand, choice, context);
+      return;
+    }
+
+    if (
+      settings.unoRule !== false &&
+      settings.mistakeMode === MISTAKE_MODES.FREE_FORM &&
+      hand.length === 2 &&
+      Math.random() < (context.trait?.falseUnoChance ?? 0.02)
+    ) {
+      dispatchCallUno(botId);
+    }
+
+    const curActiveColor = match.getActiveColor();
+    const drawnRes = match.draw(botId);
+    if (!drawnRes) return;
+    memory.noteDrawOrPass(botId, curActiveColor);
+    emitDelta?.(room, drawnRes);
+
+    if (isActive() && match.getTurnSeatId() === botId) {
+      clearTimeout(botTimer);
+      botTimer = scheduleTimer(() => {
+        botTimer = null;
+        if (!isActive() || match.getTurnSeatId() !== botId) return;
+        const updated = match.getHand(botId);
+        const postContext = getPlayContext(botId);
+        const postChoice = pickBotPlay(
+          updated,
+          match.getTopCard(),
+          match.getActiveColor(),
+          postContext
+        );
+        if (postChoice) {
+          executeBotChoice(botId, updated, postChoice, postContext);
+        } else {
+          const passRes = match.pass(botId);
+          if (passRes) {
+            memory.noteDrawOrPass(botId, match.getActiveColor());
+            emitDelta?.(room, passRes);
+          }
+        }
+      }, 900 + Math.random() * 1400);
+    }
+  }
+
+  function onAction(res) {
+    if (!res) return;
+    if (res.direction !== undefined) currentDirection = res.direction;
+    if (res.over) {
+      dispose();
+      return;
+    }
+    if (res.kind === 'play' && res.status === 'ok' && res.card?.color && res.card.color !== 'wild') {
+      memory.notePlay(res.actorId, res.card.color);
+    } else if (res.kind === 'pass') {
+      memory.noteDrawOrPass(res.actorId, match.getActiveColor());
+    }
+    if (res.kind === 'play') {
+      scheduleUnoReaction(res);
+      scheduleNextTurn(res.unoVulnerableId ? 1500 : 0);
+    } else if (
+      res.kind === 'draw' ||
+      res.kind === 'pass' ||
+      res.kind === 'timeout' ||
+      res.kind === 'sync'
+    ) {
+      scheduleNextTurn();
+    }
+  }
+
+  function start() {
+    scheduleNextTurn();
+  }
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    clearAllTimers();
+  }
+
+  return {
+    start,
+    onAction,
+    stop: dispose,
+    dispose
+  };
+}

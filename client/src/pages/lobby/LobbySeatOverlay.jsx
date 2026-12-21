@@ -37,6 +37,8 @@ export function LobbySeatOverlay({
   togglePeerMute,
   toggleHostMute,
   kickPlayer,
+  addBot,
+  removeBot,
   onOpenClothes
 }) {
   const ringRefs = useRef(new Map());
@@ -45,7 +47,8 @@ export function LobbySeatOverlay({
   const hasActiveSpeakers = Boolean(
     voiceCall &&
     seatSlots.some(
-      (seat) => seat && voice.speakers[seat.id] && !isSeatMuted(seat, myId, voiceCall, voice)
+      (seat) =>
+        seat && !seat.isBot && voice.speakers[seat.id] && !isSeatMuted(seat, myId, voiceCall, voice)
     )
   );
 
@@ -102,52 +105,96 @@ export function LobbySeatOverlay({
         const isDropTarget = dragState && dragState.hoverIndex === i && dragState.fromIndex !== i;
 
         if (!seat) {
-          if (!isDropTarget) return null;
+          if (isDropTarget) {
+            return (
+              <span
+                key={`drop-${i}`}
+                style={{
+                  left: `${pt.x}px`,
+                  top: `${pt.y}px`,
+                  width: `${layout.hitSize + 12}px`,
+                  height: `${layout.hitSize + 12}px`,
+                  transform: 'translate(-50%,-50%)'
+                }}
+                className="pointer-events-none absolute z-10 rounded-full border-2 border-dashed border-white bg-white/20"
+              />
+            );
+          }
+          if (!isHost || dragState) return null;
+          const emptySize = Math.max(38, Math.round(layout.hitSize * 0.56));
           return (
-            <span
-              key={`drop-${i}`}
+            <button
+              key={`empty-${i}`}
+              type="button"
+              aria-label="Add Bot"
+              onClick={() => {
+                tapHaptic(6);
+                addBot?.(i);
+              }}
               style={{
                 left: `${pt.x}px`,
                 top: `${pt.y}px`,
-                width: `${layout.hitSize + 12}px`,
-                height: `${layout.hitSize + 12}px`,
+                width: `${emptySize}px`,
+                height: `${emptySize}px`,
                 transform: 'translate(-50%,-50%)'
               }}
-              className="pointer-events-none absolute z-10 rounded-full border-2 border-dashed border-white bg-white/20"
-            />
+              className="pointer-events-auto absolute z-20 rounded-full border-2 border-dashed border-white/55 bg-white/18 text-white/80 hover:bg-white/28 hover:text-white flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-all"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className="w-4 h-4 shrink-0"
+              >
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </button>
           );
         }
 
-        const isMe = seat.id === myId;
-        const hub = voiceCall && !isMe ? voice.hubStates?.[seat.id] : null;
+        const isBot = Boolean(seat.isBot);
+        const isMe = !isBot && seat.id === myId;
+        const hub = voiceCall && !isMe && !isBot ? voice.hubStates?.[seat.id] : null;
         const hubMicState = hub?.micState || null;
         const hostMuted = Boolean(
-          seat.hostMuted || voice.hostMutedIds?.[seat.id] || hubMicState === 'host_muted'
+          !isBot && (seat.hostMuted || voice.hostMutedIds?.[seat.id] || hubMicState === 'host_muted')
         );
         const peerHubMuted = Boolean(
-          !isMe && (hub?.muted || hubMicState === 'muted' || hubMicState === 'host_muted')
+          !isBot && !isMe && (hub?.muted || hubMicState === 'muted' || hubMicState === 'host_muted')
         );
         const peerMicBroken = Boolean(
-          !isMe && hub && BROKEN_MIC_STATES.has(hubMicState) && !peerHubMuted && !hostMuted
+          !isBot &&
+            !isMe &&
+            hub &&
+            BROKEN_MIC_STATES.has(hubMicState) &&
+            !peerHubMuted &&
+            !hostMuted
         );
-        const muted = isSeatMuted(seat, myId, voiceCall, voice);
-        const showMutedIcon = Boolean(muted || peerHubMuted || peerMicBroken);
-        const peerStatus = voiceCall && !isMe ? voice.peerStates?.[seat.id] : null;
+        const muted = isBot ? false : isSeatMuted(seat, myId, voiceCall, voice);
+        const showMutedIcon = Boolean(!isBot && (muted || peerHubMuted || peerMicBroken));
+        const peerStatus = voiceCall && !isMe && !isBot ? voice.peerStates?.[seat.id] : null;
         const peerConnecting = Boolean(
-          !isMe &&
+          !isBot &&
+            !isMe &&
             seat.connected !== false &&
             !showMutedIcon &&
             (peerStatus === 'connecting' || peerStatus === 'reconnecting')
         );
         const peerFailed = Boolean(
-          !isMe &&
+          !isBot &&
+            !isMe &&
             seat.connected !== false &&
             !muted &&
             !peerHubMuted &&
             (peerStatus === 'failed' || peerMicBroken)
         );
         const canReconnect = Boolean(
-          voiceCall && !isMe && (peerStatus === 'failed' || peerStatus === 'reconnecting')
+          voiceCall && !isMe && !isBot && (peerStatus === 'failed' || peerStatus === 'reconnecting')
         );
         const statusTitle = peerMicBroken
           ? getBrokenMicTitle(hubMicState)
@@ -156,7 +203,7 @@ export function LobbySeatOverlay({
             : peerConnecting
               ? 'Reconnecting'
               : '';
-        const speaking = Boolean(voiceCall && voice.speakers[seat.id] && !showMutedIcon);
+        const speaking = Boolean(!isBot && voiceCall && voice.speakers[seat.id] && !showMutedIcon);
         const muteLocked = Boolean(hostMuted && (isMe || !isHost));
         const isSelected = selectedId === seat.id && !dragState;
         const inwardDist = Math.max(48, layout.r - layout.hitSize * 0.56 - 18);
@@ -259,21 +306,26 @@ export function LobbySeatOverlay({
                 } ${showMutedIcon || seat.connected === false ? 'text-[#1E202B]/45' : 'text-[#1E202B]'}`}
               >
                 <span>{seat.name}</span>
-                {peerFailed && (
+                {isBot && (
+                  <span className="text-[10px] font-semibold tracking-wide uppercase text-[#1E202B]/40">
+                    BOT
+                  </span>
+                )}
+                {!isBot && peerFailed && (
                   <span
                     title={statusTitle}
                     className="w-1.5 h-1.5 rounded-full bg-[#FF6B6B]"
                     aria-hidden="true"
                   />
                 )}
-                {!peerFailed && peerConnecting && (
+                {!isBot && !peerFailed && peerConnecting && (
                   <span
                     title={statusTitle}
                     className="w-1.5 h-1.5 rounded-full bg-[#F7B500] animate-pulse"
                     aria-hidden="true"
                   />
                 )}
-                {showMutedIcon && (
+                {!isBot && showMutedIcon && (
                   <span
                     title={
                       peerMicBroken
@@ -291,19 +343,19 @@ export function LobbySeatOverlay({
                     )}
                   </span>
                 )}
-                {!seat.isHost && seat.ready && (
+                {!isBot && !seat.isHost && seat.ready && (
                   <span className="w-2 h-2 rounded-full bg-[#43A047]" aria-hidden="true" />
                 )}
               </button>
             )}
 
-            {isSelected && (isMe || voiceCall || (isHost && !isMe)) && (
+            {isSelected && (isBot ? isHost : isMe || voiceCall || (isHost && !isMe)) && (
               <div
                 data-seat-actions={seat.id}
                 style={{ left: `${popX}px`, top: `${popY}px` }}
                 className="pop-in pointer-events-auto absolute z-40 flex items-center gap-1.5 p-1.5 rounded-full bg-white border-2 border-[#1E202B]/12 shadow-[0_8px_20px_rgba(0,0,0,0.12)]"
               >
-                {voiceCall && (
+                {!isBot && voiceCall && (
                   <button
                     type="button"
                     disabled={muteLocked}
@@ -380,9 +432,10 @@ export function LobbySeatOverlay({
                     onClick={() => {
                       tapHaptic(8);
                       setSelectedId(null);
-                      kickPlayer(seat.id);
+                      if (isBot) removeBot?.(seat.id);
+                      else kickPlayer(seat.id);
                     }}
-                    aria-label={`Kick ${seat.name}`}
+                    aria-label={isBot ? `Remove ${seat.name}` : `Kick ${seat.name}`}
                     className="w-9 h-9 rounded-full flex items-center justify-center bg-[#F2F4F9] text-[#E53935] cursor-pointer outline-none active:scale-90 transition-colors"
                   >
                     <CloseIcon className="w-4 h-4" />

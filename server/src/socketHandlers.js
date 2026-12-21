@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { EVENTS, FACE_EMOTES, LIMITS, SINGLE_TAB_LOCK, normalizeRoomCode } from '@uno/shared';
+import { attachBotRunner } from './botRunner.js';
 import { createRoomCoordinator } from './roomCoordinator.js';
 import * as defaultRoomStore from './roomStore.js';
 import { createTelemetry, extractClientMeta } from './telemetry.js';
@@ -97,7 +98,7 @@ export function registerSocketHandlers(
       if (voiceRegistry.getPeers(room.code).length === 0) continue;
       hasVoiceRooms = true;
       const activeSeatIds = new Set(
-        room.seats.filter((s) => s.connected !== false && s.socketId).map((s) => s.id)
+        room.seats.filter((s) => !s.isBot && s.connected !== false && s.socketId).map((s) => s.id)
       );
       const { pruned, missingPairs, peers, epochs } = voiceRegistry.auditRoom(
         room.code,
@@ -186,22 +187,30 @@ export function registerSocketHandlers(
   }
 
   function startRoomMatch(room) {
+    room.botRunner?.dispose?.();
+    room.botRunner = null;
     room.matchId = randomUUID();
     room.matchStartedAt = Date.now();
     room.matchLoggedEnded = false;
     room.match = createUnoMatch(room.seats, room.settings, {
       onTurnTimeout: (timeoutRes) => activeCoordinator.emitDelta(room, timeoutRes)
     });
+    room.botRunner = attachBotRunner(room, {
+      emitDelta: (r, res) => activeCoordinator.emitDelta(r, res),
+      emitUno: (r, banner) => io.to(r.code).emit(EVENTS.GAME_UNO_BANNER, banner)
+    });
   }
 
   function logMatchStartAsync(room, starterId, starterMeta) {
     const starterSeat = room.seats.find((s) => s.id === starterId) || room.seats[0];
-    const participants = room.seats.map((s) => ({
-      id: s.id,
-      name: s.name,
-      v: s.nameVersion || 1,
-      meta: room.seatMeta?.get(s.id) || {}
-    }));
+    const participants = room.seats
+      .filter((s) => !s.isBot)
+      .map((s) => ({
+        id: s.id,
+        name: s.name,
+        v: s.nameVersion || 1,
+        meta: room.seatMeta?.get(s.id) || {}
+      }));
     const matchId = room.matchId;
     const roomCode = room.code;
     const totalPlayers = room.seats.length;
@@ -473,6 +482,22 @@ export function registerSocketHandlers(
       if (room) activeCoordinator.broadcastRoomState(room);
     });
 
+    socket.on(EVENTS.ROOM_ADD_BOT, (payload) => {
+      const room = roomManager.addBotSeat?.(socket.id, payload || {});
+      if (!room) return;
+      activeCoordinator.broadcastRoomState(room);
+      activeCoordinator.persistRoomTouch?.(room);
+      activeCoordinator.broadcastRecentRooms?.();
+    });
+
+    socket.on(EVENTS.ROOM_REMOVE_BOT, ({ botId } = {}) => {
+      const room = roomManager.removeBotSeat?.(socket.id, botId);
+      if (!room) return;
+      activeCoordinator.broadcastRoomState(room);
+      activeCoordinator.persistRoomTouch?.(room);
+      activeCoordinator.broadcastRecentRooms?.();
+    });
+
     socket.on(EVENTS.ROOM_SHUFFLE_SEATS, () => {
       const room = roomManager.shuffleSeats(socket.id);
       if (room) activeCoordinator.broadcastRoomState(room);
@@ -536,6 +561,7 @@ export function registerSocketHandlers(
       startRoomMatch(room);
       activeCoordinator.sendSnapshots(room);
       activeCoordinator.broadcastRoomState(room);
+      room.botRunner?.start?.();
       activeCoordinator.persistRoomTouch?.(room);
       activeCoordinator.broadcastRecentRooms?.();
       logMatchStartAsync(room, playerId, meta);
@@ -545,6 +571,8 @@ export function registerSocketHandlers(
       const res = roomManager.returnToLobby(socket.id);
       if (res.error || !res.room) return;
       const { room, prevMatchId, wasOver, wasLoggedEnded, matchStartedAt } = res;
+      room.botRunner?.dispose?.();
+      room.botRunner = null;
       if (prevMatchId && !wasOver && !wasLoggedEnded) {
         const durationSeconds = matchStartedAt
           ? Math.max(0, Math.round((Date.now() - matchStartedAt) / 1000))
@@ -690,7 +718,8 @@ export function registerSocketHandlers(
 
     socket.on(EVENTS.VOICE_JOIN, (_payload, ack) => {
       const found = roomManager.getRoomBySocket(socket.id);
-      if (!found || !found.room.settings?.voiceCall) {
+      const seat = found?.room.seats.find((s) => s.id === found.playerId);
+      if (!found || !found.room.settings?.voiceCall || seat?.isBot) {
         if (typeof ack === 'function') ack({ ok: false });
         return;
       }
@@ -727,7 +756,7 @@ export function registerSocketHandlers(
       const peers = voiceRegistry.getPeers(found.room.code);
       if (!peers.includes(target)) return;
       const targetSeat = found.room.seats.find((s) => s.id === target);
-      if (!targetSeat?.socketId || targetSeat.connected === false) return;
+      if (!targetSeat?.socketId || targetSeat.isBot || targetSeat.connected === false) return;
       const pairGen = voiceRegistry.bumpPairGen?.(found.room.code, found.playerId, target) ?? 0;
       io.to(targetSeat.socketId).emit(EVENTS.VOICE_RESET, {
         senderId: found.playerId,
@@ -756,7 +785,7 @@ export function registerSocketHandlers(
         return;
       }
       const targetSeat = found.room.seats.find((s) => s.id === target);
-      if (!targetSeat?.socketId || targetSeat.connected === false) {
+      if (!targetSeat?.socketId || targetSeat.isBot || targetSeat.connected === false) {
         if (typeof ack === 'function') ack({ ok: false, reason: 'peer_offline' });
         return;
       }

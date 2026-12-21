@@ -135,31 +135,39 @@ export function VoicePlayersMenu({
         {open && (
           <div className="min-h-0 flex-1 flex flex-col gap-1 px-[3px] pt-1 pb-[3px] overflow-y-auto no-scrollbar">
             {opponents.map((p) => {
-              const hub = voiceCall ? voice.hubStates?.[p.id] : null;
+              const isBot = Boolean(p.isBot);
+              const hub = voiceCall && !isBot ? voice.hubStates?.[p.id] : null;
               const hubMicState = hub?.micState || null;
               const hostMuted = Boolean(
-                p.hostMuted || voice.hostMutedIds?.[p.id] || hubMicState === 'host_muted'
+                !isBot && (p.hostMuted || voice.hostMutedIds?.[p.id] || hubMicState === 'host_muted')
               );
               const peerHubMuted = Boolean(
-                hub?.muted || hubMicState === 'muted' || hubMicState === 'host_muted'
+                !isBot && (hub?.muted || hubMicState === 'muted' || hubMicState === 'host_muted')
               );
               const peerMicBroken = Boolean(
-                hub && BROKEN_MIC_STATES.has(hubMicState) && !peerHubMuted && !hostMuted
+                !isBot && hub && BROKEN_MIC_STATES.has(hubMicState) && !peerHubMuted && !hostMuted
               );
-              const peerMuted = Boolean(hostMuted || voice.mutedPeers?.[p.id]);
+              const peerMuted = Boolean(!isBot && (hostMuted || voice.mutedPeers?.[p.id]));
               const peerLocked = Boolean(hostMuted && !isHost);
-              const peerStatus = voiceCall ? voice.peerStates?.[p.id] : null;
-              const peerShowMutedIcon = Boolean(peerMuted || peerHubMuted || peerMicBroken);
+              const peerStatus = voiceCall && !isBot ? voice.peerStates?.[p.id] : null;
+              const peerShowMutedIcon = Boolean(
+                !isBot && (peerMuted || peerHubMuted || peerMicBroken)
+              );
               const peerConnecting = Boolean(
-                voiceCall &&
+                !isBot &&
+                  voiceCall &&
                   !peerShowMutedIcon &&
                   (peerStatus === 'connecting' || peerStatus === 'reconnecting')
               );
               const peerFailed = Boolean(
-                voiceCall && !peerMuted && !peerHubMuted && (peerStatus === 'failed' || peerMicBroken)
+                !isBot &&
+                  voiceCall &&
+                  !peerMuted &&
+                  !peerHubMuted &&
+                  (peerStatus === 'failed' || peerMicBroken)
               );
               const canReconnect = Boolean(
-                voiceCall && (peerStatus === 'failed' || peerStatus === 'reconnecting')
+                !isBot && voiceCall && (peerStatus === 'failed' || peerStatus === 'reconnecting')
               );
               const statusTitle = peerMicBroken
                 ? getBrokenMicTitle(hubMicState)
@@ -169,10 +177,12 @@ export function VoicePlayersMenu({
                     ? 'Reconnecting'
                     : '';
               const peerSpeaking = Boolean(
-                voiceCall && voice.speakers?.[p.id] && !peerShowMutedIcon
+                !isBot && voiceCall && voice.speakers?.[p.id] && !peerShowMutedIcon
               );
               const hasStatusDot = peerConnecting || peerFailed;
-              const voteOnPeer = kickVotes.find((v) => v.targetId === p.id && v.expiresAt > nowMs);
+              const voteOnPeer = isBot
+                ? null
+                : kickVotes.find((v) => v.targetId === p.id && v.expiresAt > nowMs);
               const myVotedKick = Boolean(voteOnPeer?.yesIds?.includes(myId));
               const voteRatio = voteOnPeer
                 ? Math.max(0, (voteOnPeer.expiresAt - nowMs) / LIMITS.VOTE_WINDOW_MS)
@@ -226,10 +236,15 @@ export function VoicePlayersMenu({
                     >
                       {shortName(p.name)}
                     </span>
+                    {isBot && (
+                      <span className="shrink-0 text-[9px] font-semibold tracking-wide uppercase text-white/40">
+                        BOT
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
-                    {voiceCall && (
+                    {!isBot && voiceCall && (
                       <button
                         type="button"
                         disabled={peerLocked}
@@ -277,7 +292,7 @@ export function VoicePlayersMenu({
                       </button>
                     )}
 
-                    {!isBotMatch && (
+                    {!isBot && !isBotMatch && (
                       <button
                         type="button"
                         aria-label={`Kick ${p.name}`}

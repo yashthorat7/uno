@@ -101,6 +101,11 @@ export function createVoteManager({ onVoteState, onKickPassed, onPenaltyPassed }
     return Math.max(2, Math.ceil(totalActive * LIMITS.VOTE_THRESHOLD));
   }
 
+  function getHumanActiveIds(room, activeIds) {
+    const botIds = new Set((room?.seats || []).filter((s) => s.isBot).map((s) => s.id));
+    return activeIds.filter((id) => !botIds.has(id));
+  }
+
   function startVote(room, initiatorId, targetId, rawKind = 'kick') {
     if (!room || room.status !== 'playing' || !room.match) return { error: 'Not in match' };
     if (initiatorId === targetId) return { error: 'Cannot kick self' };
@@ -110,10 +115,16 @@ export function createVoteManager({ onVoteState, onKickPassed, onPenaltyPassed }
       return { error: 'Penalty vote disabled' };
     }
 
+    const initiator = room.seats.find((s) => s.id === initiatorId);
+    if (initiator?.isBot) return { error: 'Cannot vote' };
+
     const activeIds = room.match.getActivePlayerIds();
     if (!activeIds.includes(initiatorId) || !activeIds.includes(targetId)) {
       return { error: 'Player not active' };
     }
+
+    const target = room.seats.find((s) => s.id === targetId);
+    if (kind === 'kick' && target?.isBot) return { error: 'Cannot kick bot' };
 
     const key = voteKey(kind, targetId);
     const roomVotes = getRoomVotes(room.code);
@@ -137,8 +148,8 @@ export function createVoteManager({ onVoteState, onKickPassed, onPenaltyPassed }
       if (Date.now() < cdUntil) return { error: 'Target on cooldown' };
     }
 
-    const target = room.seats.find((s) => s.id === targetId);
-    const totalActive = activeIds.length;
+    const humanActiveIds = getHumanActiveIds(room, activeIds);
+    const totalActive = kind === 'kick' ? humanActiveIds.length : activeIds.length;
     const needed = computeNeeded(kind, totalActive);
 
     const vote = {
@@ -183,6 +194,9 @@ export function createVoteManager({ onVoteState, onKickPassed, onPenaltyPassed }
     const found = findVoteEntry(room.code, targetId, rawKind);
     if (!found) return { error: 'No active vote' };
     const { key, vote } = found;
+
+    const voter = room.seats.find((s) => s.id === voterId);
+    if (voter?.isBot) return { error: 'Cannot vote' };
 
     const activeIds = room.match ? room.match.getActivePlayerIds() : [];
     if (!activeIds.includes(voterId) || voterId === vote.targetId) {

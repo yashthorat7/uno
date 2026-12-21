@@ -170,7 +170,7 @@ export function createSeat({
     ready: Boolean(ready),
     isHost: Boolean(isHost),
     ...(hostMuted ? { hostMuted: true } : {}),
-    ...(isBot ? { isBot: true } : {}),
+    isBot: Boolean(isBot),
     avatarConfig: sanitizeAvatarConfig(avatarConfig)
   };
 }
@@ -184,10 +184,11 @@ export function serializeSeat(seat) {
     isHost: seat.isHost,
     connected: seat.connected !== false,
     ...(seat.hostMuted ? { hostMuted: true } : {}),
+    isBot: Boolean(seat.isBot),
     avatarConfig: seat.avatarConfig
   };
 }
 
 export function findNextHostSeat(seats) {
-  return seats.find((s) => s.connected !== false) || seats[0] || null;
+  return seats.find((s) => !s.isBot && s.connected !== false) || seats.find((s) => s.connected !== false) || seats[0] || null;
 }

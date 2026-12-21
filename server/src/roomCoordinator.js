@@ -81,21 +81,26 @@ export function createRoomCoordinator({
     }
 
     if (result.winnerRank && result.actorId && room.matchId && !result.over) {
-      const winnerId = result.actorId;
-      const rank = result.winnerRank;
-      const mId = room.matchId;
-      telemetry.runSafe(() =>
-        telemetry.recordPlayerMatchFinish?.({
-          matchId: mId,
-          playerId: winnerId,
-          outcome: rank === 1 ? 'won' : 'lost',
-          rank,
-          won: rank === 1
-        })
-      );
+      const actorSeat = room.seats.find((s) => s.id === result.actorId);
+      if (!actorSeat?.isBot) {
+        const winnerId = result.actorId;
+        const rank = result.winnerRank;
+        const mId = room.matchId;
+        telemetry.runSafe(() =>
+          telemetry.recordPlayerMatchFinish?.({
+            matchId: mId,
+            playerId: winnerId,
+            outcome: rank === 1 ? 'won' : 'lost',
+            rank,
+            won: rank === 1
+          })
+        );
+      }
     }
 
     if (result.over && result.podium?.length) {
+      room.botRunner?.dispose?.();
+      room.botRunner = null;
       io.to(room.code).emit(EVENTS.GAME_OVER, { podium: result.podium });
       getVoteManager?.()?.clearRoom(room.code);
       roomManager.touchRoomActivity?.(room.code);
@@ -106,10 +111,14 @@ export function createRoomCoordinator({
         const durationSeconds = room.matchStartedAt
           ? Math.max(0, Math.round((Date.now() - room.matchStartedAt) / 1000))
           : null;
+        const botIds = new Set(room.seats.filter((s) => s.isBot).map((s) => s.id));
         const winners = result.podium
-          .filter((p) => p?.id && p?.name)
+          .filter((p) => p?.id && p?.name && !botIds.has(p.id))
           .map((p) => ({ id: p.id, name: p.name, rank: p.rank }));
-        const actorMeta = result.actorId ? room.seatMeta?.get(result.actorId) || {} : {};
+        const actorMeta =
+          result.actorId && !botIds.has(result.actorId)
+            ? room.seatMeta?.get(result.actorId) || {}
+            : {};
         telemetry.runSafe(() =>
           telemetry.recordMatchEnd({
             matchId,
@@ -117,14 +126,17 @@ export function createRoomCoordinator({
             durationSeconds,
             endReason: 'podium',
             winners,
-            actor: result.actorId
-              ? { id: result.actorId, name: result.actorName || winners[0]?.name || null }
-              : null,
+            actor:
+              result.actorId && !botIds.has(result.actorId)
+                ? { id: result.actorId, name: result.actorName || winners[0]?.name || null }
+                : null,
             meta: actorMeta
           })
         );
       }
       broadcastRecentRooms();
+    } else {
+      room.botRunner?.onAction?.(result);
     }
   }
 
@@ -153,6 +165,8 @@ export function createRoomCoordinator({
         })
       );
     }
+    room?.botRunner?.dispose?.();
+    if (room) room.botRunner = null;
     (prevMatch || room?.match)?.dispose?.();
     getVoteManager?.()?.clearRoom(room.code);
     voiceRegistry.clearRoom(room.code);
@@ -165,6 +179,8 @@ export function createRoomCoordinator({
         endReason: reason === 'match_finished' ? 'podium' : reason
       });
     } else {
+      room?.botRunner?.dispose?.();
+      if (room) room.botRunner = null;
       getVoteManager?.()?.clearRoom(room.code);
       voiceRegistry.clearRoom(room.code);
     }

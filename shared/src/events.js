@@ -6,6 +6,8 @@ export const CLIENT = Object.freeze({
   ROOM_UPDATE_PROFILE: 'room:update_profile',
   ROOM_REORDER_SEATS: 'room:reorder_seats',
   ROOM_SHUFFLE_SEATS: 'room:shuffle_seats',
+  ROOM_ADD_BOT: 'room:add_bot',
+  ROOM_REMOVE_BOT: 'room:remove_bot',
   ROOM_KICK: 'room:kick',
   ROOM_SET_READY: 'room:set_ready',
   ROOM_START: 'room:start',
