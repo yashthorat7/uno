@@ -32,6 +32,7 @@ const VOICE_JOIN_RETRY_MS = 1000;
 const MIC_RETRY_BASE_MS = 2000;
 const MIC_RETRY_MAX_MS = 15_000;
 const NO_INPUT_TX_STALL_CHECKS = 2;
+const VOICE_RESET_ACK_TIMEOUT_MS = 1500;
 
 let joinSeq = 0;
 let pendingLeaveTimer = null;
@@ -119,6 +120,37 @@ function trackTxNoInput(connectedPeerIds, hasMic, txActive) {
   }
 }
 
+function emitVoiceReset(targetId, { relayOnly = false } = {}) {
+  if (!targetId) return;
+  if (!activeRoomCode || !isSocketLive()) {
+    mesh.flushPeerSignals?.(targetId);
+    return;
+  }
+  mesh.holdPeerSignals?.(targetId);
+  let settled = false;
+  const timer = setTimeout(() => {
+    if (settled) return;
+    settled = true;
+    if (!activeRoomCode) return;
+    mesh.flushPeerSignals?.(targetId);
+  }, VOICE_RESET_ACK_TIMEOUT_MS);
+  timer.unref?.();
+  emitSocket(
+    EVENTS.VOICE_RESET,
+    { targetId, ...(relayOnly ? { relayOnly: true } : {}) },
+    (res) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (!activeRoomCode) return;
+      if (res?.ok && Number.isFinite(res.pairGen)) {
+        mesh.setPeerPairGen(targetId, res.pairGen);
+      }
+      mesh.flushPeerSignals?.(targetId);
+    }
+  );
+}
+
 const mesh = createPeerMesh({
   emitSignal: (targetId, payload) => {
     if (!isSocketLive()) return false;
@@ -129,11 +161,7 @@ const mesh = createPeerMesh({
   isPeerHostMuted: (peerId) => Boolean(useRoomStore.getState().voice.hostMutedIds?.[peerId]),
   onPeerStateChange: () => healthMonitor.publishStates(),
   onPeerRebuild: (peerId, opts) => {
-    if (!activeRoomCode || !peerId || !isSocketLive()) return;
-    emitSocket(EVENTS.VOICE_RESET, {
-      targetId: peerId,
-      ...(opts?.relayOnly ? { relayOnly: true } : {})
-    });
+    emitVoiceReset(peerId, opts);
   }
 });
 
@@ -141,13 +169,13 @@ function shouldExpectAudioFromPeer(peerId) {
   const { speakerMuted, mutedPeers, hostMutedIds, hubStates } = useRoomStore.getState().voice;
   if (speakerMuted || mutedPeers?.[peerId] || hostMutedIds?.[peerId]) return false;
   const hub = hubStates?.[peerId];
-  if (!hub) return true;
-  if (hub.muted) return false;
+  if (!hub || hub.muted) return false;
   if (
     hub.micState === VOICE_MIC_STATES.MUTED ||
     hub.micState === VOICE_MIC_STATES.HOST_MUTED ||
     hub.micState === VOICE_MIC_STATES.DENIED ||
     hub.micState === VOICE_MIC_STATES.NOT_FOUND ||
+    hub.micState === VOICE_MIC_STATES.NO_INPUT ||
     hub.micState === VOICE_MIC_STATES.UNAVAILABLE
   ) {
     return false;
@@ -180,11 +208,7 @@ const healthMonitor = createPeerHealthMonitor({
     });
   },
   onEmitReset: (targetId, opts) => {
-    if (!activeRoomCode || !targetId || !isSocketLive()) return;
-    emitSocket(EVENTS.VOICE_RESET, {
-      targetId,
-      ...(opts?.relayOnly ? { relayOnly: true } : {})
-    });
+    emitVoiceReset(targetId, opts);
   },
   onEnsureAudioPlaying: (peerId, entry) => {
     const { speakerMuted, mutedPeers, hostMutedIds } = useRoomStore.getState().voice;
@@ -249,6 +273,34 @@ function clearVoiceJoinRetryTimer() {
   }
 }
 
+function applyIceServersUpdate(rawIceServers) {
+  const prevHadTurn = hasTurnInServers(iceConfig?.iceServers || []);
+  if (!activeRoomCode || !Array.isArray(rawIceServers) || rawIceServers.length === 0) {
+    return { updated: false, hasTurn: prevHadTurn };
+  }
+  const nextHasTurn = hasTurnInServers(rawIceServers);
+  // never downgrade working turn config to stun-only on a transient refresh failure
+  if (prevHadTurn && !nextHasTurn) {
+    return { updated: false, hasTurn: true };
+  }
+  cachedIceServers = rawIceServers;
+  iceConfig = { iceServers: rawIceServers };
+  useRoomStore.getState().setVoiceState({ hasTurn: nextHasTurn });
+  for (const [peerId, entry] of mesh.peers) {
+    try {
+      entry.pc.setConfiguration?.(
+        entry.isRelayOnly ? { ...iceConfig, iceTransportPolicy: 'relay' } : iceConfig
+      );
+    } catch {
+      // ignore browsers rejecting live ice server updates
+    }
+    if (!prevHadTurn && nextHasTurn && derivePeerStatus(entry) !== 'connected') {
+      void mesh.restartPeerIce(peerId, { offererOnly: true });
+    }
+  }
+  return { updated: true, hasTurn: nextHasTurn };
+}
+
 function scheduleIceRefresh(hasTurn) {
   clearIceRefreshTimer();
   if (!activeRoomCode) return;
@@ -262,31 +314,16 @@ function scheduleIceRefresh(hasTurn) {
     if (!activeRoomCode) return;
     const prevHadTurn = hasTurnInServers(iceConfig?.iceServers || []);
     const servers = await fetchIceServers();
-    if (!activeRoomCode || !Array.isArray(servers) || servers.length === 0) {
-      scheduleIceRefresh(prevHadTurn);
-      return;
-    }
-    const nextHasTurn = hasTurnInServers(servers);
-    // never downgrade working turn config to stun-only on a transient refresh failure
-    if (prevHadTurn && !nextHasTurn) {
-      turnRetryAttempts += 1;
-      scheduleIceRefresh(true);
+    if (!activeRoomCode) return;
+    const { updated, hasTurn: nextHasTurn } = applyIceServersUpdate(servers);
+    if (!updated) {
+      if (prevHadTurn && Array.isArray(servers) && servers.length > 0) {
+        turnRetryAttempts += 1;
+      }
+      scheduleIceRefresh(nextHasTurn);
       return;
     }
     turnRetryAttempts = nextHasTurn ? 0 : turnRetryAttempts + 1;
-    cachedIceServers = servers;
-    iceConfig = { iceServers: servers };
-    useRoomStore.getState().setVoiceState({ hasTurn: nextHasTurn });
-    for (const [peerId, entry] of mesh.peers) {
-      try {
-        entry.pc.setConfiguration?.(iceConfig);
-      } catch {
-        // ignore browsers rejecting live ice server updates
-      }
-      if (!prevHadTurn && nextHasTurn && derivePeerStatus(entry) !== 'connected') {
-        void mesh.restartPeerIce(peerId);
-      }
-    }
     scheduleIceRefresh(nextHasTurn);
   }, delay);
   iceRefreshTimer.unref?.();
@@ -766,11 +803,12 @@ export function reconnectPeer(peerId) {
     healthMonitor.runCheck();
     return true;
   }
+  const existing = mesh.peers.get(peerId);
   const hasTurn = hasTurnInServers(iceConfig?.iceServers || []);
-  mesh.rebuildPeer(peerId, { force: true, relayOnly: hasTurn });
-  if (isSocketLive()) {
-    emitSocket(EVENTS.VOICE_RESET, { targetId: peerId, ...(hasTurn ? { relayOnly: true } : {}) });
-  }
+  const relayOnly = hasTurn && !existing?.isRelayOnly;
+  if (isSocketLive()) mesh.holdPeerSignals?.(peerId);
+  mesh.rebuildPeer(peerId, { force: true, relayOnly });
+  emitVoiceReset(peerId, { relayOnly });
   healthMonitor.publishStates();
   return true;
 }
@@ -828,24 +866,8 @@ export async function joinVoiceRoom({ roomCode, playerId }) {
   const micPromise = requestMicStream(initialMuted);
   void fetchIceServers().then((rawIceServers) => {
     if (seq !== joinSeq || activeRoomCode !== roomCode) return;
-    if (!Array.isArray(rawIceServers) || rawIceServers.length === 0) return;
-    const prevHadTurn = hasTurnInServers(iceConfig?.iceServers || []);
-    const nextHasTurn = hasTurnInServers(rawIceServers);
-    if (prevHadTurn && !nextHasTurn) return;
-    cachedIceServers = rawIceServers;
-    iceConfig = { iceServers: rawIceServers };
-    useRoomStore.getState().setVoiceState({ hasTurn: nextHasTurn });
-    for (const [peerId, entry] of mesh.peers) {
-      try {
-        entry.pc.setConfiguration?.(iceConfig);
-      } catch {
-        // ignore browsers rejecting live ice server updates
-      }
-      if (!prevHadTurn && nextHasTurn && derivePeerStatus(entry) !== 'connected') {
-        void mesh.restartPeerIce(peerId);
-      }
-    }
-    scheduleIceRefresh(nextHasTurn);
+    const { updated, hasTurn: nextHasTurn } = applyIceServersUpdate(rawIceServers);
+    if (updated) scheduleIceRefresh(nextHasTurn);
   });
 
   const mic = await micPromise;

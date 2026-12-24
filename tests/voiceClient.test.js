@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EVENTS } from '@uno/shared';
 
-const { handlers, emitted, mockSocket } = vi.hoisted(() => {
+const { handlers, emitted, emitAckHooks, mockSocket } = vi.hoisted(() => {
   const handlersMap = new Map();
   const emittedList = [];
+  const ackHooks = { onEmit: null };
   const sock = {
     on(event, fn) {
       if (!handlersMap.has(event)) handlersMap.set(event, new Set());
@@ -16,7 +17,7 @@ const { handlers, emitted, mockSocket } = vi.hoisted(() => {
       await Promise.all(Array.from(handlersMap.get(event) || []).map((fn) => fn(payload)));
     }
   };
-  return { handlers: handlersMap, emitted: emittedList, mockSocket: sock };
+  return { handlers: handlersMap, emitted: emittedList, emitAckHooks: ackHooks, mockSocket: sock };
 });
 
 vi.mock('@/net/api.js', () => ({
@@ -25,8 +26,9 @@ vi.mock('@/net/api.js', () => ({
 
 vi.mock('@/net/socket.js', () => ({
   getSocket: () => mockSocket,
-  emitSocket: (event, payload) => {
-    emitted.push({ event, payload });
+  emitSocket: (event, payload, ack) => {
+    emitted.push({ event, payload, ack });
+    if (emitAckHooks.onEmit) emitAckHooks.onEmit(event, payload, ack);
     return true;
   }
 }));
@@ -36,6 +38,7 @@ import {
   leaveVoiceRoom,
   reconnectPeer,
   retryVoiceMic,
+  runVoiceHealthCheckNow,
   setVoiceMuted
 } from '../client/src/net/voiceClient.js';
 import { useRoomStore } from '../client/src/store/useRoomStore.js';
@@ -105,6 +108,7 @@ describe('voiceClient P2P WebRTC', () => {
 
   beforeEach(() => {
     emitted.length = 0;
+    emitAckHooks.onEmit = null;
     handlers.clear();
     useRoomStore.getState().clearCurrentRoom();
     pcControl = createFakePeerClass();
@@ -568,5 +572,301 @@ describe('voiceClient P2P WebRTC', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('preserves relay policy on background TURN refresh and avoids answerer glare on upgrade', async () => {
+    const { fetchIceServers } = await import('@/net/api.js');
+    let resolveIce;
+    fetchIceServers.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveIce = resolve;
+        })
+    );
+
+    const joinPromise = joinVoiceRoom({ roomCode: 'ICE01', playerId: 'u_z' });
+    await mockSocket.trigger(EVENTS.VOICE_PEERS, {
+      peers: ['u_a', 'u_z'],
+      epochs: { u_a: 1, u_z: 1 }
+    });
+    const ansPc = pcControl.instances.at(-1);
+    const ansConfigs = [];
+    ansPc.setConfiguration = vi.fn((cfg) => ansConfigs.push(cfg));
+    ansPc.restartIce = vi.fn();
+    ansPc.signalingState = 'stable';
+    ansPc.createOffer = vi.fn(async () => ({ type: 'offer', sdp: 'v=0' }));
+
+    resolveIce([
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'turns:relay.example.com:443?transport=tcp', username: 'u', credential: 'c' }
+    ]);
+    await joinPromise;
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(ansConfigs.at(-1)?.iceServers?.some((s) => String(s.urls).startsWith('turns:'))).toBe(
+      true
+    );
+    expect(ansPc.createOffer).not.toHaveBeenCalled();
+    expect(ansPc.restartIce).not.toHaveBeenCalled();
+
+    await leaveVoiceRoom({ immediate: true });
+
+    vi.useFakeTimers();
+    try {
+      fetchIceServers.mockResolvedValueOnce([
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'turns:relay.example.com:443?transport=tcp', username: 'u', credential: 'c' }
+      ]);
+      await joinVoiceRoom({ roomCode: 'ICE02', playerId: 'u_a' });
+      await vi.advanceTimersByTimeAsync(0);
+      await mockSocket.trigger(EVENTS.VOICE_PEERS, {
+        peers: ['u_a', 'u_b'],
+        epochs: { u_a: 1, u_b: 1 }
+      });
+      expect(reconnectPeer('u_b')).toBe(true);
+      const relayPc = pcControl.instances.at(-1);
+      relayPc.iceConnectionState = 'connected';
+      relayPc.connectionState = 'connected';
+      const relayConfigs = [];
+      relayPc.setConfiguration = vi.fn((cfg) => relayConfigs.push(cfg));
+      relayPc.restartIce = vi.fn();
+
+      fetchIceServers.mockResolvedValueOnce([
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'turns:relay2.example.com:443?transport=tcp', username: 'u2', credential: 'c2' }
+      ]);
+      await vi.advanceTimersByTimeAsync(8 * 60_000);
+
+      expect(relayConfigs.at(-1)?.iceTransportPolicy).toBe('relay');
+      expect(
+        relayConfigs.at(-1)?.iceServers?.some((s) => String(s.urls).includes('relay2.example.com'))
+      ).toBe(true);
+      expect(relayPc.restartIce).not.toHaveBeenCalled();
+    } finally {
+      await leaveVoiceRoom({ immediate: true });
+      vi.useRealTimers();
+    }
+  });
+
+  it('holds rebuilt offer and ICE candidates until VOICE_RESET ack stamps pairGen and toggles relayOnly', async () => {
+    const { fetchIceServers } = await import('@/net/api.js');
+    fetchIceServers.mockResolvedValueOnce([
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'turns:relay.example.com:443?transport=tcp', username: 'u', credential: 'c' }
+    ]);
+
+    await joinVoiceRoom({ roomCode: 'RST01', playerId: 'u_a' });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    await mockSocket.trigger(EVENTS.VOICE_PEERS, {
+      peers: ['u_a', 'u_b'],
+      epochs: { u_a: 1, u_b: 1 }
+    });
+    await mockSocket.trigger(EVENTS.VOICE_RESET, {
+      senderId: 'u_b',
+      reason: 'audit',
+      pairGen: 3,
+      relayOnly: false
+    });
+
+    emitted.length = 0;
+    let resetAck = null;
+    emitAckHooks.onEmit = (event, payload, ack) => {
+      if (event === EVENTS.VOICE_RESET) resetAck = ack;
+    };
+
+    expect(reconnectPeer('u_b')).toBe(true);
+    const relayPc = pcControl.instances.at(-1);
+    expect(relayPc.config?.iceTransportPolicy).toBe('relay');
+    relayPc.onicecandidate?.({ candidate: { candidate: 'cand:rebuilt', sdpMid: '0' } });
+    await new Promise((r) => setTimeout(r, 10));
+
+    // nothing leaks with stale pairGen while waiting for reset ack
+    expect(emitted.filter((e) => e.event === EVENTS.VOICE_SIGNAL)).toHaveLength(0);
+    expect(typeof resetAck).toBe('function');
+
+    resetAck({ ok: true, pairGen: 4 });
+    const flushed = emitted.filter((e) => e.event === EVENTS.VOICE_SIGNAL);
+    expect(flushed.some((e) => e.payload?.description?.type === 'offer')).toBe(true);
+    expect(flushed.some((e) => e.payload?.candidate?.candidate === 'cand:rebuilt')).toBe(true);
+    expect(flushed.every((e) => e.payload?.pairGen === 4)).toBe(true);
+
+    // second reconnect from relayOnly flips back to direct/STUN
+    emitted.length = 0;
+    resetAck = null;
+    expect(reconnectPeer('u_b')).toBe(true);
+    const directPc = pcControl.instances.at(-1);
+    expect(directPc.config?.iceTransportPolicy).toBeUndefined();
+    const secondReset = emitted.find((e) => e.event === EVENTS.VOICE_RESET);
+    expect(secondReset?.payload?.relayOnly).toBeUndefined();
+    resetAck?.({ ok: true, pairGen: 5 });
+  });
+
+  it('clears peerStats and rxRecoveryAt on entry swap and guards counter resets', async () => {
+    vi.useFakeTimers();
+    try {
+      const { createPeerHealthMonitor } = await import('../client/src/net/voice/peerHealth.js');
+      const restartPeerIce = vi.fn();
+      const rebuildPeer = vi.fn();
+      const statsEvents = [];
+      const flush = async () => {
+        for (let i = 0; i < 6; i += 1) await Promise.resolve();
+      };
+
+      const oldEntry = {
+        recoveryAttempts: 0,
+        lastRecoveryAt: 0,
+        pc: {
+          iceConnectionState: 'connected',
+          connectionState: 'connected',
+          getTransceivers: () => [],
+          getStats: vi.fn(
+            async () =>
+              new Map([
+                ['in', { type: 'inbound-rtp', kind: 'audio', bytesReceived: 5000 }],
+                ['out', { type: 'outbound-rtp', kind: 'audio', bytesSent: 4000 }]
+              ])
+          )
+        }
+      };
+
+      let newRx = 50;
+      let newTx = 40;
+      const newEntry = {
+        recoveryAttempts: 0,
+        lastRecoveryAt: 0,
+        pc: {
+          iceConnectionState: 'connected',
+          connectionState: 'connected',
+          getTransceivers: () => [],
+          getStats: vi.fn(
+            async () =>
+              new Map([
+                ['in', { type: 'inbound-rtp', kind: 'audio', bytesReceived: newRx }],
+                ['out', { type: 'outbound-rtp', kind: 'audio', bytesSent: newTx }]
+              ])
+          )
+        }
+      };
+
+      const mesh = {
+        peers: new Map([['u_b', oldEntry]]),
+        hasTurnConfigured: () => true,
+        attachLocalTrackToPeers: vi.fn(),
+        restartPeerIce,
+        rebuildPeer
+      };
+
+      const monitor = createPeerHealthMonitor({
+        mesh,
+        getLocalAudioTrack: () => ({ kind: 'audio' }),
+        getLocalStream: () => ({}),
+        isHostMutedSelf: () => false,
+        isMutedSelf: () => false,
+        shouldExpectAudioFromPeer: () => true,
+        onEmitHeartbeat: () => {},
+        onEmitReset: () => {},
+        onEnsureAudioPlaying: () => {},
+        onStatesChange: () => {},
+        onStatsUpdate: (peerId, parsed) => statsEvents.push({ peerId, ...parsed })
+      });
+
+      // stall old PC (5000 active -> 0 delta x2) so rxRecoveryAt gets populated
+      monitor.runCheck();
+      await flush();
+      monitor.runCheck();
+      await flush();
+      monitor.runCheck();
+      await flush();
+      monitor.runCheck();
+      await flush();
+      expect(restartPeerIce).toHaveBeenCalledTimes(1);
+
+      // swap to rebuilt PC with much lower counters -> clean baseline, no false txActive:false
+      restartPeerIce.mockClear();
+      statsEvents.length = 0;
+      mesh.peers.set('u_b', newEntry);
+      monitor.runCheck();
+      await flush();
+      expect(statsEvents.at(-1)).toMatchObject({
+        peerId: 'u_b',
+        rxActive: true,
+        txActive: true,
+        rxStalled: false,
+        zeroRxTicks: 0
+      });
+      expect(restartPeerIce).not.toHaveBeenCalled();
+      expect(rebuildPeer).not.toHaveBeenCalled();
+
+      // counter reset on same entry resets zeroRxTicks instead of stalling from stale count
+      newRx = 0;
+      newTx = 0;
+      monitor.runCheck();
+      await flush();
+      expect(statsEvents.at(-1)).toMatchObject({
+        peerId: 'u_b',
+        rxActive: false,
+        zeroRxTicks: 1,
+        rxStalled: false
+      });
+
+      // second zero-rx tick triggers immediately because old rxRecoveryAt was cleared on swap
+      monitor.runCheck();
+      await flush();
+      monitor.runCheck();
+      expect(restartPeerIce).toHaveBeenCalledTimes(1);
+
+      monitor.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('skips rxStalled recovery when peer hub state is missing or no_input', async () => {
+    const flush = async () => {
+      for (let i = 0; i < 6; i += 1) await Promise.resolve();
+    };
+
+    await joinVoiceRoom({ roomCode: 'HUB01', playerId: 'u_a' });
+    await mockSocket.trigger(EVENTS.VOICE_PEERS, {
+      peers: ['u_a', 'u_b'],
+      epochs: { u_a: 1, u_b: 1 }
+    });
+    const pc = pcControl.instances[0];
+    pc.iceConnectionState = 'connected';
+    pc.connectionState = 'connected';
+    pc.getStats = vi.fn(
+      async () => new Map([['in', { type: 'inbound-rtp', kind: 'audio', bytesReceived: 0 }]])
+    );
+    pc.restartIce = vi.fn();
+    await flush();
+    emitted.length = 0;
+
+    const runThree = async () => {
+      for (let i = 0; i < 3; i += 1) {
+        runVoiceHealthCheckNow();
+        await flush();
+      }
+    };
+
+    await runThree();
+    expect(pc.restartIce).not.toHaveBeenCalled();
+
+    useRoomStore.getState().setVoiceState({
+      hubStates: { u_b: { micState: 'no_input', muted: false } }
+    });
+    await runThree();
+    expect(pc.restartIce).not.toHaveBeenCalled();
+    expect(emitted.some((e) => e.event === EVENTS.VOICE_RESET)).toBe(false);
+
+    useRoomStore.getState().setVoiceState({
+      hubStates: { u_b: { micState: 'active', muted: false } }
+    });
+    await runThree();
+    expect(emitted.some((e) => e.event === EVENTS.VOICE_RESET && e.payload?.targetId === 'u_b')).toBe(
+      true
+    );
+    expect(pc.closed).toBe(true);
   });
 });

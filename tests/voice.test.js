@@ -31,9 +31,22 @@ describe('voice room registry & server monitor', () => {
     registry.join('ABCD1', 'u_a', { socketId: 's2', now: 2000 });
     expect(registry.getPeersWithEpochs('ABCD1').epochs.u_a).toBe(epochA1);
 
-    // new socketId (reconnect) bumps epoch cleanly
+    // new socketId (reconnect) bumps epoch cleanly and clears pairGens for that player only
+    registry.join('ABCD1', 'u_c', { socketId: 's3', now: 1000 });
+    expect(registry.bumpPairGen('ABCD1', 'u_a', 'u_b')).toBe(1);
+    expect(registry.bumpPairGen('ABCD1', 'u_b', 'u_c')).toBe(1);
     registry.join('ABCD1', 'u_a', { socketId: 's2_new', now: 3000 });
     expect(registry.getPeersWithEpochs('ABCD1').epochs.u_a).toBeGreaterThan(epochA1);
+    expect(registry.getPairGen('ABCD1', 'u_a', 'u_b')).toBe(0);
+    expect(registry.getPairGen('ABCD1', 'u_b', 'u_c')).toBe(1);
+    registry.leave('ABCD1', 'u_c');
+
+    // stale active heartbeat cannot clear host_muted
+    registry.setHostMuted('ABCD1', 'u_b', true);
+    registry.recordHeartbeat('ABCD1', 'u_b', { hasMic: true, muted: false, micState: 'active' }, 3100);
+    expect(registry.getRoomVoiceState('ABCD1').states.u_b.micState).toBe('host_muted');
+    registry.setHostMuted('ABCD1', 'u_b', false);
+    expect(registry.getRoomVoiceState('ABCD1').states.u_b.micState).toBe('active');
 
     // 4s audit detects missing peer connection in heartbeats and prunes absent seats
     registry.recordHeartbeat('ABCD1', 'u_a', { connectedPeerIds: [] }, 7500);
@@ -160,6 +173,16 @@ describe('voice room registry & server monitor', () => {
     );
     expect(sigAcks[0]).toEqual({ ok: false, reason: 'peer_offline' });
 
+    const resetAcks = [];
+    s1.trigger(EVENTS.VOICE_RESET, { targetId: 'u_offline' }, (res) => resetAcks.push(res));
+    expect(resetAcks[0]).toEqual({ ok: false });
+    s1.trigger(EVENTS.VOICE_RESET, { targetId: 'u2', relayOnly: true }, (res) => resetAcks.push(res));
+    const directReset = s2.received
+      .filter((m) => m.ev === EVENTS.VOICE_RESET && m.payload.senderId === 'u1')
+      .at(-1);
+    expect(resetAcks[1]).toEqual({ ok: true, pairGen: directReset?.payload.pairGen });
+    expect(directReset?.payload.relayOnly).toBe(true);
+
     // 12s grace: no reset before grace expires, then server emits audit reset to offerer (u1) only
     vi.advanceTimersByTime(LIMITS.VOICE_MONITOR_MS + 100);
     s1.trigger(EVENTS.VOICE_HEARTBEAT, { connectedPeerIds: ['u2'], hasMic: true });
@@ -181,6 +204,7 @@ describe('voice room registry & server monitor', () => {
     expect(auditReset1).toBeTruthy();
     expect(typeof auditReset1.payload.pairGen).toBe('number');
     expect(auditReset1.payload.pairGen).toBeGreaterThanOrEqual(1);
+    expect(Boolean(auditReset1.payload.relayOnly)).toBe(false);
     expect(
       s3.received.some((m) => m.ev === EVENTS.VOICE_RESET && m.payload.senderId === 'u1')
     ).toBe(false);
@@ -207,6 +231,18 @@ describe('voice room registry & server monitor', () => {
       .at(-1);
     expect(auditReset2.payload.pairGen).toBeGreaterThan(auditReset1.payload.pairGen);
     expect(auditReset2.payload.relayOnly).toBe(true);
+
+    // third missing-pair audit falls back to direct/stun
+    vi.advanceTimersByTime(16_000);
+    s1.trigger(EVENTS.VOICE_HEARTBEAT, { connectedPeerIds: ['u2'], hasMic: true, micState: 'active' });
+    s3.trigger(EVENTS.VOICE_HEARTBEAT, { connectedPeerIds: ['u2'], hasMic: true, micState: 'no_input' });
+    vi.advanceTimersByTime(LIMITS.VOICE_MONITOR_MS);
+
+    const auditReset3 = s1.received
+      .filter((m) => m.ev === EVENTS.VOICE_RESET && m.payload.senderId === 'u3')
+      .at(-1);
+    expect(auditReset3.payload.pairGen).toBeGreaterThan(auditReset2.payload.pairGen);
+    expect(Boolean(auditReset3.payload.relayOnly)).toBe(false);
 
     const latestVoiceState = roomEvents
       .filter((e) => e.target === room.code && e.ev === EVENTS.VOICE_STATE)

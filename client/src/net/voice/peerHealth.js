@@ -72,12 +72,17 @@ function parsePeerStats(stats, entry, prev) {
     }
   }
 
-  const hasPrev = Boolean(prev);
+  const hasPrev = Boolean(
+    prev &&
+      prev.entry === entry &&
+      bytesReceived >= prev.bytesReceived &&
+      bytesSent >= prev.bytesSent
+  );
   const rxDelta = hasPrev ? bytesReceived - prev.bytesReceived : 0;
   const txDelta = hasPrev ? bytesSent - prev.bytesSent : 0;
   const rxActive = hasPrev ? rxDelta > 0 : bytesReceived > 0;
   const txActive = hasPrev ? txDelta > 0 : bytesSent > 0;
-  const zeroRxTicks = rxActive ? 0 : (prev?.zeroRxTicks || 0) + 1;
+  const zeroRxTicks = rxActive ? 0 : (hasPrev ? prev.zeroRxTicks || 0 : 0) + 1;
 
   return {
     bytesReceived,
@@ -132,7 +137,8 @@ export function createPeerHealthMonitor({
 
     for (const peerId of connectedPeerIds) {
       const entry = mesh.peers.get(peerId);
-      const st = peerStats.get(peerId);
+      const rawSt = peerStats.get(peerId);
+      const st = rawSt?.entry === entry ? rawSt : null;
       if (entry?.isRelayOnly || st?.transport === 'relay') anyRelay = true;
       if (!st) continue;
       if (st.sampled) anySampled = true;
@@ -166,8 +172,13 @@ export function createPeerHealthMonitor({
         if (!stats || typeof stats.values !== 'function' || mesh.peers.get(peerId) !== entry) {
           return;
         }
+        const existingStats = peerStats.get(peerId);
+        if (existingStats && existingStats.entry !== entry) {
+          peerStats.delete(peerId);
+          rxRecoveryAt.delete(peerId);
+        }
         const parsed = parsePeerStats(stats, entry, peerStats.get(peerId));
-        peerStats.set(peerId, parsed);
+        peerStats.set(peerId, { entry, ...parsed });
         onStatsUpdate?.(peerId, parsed);
       })
       .catch(() => {
@@ -187,8 +198,8 @@ export function createPeerHealthMonitor({
     const connectedPeerIds = [];
     let needsTrackAttach = false;
 
-    for (const peerId of Array.from(peerStats.keys())) {
-      if (!mesh.peers.has(peerId)) {
+    for (const [peerId, st] of Array.from(peerStats.entries())) {
+      if (mesh.peers.get(peerId) !== st.entry) {
         peerStats.delete(peerId);
         rxRecoveryAt.delete(peerId);
       }
@@ -214,6 +225,7 @@ export function createPeerHealthMonitor({
             rxRecoveryAt.set(peerId, now);
             entry.lastRecoveryAt = now;
             if (st.zeroRxTicks >= RX_RELAY_REBUILD_TICKS && canTurn) {
+              mesh.holdPeerSignals?.(peerId);
               mesh.rebuildPeer(peerId, { force: true, relayOnly: true });
               onEmitReset?.(peerId, { relayOnly: true });
             } else {
@@ -255,9 +267,12 @@ export function createPeerHealthMonitor({
       entry.lastRecoveryAt = now;
 
       if (ice === 'closed' || conn === 'closed' || entry.recoveryAttempts >= REBUILD_THRESHOLD) {
-        mesh.rebuildPeer(peerId, { force: true });
-        onEmitReset?.(peerId, { relayOnly: false });
-      } else if (entry.recoveryAttempts === 2 && canTurn) {
+        const nextRelay = canTurn && !entry.isRelayOnly;
+        mesh.holdPeerSignals?.(peerId);
+        mesh.rebuildPeer(peerId, { force: true, relayOnly: nextRelay });
+        onEmitReset?.(peerId, { relayOnly: nextRelay });
+      } else if (entry.recoveryAttempts === 2 && canTurn && !entry.isRelayOnly) {
+        mesh.holdPeerSignals?.(peerId);
         mesh.rebuildPeer(peerId, { force: true, relayOnly: true });
         onEmitReset?.(peerId, { relayOnly: true });
       } else if (!pc.remoteDescription && !entry.isOfferer && entry.recoveryAttempts === 1) {

@@ -23,6 +23,7 @@ export function RoomSession() {
 
   useEffect(() => {
     if (!roomCode || !voiceCall || isBotMatch) {
+      leaveVoiceRoom({ immediate: true });
       useRoomStore.getState().resetMicPrompt();
       return undefined;
     }

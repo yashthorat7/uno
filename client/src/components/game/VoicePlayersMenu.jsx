@@ -145,7 +145,12 @@ export function VoicePlayersMenu({
                 !isBot && (hub?.muted || hubMicState === 'muted' || hubMicState === 'host_muted')
               );
               const peerMicBroken = Boolean(
-                !isBot && hub && BROKEN_MIC_STATES.has(hubMicState) && !peerHubMuted && !hostMuted
+                !isBot &&
+                  hub &&
+                  BROKEN_MIC_STATES.has(hubMicState) &&
+                  (hubMicState !== 'unavailable' || Number(hub?.updatedAt) > 0) &&
+                  !peerHubMuted &&
+                  !hostMuted
               );
               const peerMuted = Boolean(!isBot && (hostMuted || voice.mutedPeers?.[p.id]));
               const peerLocked = Boolean(hostMuted && !isHost);

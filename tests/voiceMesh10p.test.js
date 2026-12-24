@@ -659,10 +659,204 @@ describe('10-player WebRTC full mesh & fault tolerance', () => {
 
     const rebuilt = mesh.peers.get('p_b');
     expect(rebuilt.isRelayOnly).toBe(true);
+    expect(rebuilt.recoveryAttempts).toBe(2);
     expect(configs.at(-1)?.iceTransportPolicy).toBe('relay');
     expect(emittedResets.at(-1)).toEqual({ targetId: 'p_b', opts: { relayOnly: true } });
 
+    // attempt 3 carries recoveryAttempts from attempt 2 and falls back to direct/STUN
+    rebuilt.lastRecoveryAt = 0;
+    rebuilt.pc.iceConnectionState = 'failed';
+    rebuilt.pc.connectionState = 'failed';
+    health.runCheck();
+
+    const fallback = mesh.peers.get('p_b');
+    expect(fallback.isRelayOnly).toBe(false);
+    expect(fallback.recoveryAttempts).toBe(3);
+    expect(configs.at(-1)?.iceTransportPolicy).toBeUndefined();
+    expect(emittedResets.at(-1)).toEqual({ targetId: 'p_b', opts: { relayOnly: false } });
+
+    // connected clears recoveryAttempts back to 0
+    fallback.pc.iceConnectionState = 'connected';
+    fallback.pc.connectionState = 'connected';
+    fallback.pc.oniceconnectionstatechange?.();
+    expect(fallback.recoveryAttempts).toBe(0);
+
     health.stop();
     mesh.closeAll();
+  });
+
+  it('holds and flushes rebuilt signals with acked pairGen so receiver accepts them without dropping', async () => {
+    const emittedByA = [];
+    const receiverPcList = [];
+    const makePcClass = (list) =>
+      class {
+        constructor(config) {
+          this.config = config;
+          this.signalingState = 'stable';
+          this.iceConnectionState = 'new';
+          this.connectionState = 'new';
+          this.localDescription = null;
+          this.remoteDescription = null;
+          this.addedCandidates = [];
+          this.transceivers = [];
+          list.push(this);
+        }
+        addTrack() {}
+        addTransceiver() {
+          const t = { direction: 'recvonly', sender: { track: null }, receiver: { track: null } };
+          this.transceivers.push(t);
+          return t;
+        }
+        getTransceivers() {
+          return this.transceivers;
+        }
+        async createOffer() {
+          return { type: 'offer', sdp: 'v=0\r\nm=audio 9' };
+        }
+        async createAnswer() {
+          return { type: 'answer', sdp: 'v=0\r\nm=audio 9' };
+        }
+        async setLocalDescription(desc) {
+          this.localDescription = desc;
+          this.signalingState = desc.type === 'offer' ? 'have-local-offer' : 'stable';
+        }
+        async setRemoteDescription(desc) {
+          this.remoteDescription = desc;
+          this.signalingState = desc.type === 'offer' ? 'have-remote-offer' : 'stable';
+        }
+        async addIceCandidate(c) {
+          this.addedCandidates.push(c);
+        }
+        restartIce() {}
+        close() {}
+      };
+
+    vi.stubGlobal('RTCPeerConnection', makePcClass(receiverPcList));
+
+    const meshA = createPeerMesh({
+      emitSignal: (targetId, payload) => emittedByA.push({ targetId, payload }),
+      getIceConfig: () => ({
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'turns:relay.example.com:443?transport=tcp', username: 'u', credential: 'c' }
+        ]
+      }),
+      getSessionIds: () => ({ activeRoomCode: 'HOLD1', myPlayerId: 'p_a' }),
+      isPeerHostMuted: () => false,
+      onPeerRebuild: () => {}
+    });
+    const meshB = createPeerMesh({
+      emitSignal: () => {},
+      getIceConfig: () => ({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }),
+      getSessionIds: () => ({ activeRoomCode: 'HOLD1', myPlayerId: 'p_b' }),
+      isPeerHostMuted: () => false
+    });
+
+    meshA.syncPeers(['p_a', 'p_b'], { p_a: 1, p_b: 1 });
+    meshB.syncPeers(['p_a', 'p_b'], { p_a: 1, p_b: 1 });
+    meshA.setPeerPairGen('p_b', 3);
+    meshB.setPeerPairGen('p_a', 4);
+
+    // handleConnectionShift attempt 2 holds signals before rebuilding
+    const entryA = meshA.peers.get('p_b');
+    entryA.recoveryAttempts = 1;
+    entryA.lastRecoveryAt = 0;
+    entryA.pc.iceConnectionState = 'failed';
+    entryA.pc.connectionState = 'failed';
+    entryA.pc.oniceconnectionstatechange?.();
+
+    const rebuiltA = meshA.peers.get('p_b');
+    expect(rebuiltA.isRelayOnly).toBe(true);
+    expect(rebuiltA.recoveryAttempts).toBe(2);
+
+    rebuiltA.pc.onnegotiationneeded?.();
+    for (let i = 0; i < 6; i += 1) await Promise.resolve();
+    rebuiltA.pc.onicecandidate?.({ candidate: { candidate: 'cand:held', sdpMid: '0' } });
+    expect(emittedByA).toHaveLength(0);
+
+    // server acks new pairGen=4, flush stamps pairGen=4 onto buffered offer + candidate
+    meshA.setPeerPairGen('p_b', 4);
+    meshA.flushPeerSignals('p_b');
+    expect(emittedByA).toHaveLength(2);
+    expect(emittedByA.every((e) => e.payload.pairGen === 4)).toBe(true);
+
+    for (const msg of emittedByA) {
+      await meshB.handleSignal({ senderId: 'p_a', ...msg.payload });
+    }
+    const entryB = meshB.peers.get('p_a');
+    expect(entryB.pc.remoteDescription?.type).toBe('offer');
+    expect(entryB.pc.addedCandidates).toEqual([{ candidate: 'cand:held', sdpMid: '0' }]);
+
+    meshA.closeAll();
+    meshB.closeAll();
+  });
+
+  it('restartPeerIce with offererOnly avoids answerer offers and preserves in-flight local offers', async () => {
+    const rollbackCalls = [];
+    vi.stubGlobal(
+      'RTCPeerConnection',
+      class {
+        constructor() {
+          this.signalingState = 'stable';
+          this.iceConnectionState = 'new';
+          this.connectionState = 'new';
+          this.localDescription = null;
+          this.remoteDescription = null;
+          this.transceivers = [];
+        }
+        addTrack() {}
+        addTransceiver() {
+          const t = { direction: 'recvonly', sender: { track: null }, receiver: { track: null } };
+          this.transceivers.push(t);
+          return t;
+        }
+        getTransceivers() {
+          return this.transceivers;
+        }
+        async createOffer() {
+          return { type: 'offer', sdp: 'v=0' };
+        }
+        async setLocalDescription(desc) {
+          if (desc?.type === 'rollback') rollbackCalls.push(desc);
+          this.localDescription = desc;
+          this.signalingState = desc?.type === 'offer' ? 'have-local-offer' : 'stable';
+        }
+        restartIce() {}
+        close() {}
+      }
+    );
+
+    const ansSignals = [];
+    const ansMesh = createPeerMesh({
+      emitSignal: (targetId, payload) => ansSignals.push({ targetId, payload }),
+      getIceConfig: () => ({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }),
+      getSessionIds: () => ({ activeRoomCode: 'GLR1', myPlayerId: 'p_z' }),
+      isPeerHostMuted: () => false
+    });
+    ansMesh.syncPeers(['p_a', 'p_z'], { p_a: 1, p_z: 1 });
+    const ansEntry = ansMesh.peers.get('p_a');
+    await ansMesh.restartPeerIce('p_a', { offererOnly: true });
+    expect(ansSignals).toHaveLength(0);
+    expect(ansEntry.needsIceRestart).toBe(false);
+
+    const offSignals = [];
+    const offMesh = createPeerMesh({
+      emitSignal: (targetId, payload) => offSignals.push({ targetId, payload }),
+      getIceConfig: () => ({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }),
+      getSessionIds: () => ({ activeRoomCode: 'GLR1', myPlayerId: 'p_a' }),
+      isPeerHostMuted: () => false
+    });
+    offMesh.syncPeers(['p_a', 'p_z'], { p_a: 1, p_z: 1 });
+    const offEntry = offMesh.peers.get('p_z');
+    offEntry.pc.signalingState = 'have-local-offer';
+    offEntry.pc.localDescription = { type: 'offer', sdp: 'v=0' };
+    await offMesh.restartPeerIce('p_z', { offererOnly: true });
+    expect(rollbackCalls).toHaveLength(0);
+    expect(offEntry.pc.signalingState).toBe('have-local-offer');
+    expect(offEntry.needsIceRestart).toBe(true);
+    expect(offSignals).toHaveLength(0);
+
+    ansMesh.closeAll();
+    offMesh.closeAll();
   });
 });

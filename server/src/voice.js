@@ -191,6 +191,7 @@ export function createVoiceRoomRegistry() {
       connectedPeerIds: new Set(),
       hasMic: false,
       muted: false,
+      hostMuted: false,
       micState: VOICE_MIC_STATES.UNAVAILABLE,
       micError: null,
       txActive: false,
@@ -213,6 +214,7 @@ export function createVoiceRoomRegistry() {
         existing && socketId && existing.socketId && existing.socketId !== socketId
       );
       if (!existing || forceNewEpoch || socketChanged) {
+        if (socketChanged || forceNewEpoch) deletePairGensForPlayer(code, playerId);
         map.set(playerId, createEntry(socketId, now));
         dirtyRooms.add(code);
       } else if (socketId && !existing.socketId) {
@@ -273,6 +275,7 @@ export function createVoiceRoomRegistry() {
       const entry = rooms.get(code)?.get(playerId);
       if (!entry) return false;
       const nextMuted = Boolean(muted);
+      entry.hostMuted = nextMuted;
       const nextMicState = nextMuted
         ? VOICE_MIC_STATES.HOST_MUTED
         : entry.micState === VOICE_MIC_STATES.HOST_MUTED
@@ -289,11 +292,13 @@ export function createVoiceRoomRegistry() {
       if (!entry) return false;
       const nextHasMic = Boolean(payload?.hasMic);
       const nextMuted = payload?.muted !== undefined ? Boolean(payload.muted) : entry.muted;
-      const nextMicState = deriveMicState({
-        micState: payload?.micState,
-        muted: nextMuted,
-        hasMic: nextHasMic
-      });
+      const nextMicState = entry.hostMuted
+        ? VOICE_MIC_STATES.HOST_MUTED
+        : deriveMicState({
+            micState: payload?.micState,
+            muted: nextMuted,
+            hasMic: nextHasMic
+          });
       const nextMicError =
         payload?.micError !== undefined ? sanitizeMicError(payload.micError) : entry.micError;
       const nextTxActive = payload?.txActive !== undefined ? Boolean(payload.txActive) : false;

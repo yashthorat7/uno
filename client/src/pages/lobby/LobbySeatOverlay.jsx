@@ -172,6 +172,7 @@ export function LobbySeatOverlay({
             !isMe &&
             hub &&
             BROKEN_MIC_STATES.has(hubMicState) &&
+            (hubMicState !== 'unavailable' || Number(hub?.updatedAt) > 0) &&
             !peerHubMuted &&
             !hostMuted
         );

@@ -130,7 +130,7 @@ export function registerSocketHandlers(
         const attempts = (pairResetAttempts.get(pairKey) || 0) + 1;
         pairResetAttempts.set(pairKey, attempts);
         const pairGen = voiceRegistry.bumpPairGen?.(room.code, offererId, answererId) ?? 0;
-        const relayOnly = attempts >= 2;
+        const relayOnly = attempts % 2 === 0;
         const offererSeat = seatById.get(offererId);
         const answererSeat = seatById.get(answererId);
         io.to(offererSeat.socketId).emit(EVENTS.VOICE_PEERS, { peers, epochs });
@@ -748,21 +748,35 @@ export function registerSocketHandlers(
       }
     });
 
-    socket.on(EVENTS.VOICE_RESET, ({ targetId, relayOnly } = {}) => {
+    socket.on(EVENTS.VOICE_RESET, ({ targetId, relayOnly } = {}, ack) => {
+      const reply = typeof ack === 'function' ? ack : null;
       const found = roomManager.getRoomBySocket(socket.id);
-      if (!found || !found.room.settings?.voiceCall) return;
+      if (!found || !found.room.settings?.voiceCall) {
+        reply?.({ ok: false });
+        return;
+      }
       const target = String(targetId || '').trim();
-      if (!target || target === found.playerId) return;
+      if (!target || target === found.playerId) {
+        reply?.({ ok: false });
+        return;
+      }
       const peers = voiceRegistry.getPeers(found.room.code);
-      if (!peers.includes(target)) return;
+      if (!peers.includes(target)) {
+        reply?.({ ok: false });
+        return;
+      }
       const targetSeat = found.room.seats.find((s) => s.id === target);
-      if (!targetSeat?.socketId || targetSeat.isBot || targetSeat.connected === false) return;
+      if (!targetSeat?.socketId || targetSeat.isBot || targetSeat.connected === false) {
+        reply?.({ ok: false });
+        return;
+      }
       const pairGen = voiceRegistry.bumpPairGen?.(found.room.code, found.playerId, target) ?? 0;
       io.to(targetSeat.socketId).emit(EVENTS.VOICE_RESET, {
         senderId: found.playerId,
         pairGen,
         relayOnly: Boolean(relayOnly)
       });
+      reply?.({ ok: true, pairGen });
     });
 
     socket.on(EVENTS.VOICE_HOST_MUTE, ({ targetId, muted } = {}) => {

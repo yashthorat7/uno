@@ -16,6 +16,7 @@ const REBUILD_COOLDOWN_MS = 3000;
 const OFFER_STAGGER_MS = 35;
 const MAX_PENDING_CANDIDATES = 40;
 const MAX_EARLY_CANDIDATES = 30;
+const MAX_HELD_SIGNALS = 60;
 
 export function createPeerMesh({
   emitSignal,
@@ -29,6 +30,7 @@ export function createPeerMesh({
   const knownEpochs = new Map();
   const knownPairGens = new Map();
   const earlyCandidates = new Map();
+  const heldPeerSignals = new Map();
   const lastRebuildAt = new Map();
   let myEpoch = null;
 
@@ -60,7 +62,32 @@ export function createPeerMesh({
     return true;
   }
 
+  function holdPeerSignals(peerId) {
+    if (!peerId) return;
+    if (!heldPeerSignals.has(peerId)) {
+      heldPeerSignals.set(peerId, []);
+    }
+  }
+
+  function flushPeerSignals(peerId) {
+    if (!peerId) return;
+    const queue = heldPeerSignals.get(peerId);
+    if (!queue) return;
+    heldPeerSignals.delete(peerId);
+    const pg = knownPairGens.get(peerId);
+    for (const payload of queue) {
+      emitSignal(peerId, pg !== undefined ? { ...payload, pairGen: pg } : payload);
+    }
+  }
+
   function emitPeerSignal(peerId, payload) {
+    const held = heldPeerSignals.get(peerId);
+    if (held) {
+      if (held.length < MAX_HELD_SIGNALS) {
+        held.push(payload);
+      }
+      return;
+    }
     const pg = knownPairGens.get(peerId);
     emitSignal(peerId, pg !== undefined ? { ...payload, pairGen: pg } : payload);
   }
@@ -107,6 +134,7 @@ export function createPeerMesh({
       knownEpochs.delete(peerId);
       knownPairGens.delete(peerId);
       earlyCandidates.delete(peerId);
+      heldPeerSignals.delete(peerId);
       lastRebuildAt.delete(peerId);
     }
     const entry = peers.get(peerId);
@@ -217,7 +245,14 @@ export function createPeerMesh({
 
   function createPeerEntry(
     peerId,
-    { fromOffer = false, epoch = null, offerDelayMs = 0, relayOnly = false, pairGen = null } = {}
+    {
+      fromOffer = false,
+      epoch = null,
+      offerDelayMs = 0,
+      relayOnly = false,
+      pairGen = null,
+      recoveryAttempts = 0
+    } = {}
   ) {
     if (peers.has(peerId)) return peers.get(peerId);
 
@@ -245,7 +280,7 @@ export function createPeerMesh({
       needsNegotiation: false,
       needsIceRestart: false,
       hasRemoteTrack: false,
-      recoveryAttempts: 0,
+      recoveryAttempts,
       createdAt: now,
       lastRecoveryAt: 0,
       lastConnectedAt: 0,
@@ -329,12 +364,15 @@ export function createPeerMesh({
         }
         entry.lastRecoveryAt = nowMs;
         entry.recoveryAttempts += 1;
-        if (entry.recoveryAttempts === 2 && hasTurnConfigured()) {
+        if (entry.recoveryAttempts === 2 && hasTurnConfigured() && !entry.isRelayOnly) {
+          if (onPeerRebuild) holdPeerSignals(peerId);
           rebuildPeer(peerId, { force: true, relayOnly: true });
           onPeerRebuild?.(peerId, { relayOnly: true });
         } else if (entry.recoveryAttempts >= 3) {
-          rebuildPeer(peerId, { force: true });
-          onPeerRebuild?.(peerId, { relayOnly: false });
+          const nextRelay = hasTurnConfigured() && !entry.isRelayOnly;
+          if (onPeerRebuild) holdPeerSignals(peerId);
+          rebuildPeer(peerId, { force: true, relayOnly: nextRelay });
+          onPeerRebuild?.(peerId, { relayOnly: nextRelay });
         } else {
           void restartPeerIce(peerId);
         }
@@ -457,7 +495,10 @@ export function createPeerMesh({
     }
   }
 
-  function rebuildPeer(peerId, { force = false, relayOnly = false, pairGen = null } = {}) {
+  function rebuildPeer(
+    peerId,
+    { force = false, relayOnly = false, pairGen = null, preserveAttempts = true } = {}
+  ) {
     const { activeRoomCode, myPlayerId } = getSessionIds();
     if (!activeRoomCode || !myPlayerId || !peerId || peerId === myPlayerId) return null;
     const now = Date.now();
@@ -474,15 +515,25 @@ export function createPeerMesh({
     }
     lastRebuildAt.set(peerId, now);
     const prevEpoch = existing?.epoch ?? knownEpochs.get(peerId) ?? null;
+    const prevAttempts = preserveAttempts ? existing?.recoveryAttempts || 0 : 0;
     closePeer(peerId, { keepEpoch: true });
-    return createPeerEntry(peerId, { epoch: prevEpoch, relayOnly, pairGen });
+    return createPeerEntry(peerId, {
+      epoch: prevEpoch,
+      relayOnly,
+      pairGen,
+      recoveryAttempts: prevAttempts
+    });
   }
 
-  function restartPeerIce(peerId) {
+  function restartPeerIce(peerId, { offererOnly = false } = {}) {
     const entry = peers.get(peerId);
     if (!entry) return Promise.resolve();
     return enqueuePeerOp(peerId, entry, async () => {
       const { pc } = entry;
+      if (offererOnly && (!entry.isOfferer || pc.signalingState !== 'stable')) {
+        if (entry.isOfferer) entry.needsIceRestart = true;
+        return;
+      }
       if (pc.signalingState === 'have-local-offer' && !entry.makingOffer) {
         try {
           await pc.setLocalDescription({ type: 'rollback' });
@@ -686,6 +737,7 @@ export function createPeerMesh({
     knownEpochs.clear();
     knownPairGens.clear();
     earlyCandidates.clear();
+    heldPeerSignals.clear();
     lastRebuildAt.clear();
     myEpoch = null;
   }
@@ -697,6 +749,8 @@ export function createPeerMesh({
     attachLocalTrackToPeers,
     rebuildPeer,
     restartPeerIce,
+    holdPeerSignals,
+    flushPeerSignals,
     closePeer,
     closeAll,
     hasTurnConfigured,
