@@ -7,6 +7,8 @@ import {
   pickBotWildColor
 } from '@uno/shared';
 
+const TALLY_MS = 4500;
+
 function scheduleTimer(fn, ms) {
   const timer = setTimeout(fn, ms);
   timer.unref?.();
@@ -27,15 +29,33 @@ export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
   let botTimer = null;
   let unoTimer = null;
   let lateUnoTimer = null;
+  let tallyTimer = null;
+  let inFlight = false;
+  let actionGen = 0;
   let disposed = false;
 
   function clearAllTimers() {
+    actionGen++;
     clearTimeout(botTimer);
     clearTimeout(unoTimer);
     clearTimeout(lateUnoTimer);
+    clearInterval(tallyTimer);
     botTimer = null;
     unoTimer = null;
     lateUnoTimer = null;
+    tallyTimer = null;
+  }
+
+  function ensureTallyTimer() {
+    if (tallyTimer || !isActive()) return;
+    tallyTimer = setInterval(() => {
+      // safety net if an event path drops a turn transition
+      if (!isActive() || inFlight || botTimer !== null) return;
+      const turnId = match.getTurnSeatId();
+      if (!turnId || !botIds.has(turnId)) return;
+      scheduleNextTurn(0);
+    }, TALLY_MS);
+    tallyTimer.unref?.();
   }
 
   function isActive() {
@@ -147,6 +167,7 @@ export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
   function scheduleNextTurn(extraDelayMs = 0) {
     clearTimeout(botTimer);
     botTimer = null;
+    const gen = ++actionGen;
     if (!isActive()) return;
     const turnId = match.getTurnSeatId();
     if (!turnId || !botIds.has(turnId)) return;
@@ -154,9 +175,43 @@ export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
     const basePace = trait?.paceMs ?? 1400;
     const pendingExtra = match.getPendingDraw() > 0 ? 750 : 0;
     botTimer = scheduleTimer(
-      () => runBotTurn(turnId),
+      () => runBotTurn(turnId, gen),
       basePace + Math.random() * 1400 + extraDelayMs + pendingExtra
     );
+  }
+
+  function schedulePostDrawTurn(botId) {
+    clearTimeout(botTimer);
+    botTimer = null;
+    const gen = ++actionGen;
+    if (!isActive() || match.getTurnSeatId() !== botId) return;
+    botTimer = scheduleTimer(() => {
+      if (gen !== actionGen) return;
+      botTimer = null;
+      if (!isActive() || inFlight || match.getTurnSeatId() !== botId) return;
+      inFlight = true;
+      try {
+        const updated = match.getHand(botId);
+        const postContext = getPlayContext(botId);
+        const postChoice = pickBotPlay(
+          updated,
+          match.getTopCard(),
+          match.getActiveColor(),
+          postContext
+        );
+        if (postChoice) {
+          executeBotChoice(botId, updated, postChoice, postContext);
+        } else {
+          const passRes = match.pass(botId);
+          if (passRes) {
+            memory.noteDrawOrPass(botId, match.getActiveColor());
+            emitDelta?.(room, passRes);
+          }
+        }
+      } finally {
+        inFlight = false;
+      }
+    }, 900 + Math.random() * 1400);
   }
 
   function executeBotChoice(botId, hand, choice, context) {
@@ -179,70 +234,55 @@ export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
     emitDelta?.(room, res);
   }
 
-  function runBotTurn(botId) {
+  function runBotTurn(botId, gen) {
+    if (gen !== undefined && gen !== actionGen) return;
     botTimer = null;
-    if (!isActive() || match.getTurnSeatId() !== botId) return;
-    const hand = match.getHand(botId);
-    const top = match.getTopCard();
-    const activeColor = match.getActiveColor();
-    const pendingDraw = match.getPendingDraw();
-    const context = getPlayContext(botId);
+    if (!isActive() || inFlight || match.getTurnSeatId() !== botId) return;
+    inFlight = true;
+    try {
+      const hand = match.getHand(botId);
+      const top = match.getTopCard();
+      const activeColor = match.getActiveColor();
+      const pendingDraw = match.getPendingDraw();
+      const context = getPlayContext(botId);
 
-    if (pendingDraw > 0) {
-      const stackChoice = pickBotStackChoice(hand, top, pendingDraw, settings, context);
-      if (stackChoice) {
-        executeBotChoice(botId, hand, stackChoice, context);
+      if (pendingDraw > 0) {
+        const stackChoice = pickBotStackChoice(hand, top, pendingDraw, settings, context);
+        if (stackChoice) {
+          executeBotChoice(botId, hand, stackChoice, context);
+          return;
+        }
+        const res = match.draw(botId);
+        if (res) emitDelta?.(room, res);
         return;
       }
-      const res = match.draw(botId);
-      if (res) emitDelta?.(room, res);
-      return;
-    }
 
-    const choice = pickBotPlay(hand, top, activeColor, context);
-    if (choice) {
-      executeBotChoice(botId, hand, choice, context);
-      return;
-    }
+      const choice = pickBotPlay(hand, top, activeColor, context);
+      if (choice) {
+        executeBotChoice(botId, hand, choice, context);
+        return;
+      }
 
-    if (
-      settings.unoRule !== false &&
-      settings.mistakeMode === MISTAKE_MODES.FREE_FORM &&
-      hand.length === 2 &&
-      Math.random() < (context.trait?.falseUnoChance ?? 0.02)
-    ) {
-      dispatchCallUno(botId);
-    }
+      if (
+        settings.unoRule !== false &&
+        settings.mistakeMode === MISTAKE_MODES.FREE_FORM &&
+        hand.length === 2 &&
+        Math.random() < (context.trait?.falseUnoChance ?? 0.02)
+      ) {
+        dispatchCallUno(botId);
+      }
 
-    const curActiveColor = match.getActiveColor();
-    const drawnRes = match.draw(botId);
-    if (!drawnRes) return;
-    memory.noteDrawOrPass(botId, curActiveColor);
-    emitDelta?.(room, drawnRes);
+      const curActiveColor = match.getActiveColor();
+      const drawnRes = match.draw(botId);
+      if (!drawnRes) return;
+      memory.noteDrawOrPass(botId, curActiveColor);
+      emitDelta?.(room, drawnRes);
 
-    if (isActive() && match.getTurnSeatId() === botId) {
-      clearTimeout(botTimer);
-      botTimer = scheduleTimer(() => {
-        botTimer = null;
-        if (!isActive() || match.getTurnSeatId() !== botId) return;
-        const updated = match.getHand(botId);
-        const postContext = getPlayContext(botId);
-        const postChoice = pickBotPlay(
-          updated,
-          match.getTopCard(),
-          match.getActiveColor(),
-          postContext
-        );
-        if (postChoice) {
-          executeBotChoice(botId, updated, postChoice, postContext);
-        } else {
-          const passRes = match.pass(botId);
-          if (passRes) {
-            memory.noteDrawOrPass(botId, match.getActiveColor());
-            emitDelta?.(room, passRes);
-          }
-        }
-      }, 900 + Math.random() * 1400);
+      if (isActive() && match.getTurnSeatId() === botId) {
+        schedulePostDrawTurn(botId);
+      }
+    } finally {
+      inFlight = false;
     }
   }
 
@@ -262,16 +302,20 @@ export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
       scheduleUnoReaction(res);
       scheduleNextTurn(res.unoVulnerableId ? 1500 : 0);
     } else if (
+      res.kind === 'bounce' ||
+      res.kind === 'uno_penalty' ||
       res.kind === 'draw' ||
       res.kind === 'pass' ||
       res.kind === 'timeout' ||
-      res.kind === 'sync'
+      res.kind === 'sync' ||
+      res.removedSeatId
     ) {
       scheduleNextTurn();
     }
   }
 
   function start() {
+    ensureTallyTimer();
     scheduleNextTurn();
   }
 

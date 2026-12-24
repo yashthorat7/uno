@@ -206,4 +206,93 @@ describe('mixed lobby bots, always-on host drag, and voice/vote isolation', () =
 
     s1.trigger(EVENTS.ROOM_LEAVE);
   });
+
+  it('reschedules bot turns after bounce, uno_penalty, and removedSeatId', () => {
+    vi.useFakeTimers();
+    const rm = createRoomManager();
+    const room = rm.createRoom(
+      'sock_h',
+      { id: 'h1', name: 'Host' },
+      { roomSize: 2, unoRule: true }
+    );
+    rm.addBotSeat('sock_h', { slot: 1 });
+    const botSeat = room.seats.find((s) => s.isBot);
+    rm.startMatch('sock_h');
+    room.match = createUnoMatch(room.seats, room.settings, { startSeatId: botSeat.id });
+
+    // simulate bounce, uno_penalty, and removedSeatId without calling runner.start()
+    for (const evt of [
+      { kind: 'bounce', turnSeatId: botSeat.id },
+      { kind: 'uno_penalty', turnSeatId: botSeat.id },
+      { removedSeatId: 'ghost', turnSeatId: botSeat.id }
+    ]) {
+      room.match.dispose();
+      room.match = createUnoMatch(room.seats, room.settings, { startSeatId: botSeat.id });
+      const deltas = [];
+      const runner = attachBotRunner(room, {
+        emitDelta: (_r, res) => deltas.push(res),
+        emitUno: () => {}
+      });
+      runner.onAction(evt);
+      vi.advanceTimersByTime(4000);
+      expect(deltas.length).toBeGreaterThanOrEqual(1);
+      runner.dispose();
+    }
+
+    room.match.dispose();
+  });
+
+  it('rescues an unscheduled bot turn via the 4.5s tallyer without double-throwing', () => {
+    vi.useFakeTimers();
+    let turnSeat = 'h1';
+    const playCards = vi.fn(() => {
+      turnSeat = 'h1';
+      return { status: 'ok', kind: 'play', turnSeatId: 'h1', over: false };
+    });
+    const fakeMatch = {
+      isOver: () => false,
+      getDirection: () => 1,
+      getActivePlayerIds: () => ['h1', 'bot_1'],
+      getTurnSeatId: () => turnSeat,
+      getHand: () => [{ id: 1, color: 'red', value: '3' }],
+      getTopCard: () => ({ id: 0, color: 'red', value: '2' }),
+      getActiveColor: () => 'red',
+      getPendingDraw: () => 0,
+      getUnoVulnerableId: () => null,
+      playCards,
+      draw: vi.fn(),
+      pass: vi.fn(),
+      callUno: vi.fn(),
+      catchUno: vi.fn()
+    };
+    const room = {
+      seats: [
+        { id: 'h1', name: 'Host', isBot: false },
+        { id: 'bot_1', name: 'Fox', isBot: true }
+      ],
+      settings: { unoRule: true },
+      match: fakeMatch
+    };
+
+    const runner = attachBotRunner(room, {
+      emitDelta: () => {},
+      emitUno: () => {}
+    });
+    runner.start();
+
+    // flip turn to bot without notifying onAction; tallyer should rescue at 4.5s
+    turnSeat = 'bot_1';
+    vi.advanceTimersByTime(4400);
+    expect(playCards).not.toHaveBeenCalled();
+
+    // tallyer schedules once, then normal pace runs once (no double-throw)
+    vi.advanceTimersByTime(5000);
+    expect(playCards).toHaveBeenCalledTimes(1);
+
+    // verify dispose stops tallyer permanently
+    turnSeat = 'bot_1';
+    runner.dispose();
+    vi.advanceTimersByTime(15_000);
+    expect(playCards).toHaveBeenCalledTimes(1);
+  });
 });

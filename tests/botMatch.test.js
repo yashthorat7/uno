@@ -409,4 +409,48 @@ describe('botMatch +2/+4 stacking anticipation', () => {
     });
     vi.unstubAllGlobals();
   });
+
+  it('recovers after a free-form bot bounce and disposes tallyer cleanly', () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0.01);
+
+    let snapshot = null;
+    const deltas = [];
+    const bot = createBotMatch({
+      settings: {
+        roomSize: 2,
+        startingCards: 7,
+        turnTimeout: 0,
+        mistakeMode: MISTAKE_MODES.FREE_FORM
+      },
+      playerId: 'human',
+      playerName: 'Panda',
+      playerAvatar: {},
+      onSnapshot: (s) => {
+        snapshot = s;
+      },
+      onDelta: (delta) => deltas.push(delta),
+      onUno: () => {},
+      onRejected: () => {}
+    });
+
+    // advance long enough for bots to take turns and bounce without stalling
+    for (let i = 0; i < 12; i++) {
+      const turnId = deltas[deltas.length - 1]?.turnSeatId ?? snapshot?.turnSeatId;
+      if (turnId === 'human') {
+        bot.draw();
+        if (deltas[deltas.length - 1]?.turnSeatId === 'human') bot.pass();
+      }
+      vi.advanceTimersByTime(2500);
+    }
+
+    const botMoves = deltas.filter((d) => d.actorId === 'bot_1');
+    expect(botMoves.length).toBeGreaterThanOrEqual(2);
+
+    const countBeforeDispose = deltas.length;
+    bot.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(15_000);
+    expect(deltas.length).toBe(countBeforeDispose);
+  });
 });

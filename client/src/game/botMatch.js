@@ -28,6 +28,8 @@ function maybeEmitBotEmote(botId, emoteId, chance = 0.35) {
   eventBus.emit('avatar:emote', { playerId: botId, id: emoteId });
 }
 
+const TALLY_MS = 4500;
+
 let activeBotMatch = null;
 
 export function getActiveBotMatch() {
@@ -96,6 +98,26 @@ export function createBotMatch({
   let unoTimer = null;
   let lateUnoTimer = null;
   let finishTimer = null;
+  let tallyTimer = null;
+  let disposed = false;
+  let inFlight = false;
+  let actionGen = 0;
+
+  function isBotActive() {
+    return !disposed && !match.isOver() && humanRank == null;
+  }
+
+  function clearBotTurnTimers() {
+    actionGen++;
+    clearTimeout(botTimer);
+    clearTimeout(unoTimer);
+    clearTimeout(lateUnoTimer);
+    clearInterval(tallyTimer);
+    botTimer = null;
+    unoTimer = null;
+    lateUnoTimer = null;
+    tallyTimer = null;
+  }
 
   function finalizeBotTelemetry({ finished = false, beacon = false } = {}) {
     if (matchEndedLogged) return;
@@ -148,17 +170,13 @@ export function createBotMatch({
       });
     }
     if (res.over) {
+      clearBotTurnTimers();
       finalizeBotTelemetry({ finished: true });
     } else if (humanRank != null && !finishTimer) {
-      clearTimeout(botTimer);
-      clearTimeout(unoTimer);
-      clearTimeout(lateUnoTimer);
-      botTimer = null;
-      unoTimer = null;
-      lateUnoTimer = null;
+      clearBotTurnTimers();
       finishTimer = setTimeout(() => {
         finishTimer = null;
-        if (match.isOver()) return;
+        if (disposed || match.isOver()) return;
         const resolved = match.resolveRemainingPodium();
         emitHumanDelta(resolved);
       }, 850);
@@ -214,14 +232,15 @@ export function createBotMatch({
   function scheduleNextBotTurn(extraDelayMs = 0) {
     clearTimeout(botTimer);
     botTimer = null;
-    if (match.isOver() || humanRank != null) return;
+    const gen = ++actionGen;
+    if (!isBotActive()) return;
     const turnId = match.getTurnSeatId();
     if (turnId && turnId !== playerId) {
       const trait = botTraits.get(turnId);
       const basePace = trait?.paceMs ?? 1400;
       const pendingExtra = match.getPendingDraw() > 0 ? 750 : 0;
       botTimer = setTimeout(
-        () => runBotTurn(turnId),
+        () => runBotTurn(turnId, gen),
         basePace + Math.random() * 1400 + extraDelayMs + pendingExtra
       );
     }
@@ -239,6 +258,8 @@ export function createBotMatch({
     if (res.status === 'rejected') {
       if (actorId === playerId) {
         onRejected({ hand: match.getHand(playerId), unoCalled: match.isUnoCalled(playerId) });
+      } else {
+        scheduleNextBotTurn(350);
       }
       return;
     }
@@ -367,60 +388,74 @@ export function createBotMatch({
     });
   }
 
-  function runBotTurn(botId) {
-    if (match.isOver() || humanRank != null || match.getTurnSeatId() !== botId) return;
-    const hand = match.getHand(botId);
-    const top = match.getTopCard();
-    const activeColor = match.getActiveColor();
-    const pendingDraw = match.getPendingDraw();
-    const context = getBotPlayContext(botId);
+  function runBotTurn(botId, gen) {
+    if (gen !== undefined && gen !== actionGen) return;
+    botTimer = null;
+    if (!isBotActive() || inFlight || match.getTurnSeatId() !== botId) return;
+    inFlight = true;
+    try {
+      const hand = match.getHand(botId);
+      const top = match.getTopCard();
+      const activeColor = match.getActiveColor();
+      const pendingDraw = match.getPendingDraw();
+      const context = getBotPlayContext(botId);
 
-    if (pendingDraw > 0) {
-      const stackChoice = pickBotStackChoice(hand, top, pendingDraw, matchSettings, context);
-      if (stackChoice) {
-        executeBotChoice(botId, hand, stackChoice, context);
+      if (pendingDraw > 0) {
+        const stackChoice = pickBotStackChoice(hand, top, pendingDraw, matchSettings, context);
+        if (stackChoice) {
+          executeBotChoice(botId, hand, stackChoice, context);
+          return;
+        }
+        dispatchDraw(botId);
         return;
       }
-      dispatchDraw(botId);
-      return;
-    }
 
-    const choice = pickBotPlay(hand, top, activeColor, context);
-    if (choice) {
-      executeBotChoice(botId, hand, choice, context);
-      return;
-    }
+      const choice = pickBotPlay(hand, top, activeColor, context);
+      if (choice) {
+        executeBotChoice(botId, hand, choice, context);
+        return;
+      }
 
-    // rare human-like slip: bot blurts UNO at 2 cards even when forced to draw
-    if (
-      matchSettings.unoRule !== false &&
-      matchSettings.mistakeMode === MISTAKE_MODES.FREE_FORM &&
-      hand.length === 2 &&
-      Math.random() < (context.trait?.falseUnoChance ?? 0.02)
-    ) {
-      dispatchCallUno(botId);
-    }
+      // rare human-like slip: bot blurts UNO at 2 cards even when forced to draw
+      if (
+        matchSettings.unoRule !== false &&
+        matchSettings.mistakeMode === MISTAKE_MODES.FREE_FORM &&
+        hand.length === 2 &&
+        Math.random() < (context.trait?.falseUnoChance ?? 0.02)
+      ) {
+        dispatchCallUno(botId);
+      }
 
-    const drawnRes = dispatchDraw(botId);
-    if (!match.isOver() && humanRank == null && match.getTurnSeatId() === botId && drawnRes) {
-      clearTimeout(botTimer);
-      botTimer = setTimeout(() => {
-        botTimer = null;
-        if (match.isOver() || humanRank != null || match.getTurnSeatId() !== botId) return;
-        const updated = match.getHand(botId);
-        const postContext = getBotPlayContext(botId);
-        const postChoice = pickBotPlay(
-          updated,
-          match.getTopCard(),
-          match.getActiveColor(),
-          postContext
-        );
-        if (postChoice) {
-          executeBotChoice(botId, updated, postChoice, postContext);
-        } else {
-          dispatchPass(botId);
-        }
-      }, 900 + Math.random() * 1400);
+      const drawnRes = dispatchDraw(botId);
+      if (isBotActive() && match.getTurnSeatId() === botId && drawnRes) {
+        clearTimeout(botTimer);
+        const postGen = ++actionGen;
+        botTimer = setTimeout(() => {
+          if (postGen !== actionGen) return;
+          botTimer = null;
+          if (!isBotActive() || inFlight || match.getTurnSeatId() !== botId) return;
+          inFlight = true;
+          try {
+            const updated = match.getHand(botId);
+            const postContext = getBotPlayContext(botId);
+            const postChoice = pickBotPlay(
+              updated,
+              match.getTopCard(),
+              match.getActiveColor(),
+              postContext
+            );
+            if (postChoice) {
+              executeBotChoice(botId, updated, postChoice, postContext);
+            } else {
+              dispatchPass(botId);
+            }
+          } finally {
+            inFlight = false;
+          }
+        }, 900 + Math.random() * 1400);
+      }
+    } finally {
+      inFlight = false;
     }
   }
 
@@ -458,6 +493,14 @@ export function createBotMatch({
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('visibilitychange', onVisibilityChange);
   }
+  tallyTimer = setInterval(() => {
+    // safety net if a turn transition drops a bot timer
+    if (!isBotActive() || inFlight || botTimer !== null) return;
+    const turnId = match.getTurnSeatId();
+    if (!turnId || turnId === playerId) return;
+    scheduleNextBotTurn(0);
+  }, TALLY_MS);
+  tallyTimer.unref?.();
   scheduleNextBotTurn();
 
   activeBotMatch = {
@@ -475,6 +518,8 @@ export function createBotMatch({
       if (res) emitHumanDelta(res);
     },
     dispose: () => {
+      if (disposed) return;
+      disposed = true;
       clearInterval(pingTimer);
       if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
         window.removeEventListener('pagehide', onPageHide);
@@ -484,13 +529,8 @@ export function createBotMatch({
         document.removeEventListener('visibilitychange', onVisibilityChange);
       }
       finalizeBotTelemetry({ finished: match.isOver() });
-      clearTimeout(botTimer);
-      clearTimeout(unoTimer);
-      clearTimeout(lateUnoTimer);
+      clearBotTurnTimers();
       clearTimeout(finishTimer);
-      botTimer = null;
-      unoTimer = null;
-      lateUnoTimer = null;
       finishTimer = null;
       match.dispose();
     }

@@ -179,31 +179,9 @@ export function LobbySeatOverlay({
         const muted = isBot ? false : isSeatMuted(seat, myId, voiceCall, voice);
         const showMutedIcon = Boolean(!isBot && (muted || peerHubMuted || peerMicBroken));
         const peerStatus = voiceCall && !isMe && !isBot ? voice.peerStates?.[seat.id] : null;
-        const peerConnecting = Boolean(
-          !isBot &&
-            !isMe &&
-            seat.connected !== false &&
-            !showMutedIcon &&
-            (peerStatus === 'connecting' || peerStatus === 'reconnecting')
-        );
-        const peerFailed = Boolean(
-          !isBot &&
-            !isMe &&
-            seat.connected !== false &&
-            !muted &&
-            !peerHubMuted &&
-            (peerStatus === 'failed' || peerMicBroken)
-        );
         const canReconnect = Boolean(
           voiceCall && !isMe && !isBot && (peerStatus === 'failed' || peerStatus === 'reconnecting')
         );
-        const statusTitle = peerMicBroken
-          ? getBrokenMicTitle(hubMicState)
-          : peerStatus === 'failed'
-            ? 'Connection failed'
-            : peerConnecting
-              ? 'Reconnecting'
-              : '';
         const speaking = Boolean(!isBot && voiceCall && voice.speakers[seat.id] && !showMutedIcon);
         const muteLocked = Boolean(hostMuted && (isMe || !isHost));
         const isSelected = selectedId === seat.id && !dragState;
@@ -299,8 +277,8 @@ export function LobbySeatOverlay({
                 } ${
                   seat.isHost
                     ? isSelected
-                      ? 'bg-[#FFE57F] border-[#1E202B] shadow-[0_0_0_2px_#FFFFFF,0_0_0_4px_#1E202B]'
-                      : 'bg-[#FFE57F] border-[#D99B00] shadow-[0_0_0_2px_#FFFFFF,0_0_0_4px_#F7B500]'
+                      ? 'bg-[#FFE57F] border-[#1E202B]'
+                      : 'bg-[#FFE57F] border-[#D99B00]'
                     : isSelected
                       ? 'bg-white border-[#1E202B]'
                       : 'bg-white border-[#1E202B]/12'
@@ -311,20 +289,6 @@ export function LobbySeatOverlay({
                   <span className="text-[10px] font-semibold tracking-wide uppercase text-[#1E202B]/40">
                     BOT
                   </span>
-                )}
-                {!isBot && peerFailed && (
-                  <span
-                    title={statusTitle}
-                    className="w-1.5 h-1.5 rounded-full bg-[#FF6B6B]"
-                    aria-hidden="true"
-                  />
-                )}
-                {!isBot && !peerFailed && peerConnecting && (
-                  <span
-                    title={statusTitle}
-                    className="w-1.5 h-1.5 rounded-full bg-[#F7B500] animate-pulse"
-                    aria-hidden="true"
-                  />
                 )}
                 {!isBot && showMutedIcon && (
                   <span
