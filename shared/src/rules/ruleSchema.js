@@ -84,6 +84,10 @@ export function sanitizeRoomSettings(
     : base.turnTimeout;
 
   const voiceCall = raw.voiceCall !== undefined ? Boolean(raw.voiceCall) : Boolean(base.voiceCall);
+  const replaceLeftWithBot =
+    raw.replaceLeftWithBot !== undefined
+      ? Boolean(raw.replaceLeftWithBot)
+      : Boolean(base.replaceLeftWithBot);
 
   const nextRules = { mistakeMode };
   for (const key of BOOLEAN_RULE_KEYS) {
@@ -131,6 +135,7 @@ export function sanitizeRoomSettings(
     startingCards,
     turnTimeout,
     voiceCall,
+    replaceLeftWithBot,
     gameMode,
     ...nextRules,
     stackDraw

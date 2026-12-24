@@ -1,5 +1,11 @@
 import { useEffect, useRef } from 'react';
-import { CloseIcon, ClothesIcon, MicIcon, SoundIcon } from '@/components/icons/index.js';
+import {
+  CloseIcon,
+  ClothesIcon,
+  MicIcon,
+  RobotIcon,
+  SoundIcon
+} from '@/components/icons/index.js';
 import { dampVoiceLevel, getVoiceLevel } from '@/net/voice/audioVad.js';
 import { reconnectPeer } from '@/net/voiceClient.js';
 import { tapHaptic } from '@/utils/haptics.js';
@@ -17,6 +23,19 @@ function isSeatMuted(seat, myId, voiceCall, voice) {
   const hostMuted = Boolean(seat.hostMuted || voice.hostMutedIds?.[seat.id]);
   if (hostMuted) return true;
   return seat.id === myId ? Boolean(voice.muted) : Boolean(voice.mutedPeers?.[seat.id]);
+}
+
+function getPopoverPos(layout, pt) {
+  const inwardDist = Math.max(48, layout.r - layout.hitSize * 0.56 - 18);
+  let popX = Math.min(layout.w - 54, Math.max(54, layout.cx + inwardDist * pt.cos));
+  let popY = Math.min(layout.h - 28, Math.max(28, layout.cy + inwardDist * pt.sin));
+  // keep seat popover clear of the center room code pill
+  if (Math.abs(popX - layout.cx) < 82 && Math.abs(popY - layout.cy) < 42) {
+    const outDist = layout.r + layout.hitSize * 0.54 + 26;
+    popX = Math.min(layout.w - 54, Math.max(54, layout.cx + outDist * pt.cos));
+    popY = Math.min(layout.h - 28, Math.max(28, layout.cy + outDist * pt.sin));
+  }
+  return { popX, popY };
 }
 
 export function LobbySeatOverlay({
@@ -121,39 +140,51 @@ export function LobbySeatOverlay({
             );
           }
           if (!isHost || dragState) return null;
-          const emptySize = Math.max(38, Math.round(layout.hitSize * 0.56));
+          const emptyId = `empty-${i}`;
+          const isEmptySelected = selectedId === emptyId;
+          const { popX, popY } = getPopoverPos(layout, pt);
           return (
-            <button
-              key={`empty-${i}`}
-              type="button"
-              aria-label="Add Bot"
-              onClick={() => {
-                tapHaptic(6);
-                addBot?.(i);
-              }}
-              style={{
-                left: `${pt.x}px`,
-                top: `${pt.y}px`,
-                width: `${emptySize}px`,
-                height: `${emptySize}px`,
-                transform: 'translate(-50%,-50%)'
-              }}
-              className="pointer-events-auto absolute z-20 rounded-full border-2 border-dashed border-white/55 bg-white/18 text-white/80 hover:bg-white/28 hover:text-white flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-all"
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-                className="w-4 h-4 shrink-0"
-              >
-                <path d="M12 5v14M5 12h14" />
-              </svg>
-            </button>
+            <div key={emptyId}>
+              <button
+                type="button"
+                data-seat-id={emptyId}
+                aria-label="Empty Seat"
+                aria-expanded={isEmptySelected}
+                onClick={() => {
+                  tapHaptic(6);
+                  setSelectedId((prev) => (prev === emptyId ? null : emptyId));
+                }}
+                style={{
+                  left: `${pt.x}px`,
+                  top: `${pt.y}px`,
+                  width: `${layout.hitSize}px`,
+                  height: `${layout.hitSize}px`,
+                  transform: 'translate(-50%,-50%)'
+                }}
+                className="pointer-events-auto absolute z-20 rounded-full cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-white/70 active:scale-95 transition-transform"
+              />
+
+              {isEmptySelected && (
+                <div
+                  data-seat-actions={emptyId}
+                  style={{ left: `${popX}px`, top: `${popY}px` }}
+                  className="pop-in pointer-events-auto absolute z-40 flex items-center p-1.5 rounded-full bg-white border-2 border-[#1E202B]/12 shadow-[0_8px_20px_rgba(0,0,0,0.12)]"
+                >
+                  <button
+                    type="button"
+                    aria-label="Add Bot"
+                    onClick={() => {
+                      tapHaptic(6);
+                      setSelectedId(null);
+                      addBot?.(i);
+                    }}
+                    className="w-9 h-9 rounded-full flex items-center justify-center bg-[#F2F4F9] text-[#1E202B] cursor-pointer outline-none active:scale-90 transition-colors"
+                  >
+                    <RobotIcon className="w-[18px] h-[18px]" />
+                  </button>
+                </div>
+              )}
+            </div>
           );
         }
 
@@ -185,15 +216,7 @@ export function LobbySeatOverlay({
         const speaking = Boolean(!isBot && voiceCall && voice.speakers[seat.id] && !showMutedIcon);
         const muteLocked = Boolean(hostMuted && (isMe || !isHost));
         const isSelected = selectedId === seat.id && !dragState;
-        const inwardDist = Math.max(48, layout.r - layout.hitSize * 0.56 - 18);
-        let popX = Math.min(layout.w - 54, Math.max(54, layout.cx + inwardDist * pt.cos));
-        let popY = Math.min(layout.h - 28, Math.max(28, layout.cy + inwardDist * pt.sin));
-        // keep seat popover clear of the center room code pill
-        if (Math.abs(popX - layout.cx) < 82 && Math.abs(popY - layout.cy) < 42) {
-          const outDist = layout.r + layout.hitSize * 0.54 + 26;
-          popX = Math.min(layout.w - 54, Math.max(54, layout.cx + outDist * pt.cos));
-          popY = Math.min(layout.h - 28, Math.max(28, layout.cy + outDist * pt.sin));
-        }
+        const { popX, popY } = getPopoverPos(layout, pt);
 
         return (
           <div key={seat.id}>
@@ -285,12 +308,9 @@ export function LobbySeatOverlay({
                 } ${showMutedIcon || seat.connected === false ? 'text-[#1E202B]/45' : 'text-[#1E202B]'}`}
               >
                 <span>{seat.name}</span>
-                {isBot && (
-                  <span className="text-[10px] font-semibold tracking-wide uppercase text-[#1E202B]/40">
-                    BOT
-                  </span>
-                )}
-                {!isBot && showMutedIcon && (
+                {isBot ? (
+                  <RobotIcon className="w-3.5 h-3.5 text-[#1E202B]/50" />
+                ) : showMutedIcon ? (
                   <span
                     title={
                       peerMicBroken
@@ -307,10 +327,9 @@ export function LobbySeatOverlay({
                       <SoundIcon muted className="w-3.5 h-3.5" />
                     )}
                   </span>
-                )}
-                {!isBot && !seat.isHost && seat.ready && (
+                ) : !seat.isHost && seat.ready ? (
                   <span className="w-2 h-2 rounded-full bg-[#43A047]" aria-hidden="true" />
-                )}
+                ) : null}
               </button>
             )}
 

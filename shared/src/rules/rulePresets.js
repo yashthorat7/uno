@@ -49,6 +49,7 @@ export const DEFAULT_ROOM_SETTINGS = Object.freeze({
   startingCards: 7,
   turnTimeout: 0,
   voiceCall: false,
+  replaceLeftWithBot: false,
   gameMode: GAME_MODES.FREE_FORM,
   ...RULE_PRESETS[GAME_MODES.FREE_FORM],
   stackDraw: true

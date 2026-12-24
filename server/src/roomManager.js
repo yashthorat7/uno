@@ -506,6 +506,51 @@ export function createRoomManager({
   function removePlayerFromRoom(room, playerId) {
     const idx = room.seats.findIndex((s) => s.id === playerId);
     if (idx < 0) return { empty: room.seats.length === 0, retained: false, reset: false };
+    const seat = room.seats[idx];
+    const hasOtherConnectedHuman = room.seats.some(
+      (s) => s.id !== playerId && !s.isBot && s.connected !== false
+    );
+    const shouldReplaceWithBot =
+      Boolean(room.settings?.replaceLeftWithBot) &&
+      room.status === 'playing' &&
+      Boolean(room.match) &&
+      !room.match.isOver?.() &&
+      !seat.isBot &&
+      hasOtherConnectedHuman;
+
+    if (shouldReplaceWithBot) {
+      const removed = { ...seat };
+      if (seat.socketId && socketIndex.get(seat.socketId)?.code === room.code) {
+        socketIndex.delete(seat.socketId);
+      }
+      // fresh bot id prevents the exited human from reconnecting into the bot seat
+      seat.id = `bot_${randomUUID().slice(0, 8)}`;
+      seat.socketId = null;
+      seat.isBot = true;
+      seat.isHost = false;
+      seat.connected = true;
+      seat.ready = true;
+      seat.hostMuted = false;
+
+      if (room.hostId === playerId || room.creatorId === playerId) {
+        const nextHost = findNextHostSeat(room.seats.filter((s) => !s.isBot));
+        if (nextHost) {
+          restoreCreatorAsHost(room, nextHost.id);
+          room.hostKey = null;
+        }
+      }
+
+      room.lastActiveAt = Date.now();
+      return {
+        empty: false,
+        retained: false,
+        reset: false,
+        expired: false,
+        removed,
+        replacedWithBot: seat
+      };
+    }
+
     const [removed] = room.seats.splice(idx, 1);
     if (removed?.socketId && socketIndex.get(removed.socketId)?.code === room.code) {
       socketIndex.delete(removed.socketId);

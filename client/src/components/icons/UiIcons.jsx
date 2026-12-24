@@ -181,6 +181,20 @@ export function MicIcon({ muted, strokeWidth = 2, className = 'w-4 h-4' }) {
   );
 }
 
+export function RobotIcon({ strokeWidth = 1.8, className = 'w-4 h-4' }) {
+  return (
+    <SvgIcon strokeWidth={strokeWidth} className={className}>
+      <path d="M12 8V4.8" />
+      <circle cx="12" cy="3.6" r="1" fill="currentColor" stroke="none" />
+      <rect x="4.5" y="8" width="15" height="11.5" rx="3.2" />
+      <path d="M2.2 13.8h2.3M19.5 13.8h2.3" />
+      <circle cx="9.2" cy="13.4" r="1.1" fill="currentColor" stroke="none" />
+      <circle cx="14.8" cy="13.4" r="1.1" fill="currentColor" stroke="none" />
+      <path d="M9.4 16.5h5.2" />
+    </SvgIcon>
+  );
+}
+
 const GFX_PATH = {
   eco: 'M5.25 7.5A2.25 2.25 0 0 1 7.5 5.25h9a2.25 2.25 0 0 1 2.25 2.25v9a2.25 2.25 0 0 1-2.25 2.25h-9a2.25 2.25 0 0 1-2.25-2.25v-9Z',
   med: 'm21 7.5-9-5.25L3 7.5m18 0-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9',

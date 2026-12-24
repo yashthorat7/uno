@@ -49,7 +49,8 @@ describe('shared playerStatus, cards, and botMatch modules', () => {
         mistakeMode: MISTAKE_MODES.STRICT,
         turnTimeout: 999,
         startingCards: 20,
-        voiceCall: false
+        voiceCall: false,
+        replaceLeftWithBot: true
       },
       DEFAULT_ROOM_SETTINGS,
       4
@@ -60,6 +61,11 @@ describe('shared playerStatus, cards, and botMatch modules', () => {
     expect(sanitized.turnTimeout).toBe(DEFAULT_ROOM_SETTINGS.turnTimeout);
     expect(sanitized.startingCards).toBe(15);
     expect(sanitized.voiceCall).toBe(false);
+    expect(DEFAULT_ROOM_SETTINGS.replaceLeftWithBot).toBe(false);
+    expect(sanitized.replaceLeftWithBot).toBe(true);
+    expect(sanitizeRoomSettings({ replaceLeftWithBot: 0 }, sanitized).replaceLeftWithBot).toBe(
+      false
+    );
   });
 
   it('creates public seats and picks next connected host reliably', () => {

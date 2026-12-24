@@ -92,15 +92,24 @@ export function RoomSettingsFields({
       </div>
 
       {!isBots && (
-        <ToggleSwitch
-          label="Voice Call"
-          checked={Boolean(settings.voiceCall)}
-          onChange={(voiceCall) => onChange({ voiceCall })}
-          disabled={readOnly}
-          locked={readOnly}
-          compact={compact}
-          className="mland:col-span-2"
-        />
+        <>
+          <ToggleSwitch
+            label="Voice Call"
+            checked={Boolean(settings.voiceCall)}
+            onChange={(voiceCall) => onChange({ voiceCall })}
+            disabled={readOnly}
+            locked={readOnly}
+            compact={compact}
+          />
+          <ToggleSwitch
+            label="Replace with Bot"
+            checked={Boolean(settings.replaceLeftWithBot)}
+            onChange={(replaceLeftWithBot) => onChange({ replaceLeftWithBot })}
+            disabled={readOnly}
+            locked={readOnly}
+            compact={compact}
+          />
+        </>
       )}
 
       <RulesAccordion

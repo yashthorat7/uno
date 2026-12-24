@@ -1,4 +1,5 @@
 import { EVENTS, LIMITS } from '@uno/shared';
+import { attachBotRunner } from './botRunner.js';
 import * as defaultRoomStore from './roomStore.js';
 import { getRoomPublicStatus } from './roomStore.js';
 import * as defaultTelemetry from './telemetry.js';
@@ -208,7 +209,7 @@ export function createRoomCoordinator({
     broadcastRecentRooms();
   }
 
-  function handlePlayerRemoval(room, playerId, reason = 'left') {
+  function handlePlayerRemoval(room, playerId, reason = 'left', { replacedWithBot = null } = {}) {
     syncVoiceLeave(room.code, playerId);
     const alreadyWon = Boolean(room.match?.isWinner?.(playerId));
     const wasOver = Boolean(room.match?.isOver?.());
@@ -227,6 +228,29 @@ export function createRoomCoordinator({
           outcome: reason
         })
       );
+    }
+    if (replacedWithBot && room.match) {
+      room.match.renamePlayer?.(playerId, replacedWithBot.id);
+      if (reason === 'kicked') {
+        io.to(room.code).emit(EVENTS.PLAYER_KICKED, { playerId });
+      }
+      broadcastRoomState(room);
+      sendSnapshots(room);
+      if (!room.botRunner) {
+        room.botRunner = attachBotRunner(room, {
+          emitDelta,
+          emitUno: (r, banner) => io.to(r.code).emit(EVENTS.GAME_UNO_BANNER, banner)
+        });
+        room.botRunner?.start?.();
+      } else {
+        room.botRunner.onAction?.({
+          kind: 'sync',
+          turnSeatId: room.match.getTurnSeatId(),
+          direction: room.match.getDirection?.(),
+          over: room.match.isOver?.()
+        });
+      }
+      return;
     }
     const matchUpdate = room.match ? room.match.removePlayer(playerId, reason) : null;
     if (reason === 'kicked') {
@@ -247,7 +271,9 @@ export function createRoomCoordinator({
       }
       return;
     }
-    handlePlayerRemoval(res.room, res.playerId, 'left');
+    handlePlayerRemoval(res.room, res.playerId, 'left', {
+      replacedWithBot: res.replacedWithBot || null
+    });
     persistRoomTouch(res.room);
     broadcastRecentRooms();
   }
@@ -273,14 +299,20 @@ export function createRoomCoordinator({
     if (!room) return;
     roomManager.markPlayerKicked?.(room, targetId);
     const seat = room.seats.find((s) => s.id === targetId);
+    const socketId = seat?.socketId;
+    const targetName = seat?.name || null;
+    const nameVersion = seat?.nameVersion ?? 1;
     const targetMeta = room.seatMeta?.get(targetId) || {};
     const matchId = room.matchId || null;
-    const { empty, reset, expired } = roomManager.removePlayerFromRoom(room, targetId);
-    notifyAndDetachSocket(code, seat?.socketId, targetId);
+    const { empty, reset, expired, replacedWithBot } = roomManager.removePlayerFromRoom(
+      room,
+      targetId
+    );
+    notifyAndDetachSocket(code, socketId, targetId);
     if (empty) {
       if (!reset && !expired) cleanupRoomResources(room);
     } else {
-      handlePlayerRemoval(room, targetId, 'kicked');
+      handlePlayerRemoval(room, targetId, 'kicked', { replacedWithBot });
       persistRoomTouch(room);
       broadcastRecentRooms();
     }
@@ -288,8 +320,8 @@ export function createRoomCoordinator({
       telemetry.recordPlayerEvent?.({
         eventType: 'player_kick',
         clientId: targetId,
-        playerName: seat?.name || null,
-        nameVersion: seat?.nameVersion ?? 1,
+        playerName: targetName,
+        nameVersion,
         meta: targetMeta,
         roomCode: code,
         matchId,

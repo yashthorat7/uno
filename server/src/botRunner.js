@@ -17,13 +17,25 @@ function scheduleTimer(fn, ms) {
 
 export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
   const match = room?.match;
-  const botSeats = (room?.seats || []).filter((s) => s.isBot);
-  if (!match || botSeats.length === 0) return null;
+  const getBotSeats = () => (room?.seats || []).filter((s) => s.isBot);
+  const isBotSeat = (seatId) =>
+    Boolean(seatId && (room?.seats || []).some((s) => s.id === seatId && s.isBot));
+  if (!match || getBotSeats().length === 0) return null;
 
-  const botIds = new Set(botSeats.map((s) => s.id));
   const settings = room.settings || {};
   const traits = createBotTraits(room.seats);
   const memory = createBotMemory();
+
+  function getTrait(botId) {
+    let trait = traits.get(botId);
+    if (!trait) {
+      const seat = (room?.seats || []).find((s) => s.id === botId);
+      const created = createBotTraits(seat ? [seat] : [{ id: botId, isBot: true }]);
+      trait = created.get(botId);
+      if (trait) traits.set(botId, trait);
+    }
+    return trait;
+  }
 
   let currentDirection = match.getDirection?.() || 1;
   let botTimer = null;
@@ -52,7 +64,7 @@ export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
       // safety net if an event path drops a turn transition
       if (!isActive() || inFlight || botTimer !== null) return;
       const turnId = match.getTurnSeatId();
-      if (!turnId || !botIds.has(turnId)) return;
+      if (!turnId || !isBotSeat(turnId)) return;
       scheduleNextTurn(0);
     }, TALLY_MS);
     tallyTimer.unref?.();
@@ -85,7 +97,7 @@ export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
       nextNextCount: nextNextId ? match.getHand(nextNextId).length : 7,
       activeCount: active.length,
       settings,
-      trait: traits.get(botId),
+      trait: getTrait(botId),
       nextWeak: nextId ? memory.getWeak(nextId) : null,
       nextStrong: nextId ? memory.getStrong(nextId) : null
     };
@@ -116,7 +128,7 @@ export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
 
   function maybeCallUno(botId, remainingCount) {
     if (settings.unoRule === false || remainingCount !== 1) return;
-    const chance = traits.get(botId)?.unoRemember ?? 0.74;
+    const chance = getTrait(botId)?.unoRemember ?? 0.74;
     if (Math.random() < chance) dispatchCallUno(botId);
   }
 
@@ -129,8 +141,8 @@ export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
     const vulnId = res?.unoVulnerableId;
     if (!vulnId) return;
 
-    if (botIds.has(vulnId)) {
-      const vulnTrait = traits.get(vulnId);
+    if (isBotSeat(vulnId)) {
+      const vulnTrait = getTrait(vulnId);
       if (Math.random() < (vulnTrait?.lateUnoChance ?? 0.32)) {
         const lateMs = 650 + Math.random() * 650;
         lateUnoTimer = scheduleTimer(() => {
@@ -141,7 +153,7 @@ export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
       }
     }
 
-    const candidates = botSeats.filter(
+    const candidates = getBotSeats().filter(
       (s) => s.id !== vulnId && match.getHand(s.id).length > 0
     );
     if (candidates.length === 0) return;
@@ -152,11 +164,11 @@ export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
     }
 
     const catcher = candidates.find(
-      (s) => Math.random() < (traits.get(s.id)?.catchChance ?? 0.65)
+      (s) => Math.random() < (getTrait(s.id)?.catchChance ?? 0.65)
     );
     if (!catcher) return;
 
-    const delay = (traits.get(catcher.id)?.catchDelayMs ?? 1400) + Math.random() * 550;
+    const delay = (getTrait(catcher.id)?.catchDelayMs ?? 1400) + Math.random() * 550;
     unoTimer = scheduleTimer(() => {
       unoTimer = null;
       if (!isActive() || match.getUnoVulnerableId() !== vulnId) return;
@@ -170,8 +182,8 @@ export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
     const gen = ++actionGen;
     if (!isActive()) return;
     const turnId = match.getTurnSeatId();
-    if (!turnId || !botIds.has(turnId)) return;
-    const trait = traits.get(turnId);
+    if (!turnId || !isBotSeat(turnId)) return;
+    const trait = getTrait(turnId);
     const basePace = trait?.paceMs ?? 1400;
     const pendingExtra = match.getPendingDraw() > 0 ? 750 : 0;
     botTimer = scheduleTimer(

@@ -295,4 +295,119 @@ describe('mixed lobby bots, always-on host drag, and voice/vote isolation', () =
     vi.advanceTimersByTime(15_000);
     expect(playCards).toHaveBeenCalledTimes(1);
   });
+
+  it('replaces an exiting player with a bot when replaceLeftWithBot is true and avoids zombie rooms', () => {
+    vi.useFakeTimers();
+    const rm = createRoomManager();
+    const sockets = new Map();
+    const roomEvents = [];
+    const voiceRegistry = createVoiceRoomRegistry();
+    const voteManager = createVoteManager({
+      onVoteState: () => {},
+      onKickPassed: () => {},
+      onPenaltyPassed: () => {}
+    });
+    let onConnection;
+    const io = {
+      sockets: { sockets },
+      on: (ev, cb) => {
+        if (ev === 'connection') onConnection = cb;
+      },
+      to: (target) => ({
+        emit: (ev, payload) => roomEvents.push({ target, ev, payload }),
+        volatile: { emit: () => {} }
+      })
+    };
+    registerSocketHandlers(io, rm, voteManager, voiceRegistry);
+
+    const makeSocket = (id, clientId) => {
+      const handlers = new Map();
+      const s = {
+        id,
+        handshake: { auth: { clientId } },
+        on: (ev, cb) => handlers.set(ev, cb),
+        emit: vi.fn(),
+        join: vi.fn(),
+        leave: vi.fn(),
+        disconnect: vi.fn(),
+        trigger: (ev, data, ack) => handlers.get(ev)?.(data, ack)
+      };
+      sockets.set(id, s);
+      return s;
+    };
+
+    // replaceLeftWithBot: false keeps normal remove-player behavior
+    const sOff1 = makeSocket('sock_off1', 'off1');
+    const sOff2 = makeSocket('sock_off2', 'off2');
+    onConnection(sOff1);
+    onConnection(sOff2);
+    sOff1.trigger(EVENTS.ROOM_CREATE, {
+      settings: { roomSize: 2, replaceLeftWithBot: false },
+      profile: { name: 'OffHost' }
+    });
+    const offRoom = [...rm.rooms.values()][0];
+    sOff2.trigger(EVENTS.ROOM_JOIN, { code: offRoom.code, profile: { name: 'OffGuest' } });
+    sOff2.trigger(EVENTS.ROOM_SET_READY);
+    sOff1.trigger(EVENTS.ROOM_START);
+    sOff2.trigger(EVENTS.ROOM_LEAVE);
+    expect(offRoom.seats.some((s) => s.isBot)).toBe(false);
+    sOff1.trigger(EVENTS.ROOM_LEAVE);
+
+    // replaceLeftWithBot: true converts exiting host on their turn into a bot
+    const s1 = makeSocket('sock_r1', 'p1');
+    const s2 = makeSocket('sock_r2', 'p2');
+    onConnection(s1);
+    onConnection(s2);
+    s1.trigger(EVENTS.ROOM_CREATE, {
+      settings: { roomSize: 2, replaceLeftWithBot: true },
+      profile: { name: 'Alpha', avatarConfig: { skin: '#f1c27d', shirt: '#ff0000' } }
+    });
+    const room = [...rm.rooms.values()].find((r) => r.code !== offRoom.code);
+    s2.trigger(EVENTS.ROOM_JOIN, { code: room.code, profile: { name: 'Beta' } });
+    s2.trigger(EVENTS.ROOM_SET_READY);
+    s1.trigger(EVENTS.ROOM_START);
+
+    // force p1 to have the active turn before leaving
+    const p1Seat = room.seats.find((s) => s.id === 'p1');
+    const savedSlot = p1Seat.slot;
+    const savedAvatar = { ...p1Seat.avatarConfig };
+    const savedHand = room.match.getHand('p1').map((c) => c.id);
+    if (room.match.getTurnSeatId() !== 'p1') {
+      const d = room.match.draw('p2');
+      if (room.match.getTurnSeatId() === 'p2' && d) room.match.pass('p2');
+    }
+    expect(room.match.getTurnSeatId()).toBe('p1');
+    expect(room.botRunner).toBeNull();
+
+    roomEvents.length = 0;
+    s1.trigger(EVENTS.ROOM_LEAVE);
+
+    const botSeat = room.seats.find((s) => s.isBot);
+    expect(botSeat).toBeTruthy();
+    expect(botSeat.id).not.toBe('p1');
+    expect(botSeat.id.startsWith('bot_')).toBe(true);
+    expect(botSeat.slot).toBe(savedSlot);
+    expect(botSeat.name).toBe('Alpha');
+    expect(botSeat.avatarConfig).toEqual(savedAvatar);
+    expect(room.match.getHand(botSeat.id).map((c) => c.id)).toEqual(savedHand);
+    expect(room.hostId).toBe('p2');
+    expect(room.match.getTurnSeatId()).toBe(botSeat.id);
+    expect(room.botRunner).toBeTruthy();
+
+    // remaining human receives fresh snapshot with takeover bot id
+    expect(roomEvents.some((e) => e.target === 'sock_r2' && e.ev === EVENTS.GAME_SNAPSHOT)).toBe(
+      true
+    );
+
+    // takeover bot actually plays its turn automatically
+    roomEvents.length = 0;
+    vi.advanceTimersByTime(5000);
+    expect(roomEvents.some((e) => e.ev === EVENTS.GAME_DELTA)).toBe(true);
+
+    // last human leaves -> room resets empty, no zombie all-bot match remains
+    s2.trigger(EVENTS.ROOM_LEAVE);
+    expect(room.seats).toHaveLength(0);
+    expect(room.match).toBeNull();
+    expect(room.botRunner).toBeNull();
+  });
 });
