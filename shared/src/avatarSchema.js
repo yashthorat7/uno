@@ -97,7 +97,7 @@ const HEAD_STYLE_IDS = Object.freeze([
   0, 1, 2, 3, 4, 16, 17, 18, 5, 6, 25, 26, 27, 7, 28, 29, 8, 30, 13, 14, 19, 31, 20, 9, 21, 10, 11,
   15, 12, 22, 23, 24
 ]);
-const FACE_STYLE_IDS = Object.freeze([0, 6, 7, 8, 9, 13, 14, 15, 11, 16, 17, 18, 19]);
+const FACE_STYLE_IDS = Object.freeze([0, 6, 7, 8, 9, 13, 14, 15, 11, 17, 18]);
 const BODY_STYLE_IDS = Object.freeze([
   1, 2, 11, 5, 6, 4, 8, 3, 12, 7, 9, 13, 14, 15, 16, 10
 ]);

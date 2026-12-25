@@ -13,7 +13,7 @@ import {
 } from '../client/src/game3d/avatar/avatarBuilder.js';
 import { buildStylizedAvatar } from '../client/src/game3d/avatar/avatarModel.js';
 import { getThumbCameraFraming } from '../client/src/game3d/avatar/avatarThumbnails.js';
-import { applyFaceEmote, createEmoteSystem } from '../client/src/game3d/interaction/emoteSystem.js';
+import { createEmoteSystem } from '../client/src/game3d/interaction/emoteSystem.js';
 
 describe('avatar 3D geometry & thumbnail framing invariants', () => {
   it('keeps monkey cap cutout completely clear of eyes, nose, and smile', () => {
@@ -173,31 +173,6 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
     expect(oxygenMask.faceRig.mouth).toBeNull();
     expect(oxygenMask.hasEyesOpen).toBe(true);
 
-    const shades = buildStylizedAvatar({ face: { s: 16, c: '#1E202B' } }, { batched: true });
-    expect(shades.faceRig.eyes).toHaveLength(0);
-    expect(shades.faceRig.mouth.smile.visible).toBe(true);
-    expect(shades.hasEyesOpen).toBe(false);
-    expect(shades.faceRig.drops.laughDropL).toBeTruthy();
-    expect(shades.faceRig.drops.laughDropR).toBeTruthy();
-
-    const visor = buildStylizedAvatar({ face: { s: 19, c: '#226CE0' } }, { batched: true });
-    expect(visor.faceRig.eyes).toHaveLength(0);
-    expect(visor.faceRig.brows).toHaveLength(0);
-    expect(visor.faceRig.mouth.smile.visible).toBe(true);
-    expect(visor.hasEyesOpen).toBe(false);
-    expect(visor.faceRig.drops.laughDropL).toBeTruthy();
-    expect(visor.faceRig.drops.laughDropR).toBeTruthy();
-
-    for (const rig of [shades, visor]) {
-      for (const emoteId of ['laugh', 'cry']) {
-        applyFaceEmote(rig.faceRig, emoteId, 0.2, 1);
-        expect(rig.faceRig.drops.laughDropL.visible).toBe(true);
-        expect(rig.faceRig.drops.laughDropR.visible).toBe(true);
-        expect(rig.faceRig.drops.laughDropL.position.z).toBeGreaterThan(0.22);
-        expect(rig.faceRig.drops.laughDropR.position.z).toBeGreaterThan(0.22);
-      }
-    }
-
     const ghost = buildStylizedAvatar({}, { batched: true, ghost: true });
     expect(ghost.faceRig).toBeNull();
   });
@@ -258,5 +233,35 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
     expect(av.faceRig.brows[0].pivot.visible).toBe(false);
     expect(av.faceRig.eyes[0].pill.visible).toBe(true);
     emotes.dispose();
+  });
+
+  it('keeps afro, ringlet, bowl cut, beard, mustache, and wizard beard flush and eye-clear', () => {
+    const geos = getAvatarGeos();
+
+    const afroBox = new THREE.Box3().setFromBufferAttribute(geos.afroDome.getAttribute('position'));
+    expect(afroBox.max.y).toBeGreaterThan(0.27);
+    expect(afroBox.min.y).toBeLessThan(-0.04);
+
+    const wizBox = new THREE.Box3().setFromBufferAttribute(
+      geos.wizardBeardFull.getAttribute('position')
+    );
+    expect(wizBox.max.z).toBeLessThan(0.22);
+
+    const beardPos = geos.beardShell.getAttribute('position');
+    let maxAbsX = 0;
+    for (let i = 0; i < beardPos.count; i++) {
+      maxAbsX = Math.max(maxAbsX, Math.abs(beardPos.getX(i)));
+    }
+    expect(maxAbsX).toBeGreaterThan(0.2);
+
+    const mustBox = new THREE.Box3().setFromBufferAttribute(geos.mustacheL.getAttribute('position'));
+    expect(mustBox.max.y).toBeLessThan(-0.029);
+    expect(mustBox.max.z).toBeLessThan(0.216);
+
+    const bowlBox = new THREE.Box3().setFromBufferAttribute(geos.bowlCut.getAttribute('position'));
+    expect(bowlBox.max.x).toBeLessThan(0.235);
+
+    const ringletPos = geos.ringletShell.getAttribute('position');
+    expect(ringletPos.count).toBeGreaterThan(0);
   });
 });

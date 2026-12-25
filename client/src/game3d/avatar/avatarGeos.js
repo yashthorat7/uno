@@ -284,19 +284,189 @@ function makeHeadPatchGeo(yMin, yMax, thetaCenter, thetaSpan, normalOffset = 0.0
   return geo;
 }
 
+function makeAfroDomeGeo() {
+  const segsU = 28;
+  const segsV = 14;
+  const pos = [];
+  const idx = [];
+  const stride = segsU + 1;
+
+  for (let v = 0; v <= segsV; v++) {
+    const tv = v / segsV;
+    const crownT = tv * tv;
+    for (let u = 0; u <= segsU; u++) {
+      const th = (u / segsU) * Math.PI * 2;
+      const backW = (1 - Math.cos(th)) * 0.5;
+      const sideW = Math.sin(th) * Math.sin(th);
+      const yMin = THREE.MathUtils.lerp(0.088, -0.068, backW) - sideW * 0.016;
+      const phiMin = THREE.MathUtils.clamp((yMin - 0.065) / 0.23, -0.58, 0.25);
+      const phi = THREE.MathUtils.lerp(phiMin, Math.PI * 0.5, tv);
+      const cosP = Math.cos(phi);
+      const sinP = Math.sin(phi);
+      const edgeFade = Math.sin(tv * Math.PI);
+      const lobe =
+        (Math.sin(th * 9) * Math.cos(phi * 5) * 0.012 +
+          Math.cos(th * 6 + phi * 4) * 0.008) *
+        edgeFade;
+      const puff = 0.014 * Math.pow(edgeFade, 0.7);
+      const rx = 0.254 + puff + lobe;
+      const ry = 0.228 + puff * 0.8 + lobe * 0.75;
+      const rz = 0.242 + puff + lobe;
+      const x = Math.sin(th) * cosP * rx;
+      const z = Math.cos(th) * cosP * rz - 0.016 * (0.35 + 0.65 * (1 - crownT));
+      const y = 0.066 + sinP * ry;
+
+      if (v === 0) {
+        const f = getHeadSurfaceFrame(yMin, th);
+        pos.push(
+          f.pos.x - f.normal.x * 0.005,
+          f.pos.y - f.normal.y * 0.005,
+          f.pos.z - f.normal.z * 0.005
+        );
+      } else {
+        pos.push(x, y, z);
+      }
+    }
+  }
+
+  for (let v = 0; v < segsV; v++) {
+    for (let u = 0; u < segsU; u++) {
+      const a = v * stride + u;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      idx.push(a, b, d, a, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function makeRingletShellGeo() {
+  const segsU = 28;
+  const segsV = 12;
+  const pos = [];
+  const idx = [];
+  const stride = segsU + 1;
+  const phiStart = Math.PI * 0.42;
+  const phiLen = Math.PI * 1.16;
+
+  const buildLayer = (isOuter) => {
+    const base = pos.length / 3;
+    for (let v = 0; v <= segsV; v++) {
+      const tv = v / segsV;
+      for (let u = 0; u <= segsU; u++) {
+        const tu = u / segsU;
+        const th = phiStart + tu * phiLen;
+        const sideFade = Math.sin(tu * Math.PI);
+        const scallop = Math.sin(tu * Math.PI * 10) * 0.018 * (1 - tv) * Math.pow(sideFade, 0.3);
+        const yBot = -0.195 - scallop;
+        const yTop = 0.115;
+        const y = THREE.MathUtils.lerp(yBot, yTop, tv);
+        const waveR =
+          (Math.cos(tu * Math.PI * 11) * 0.016 + Math.sin(tv * Math.PI * 3.5) * 0.008) *
+          Math.pow(sideFade, 0.35);
+        const baseR = THREE.MathUtils.lerp(0.252, 0.242, tv) + waveR;
+        const r = isOuter ? baseR : Math.min(0.204, baseR - 0.038);
+        const edgePinch = tv === 0 ? Math.pow(sideFade, 0.22) : 1;
+        const effR = isOuter ? r * (0.95 + 0.05 * edgePinch) : r;
+        pos.push(Math.sin(th) * effR * 1.04, y, Math.cos(th) * effR * 0.96 - 0.012);
+      }
+    }
+    return base;
+  };
+
+  const outB = buildLayer(true);
+  const inB = buildLayer(false);
+
+  for (let v = 0; v < segsV; v++) {
+    for (let u = 0; u < segsU; u++) {
+      const a = outB + v * stride + u;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      idx.push(a, b, d, a, d, c);
+      const ia = inB + v * stride + u;
+      const ib = ia + 1;
+      const ic = ia + stride;
+      const id = ic + 1;
+      idx.push(ia, id, ib, ia, ic, id);
+    }
+  }
+  for (let u = 0; u < segsU; u++) {
+    const oa = outB + u;
+    const ob = oa + 1;
+    const ia = inB + u;
+    const ib = ia + 1;
+    idx.push(oa, ib, ob, oa, ia, ib);
+  }
+  for (let v = 0; v < segsV; v++) {
+    const ol = outB + v * stride;
+    const olc = ol + stride;
+    const il = inB + v * stride;
+    const ilc = il + stride;
+    idx.push(ol, olc, ilc, ol, ilc, il);
+    const or = outB + v * stride + segsU;
+    const orc = or + stride;
+    const ir = inB + v * stride + segsU;
+    const irc = ir + stride;
+    idx.push(or, irc, orc, or, ir, irc);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function makeMustacheTubeGeo(side) {
+  const curvePts = [
+    [0.0, -0.04, 0.003],
+    [0.12, -0.04, 0.004],
+    [0.25, -0.043, 0.003],
+    [0.39, -0.049, 0.001],
+    [0.49, -0.054, -0.003]
+  ];
+  const pts = curvePts.map(([th, yRel, nOff]) => {
+    const f = getHeadSurfaceFrame(yRel, side * th);
+    const p = f.pos.clone().addScaledVector(f.normal, nOff);
+    return [p.x, p.y, p.z];
+  });
+  return makeTube({ pts, rStart: 0.0095, rEnd: 0.0042, steps: 8, radial: 8 });
+}
+
 function makePillowBeardGeo({
-  thMax = 1.08,
-  yBotCenter = -0.205,
-  yBotEdge = -0.105,
+  thMax = 1.48,
+  yBotCenter = -0.202,
+  yBotEdge = -0.052,
   yTopCenter = -0.104,
-  yTopEdge = -0.024,
-  thickness = 0.032,
-  segsU = 22,
+  yTopMid = -0.05,
+  yTopEdge = 0.008,
+  midFrac = 0.34,
+  thickness = 0.018,
+  segsU = 28,
   segsV = 12
 }) {
   const pos = [];
   const idx = [];
   const stride = segsU + 1;
+
+  const evalYTop = (absS) => {
+    if (yTopMid === null) {
+      return THREE.MathUtils.lerp(yTopCenter, yTopEdge, Math.pow(absS, 1.35));
+    }
+    if (absS < midFrac) {
+      const k = THREE.MathUtils.smoothstep(absS, 0.14, midFrac);
+      return THREE.MathUtils.lerp(yTopCenter, yTopMid, k);
+    }
+    const k = (absS - midFrac) / Math.max(1e-5, 1 - midFrac);
+    return THREE.MathUtils.lerp(yTopMid, yTopEdge, Math.pow(k, 0.85));
+  };
 
   const buildLayer = (isOuter) => {
     const base = pos.length / 3;
@@ -307,12 +477,15 @@ function makePillowBeardGeo({
         const s = (tu - 0.5) * 2;
         const th = s * thMax;
         const absS = Math.abs(s);
-        const yBot = THREE.MathUtils.lerp(yBotCenter, yBotEdge, absS * absS);
-        const yTop = THREE.MathUtils.lerp(yTopCenter, yTopEdge, Math.pow(absS, 1.35));
+        const yBot = THREE.MathUtils.lerp(yBotCenter, yBotEdge, Math.pow(absS, 1.75));
+        const yTop = evalYTop(absS);
         const y = THREE.MathUtils.lerp(yBot, yTop, tv);
         const f = getHeadSurfaceFrame(y, th);
-        const dome = Math.pow(Math.sin(tv * Math.PI), 0.46) * Math.pow(Math.cos(s * Math.PI * 0.5), 0.4);
-        const off = isOuter ? -0.004 + thickness * dome : -0.004;
+        const dome =
+          Math.pow(Math.sin(tv * Math.PI), 0.58) * Math.pow(Math.cos(s * Math.PI * 0.5), 0.42);
+        const chinFull = 1 + (1 - absS) * (1 - tv) * 0.22;
+        const inset = -0.005;
+        const off = isOuter ? inset + thickness * dome * chinFull : inset;
         const p = f.pos.addScaledVector(f.normal, off);
         pos.push(p.x, p.y, p.z);
       }
@@ -356,16 +529,18 @@ function makeWizardBeardGeo() {
     const base = pos.length / 3;
     for (let v = 0; v <= segsV; v++) {
       const tv = v / segsV;
-      const y = THREE.MathUtils.lerp(-0.105, -0.395, tv);
-      const halfW = THREE.MathUtils.lerp(0.142, 0.018, Math.pow(tv, 1.3));
-      const baseZ = 0.168 + Math.sin(tv * Math.PI * 0.8) * 0.068;
-      const thick = Math.sin(tv * Math.PI) * 0.032 + (1 - tv) * 0.014;
+      const y = THREE.MathUtils.lerp(-0.104, -0.378, tv);
+      const halfW = THREE.MathUtils.lerp(0.132, 0.024, Math.pow(tv, 1.18));
+      const baseZ = THREE.MathUtils.lerp(0.168, 0.142, tv) + Math.sin(tv * Math.PI) * 0.018;
+      const topFade = THREE.MathUtils.smoothstep(tv, 0, 0.22);
+      const thick = (Math.sin(tv * Math.PI) * 0.024 + (1 - tv) * 0.01) * (0.2 + 0.8 * topFade);
       for (let u = 0; u <= segsU; u++) {
         const s = (u / segsU - 0.5) * 2;
         const roundX = Math.cos(s * Math.PI * 0.5);
-        const wave = Math.cos(s * Math.PI * 2.5) * 0.004 * (1 - tv);
-        const zCurve = baseZ - s * s * 0.062;
-        const z = isFront ? zCurve + thick * roundX + wave : zCurve - 0.01 * roundX;
+        const edgeFade = Math.pow(Math.sin((v / segsV) * Math.PI), 0.35) * roundX;
+        const wave = Math.cos(s * Math.PI * 3) * 0.003 * edgeFade;
+        const zCurve = baseZ - s * s * 0.064 * (1 - tv * 0.35);
+        const z = isFront ? zCurve + thick * roundX + wave : zCurve - 0.014 * roundX;
         pos.push(s * halfW, y, z);
       }
     }
@@ -388,6 +563,26 @@ function makeWizardBeardGeo() {
       const bd = bc + 1;
       idx.push(ba, bb, bd, ba, bd, bc);
     }
+  }
+  for (let v = 0; v < segsV; v++) {
+    const fl = frontB + v * stride;
+    const flc = fl + stride;
+    const bl = backB + v * stride;
+    const blc = bl + stride;
+    idx.push(fl, blc, flc, fl, bl, blc);
+    const fr = frontB + v * stride + segsU;
+    const frc = fr + stride;
+    const br = backB + v * stride + segsU;
+    const brc = br + stride;
+    idx.push(fr, frc, brc, fr, brc, br);
+  }
+  for (let u = 0; u < segsU; u++) {
+    const ft = frontB + u;
+    const fb = frontB + segsV * stride + u;
+    const bt = backB + u;
+    const bb = backB + segsV * stride + u;
+    idx.push(ft, ft + 1, bt + 1, ft, bt + 1, bt);
+    idx.push(fb, bb + 1, fb + 1, fb, bb, bb + 1);
   }
 
   const geo = new THREE.BufferGeometry();
@@ -738,6 +933,8 @@ export function getAvatarGeos() {
     bowlCut: makeLathe(LP.bowlCut, 24),
     bobShell: makeLathe(LP.bobShell, 28, Math.PI * 0.42, Math.PI * 1.16),
     longHairShell: makeLathe(LP.longHairShell, 28, Math.PI * 0.42, Math.PI * 1.16),
+    afroDome: makeAfroDomeGeo(),
+    ringletShell: makeRingletShellGeo(),
 
     capDome: new THREE.SphereGeometry(0.23, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.43),
     capBrim: new THREE.CylinderGeometry(0.205, 0.214, 0.02, 16, 1, false, -0.78, 1.56),
@@ -750,9 +947,9 @@ export function getAvatarGeos() {
       28,
       1.01,
       0.95,
-      (cx, cy, cz) => cz > 0.04 && (cx / 0.118) ** 2 + ((cy - 0.002) / 0.096) ** 2 < 1
+      (cx, cy, cz) => cz > 0.04 && (cx / 0.112) ** 2 + ((cy - 0.004) / 0.088) ** 2 < 1
     ),
-    monkeyRing: new THREE.TorusGeometry(0.122, 0.02, 8, 22),
+    monkeyRing: new THREE.TorusGeometry(0.116, 0.024, 8, 22),
     monkeyNeck: new THREE.TorusGeometry(0.142, 0.024, 8, 16),
     headband: new THREE.TorusGeometry(0.244, 0.016, 8, 20, Math.PI),
     earcup: new THREE.CylinderGeometry(0.068, 0.068, 0.042, 14),
@@ -789,23 +986,28 @@ export function getAvatarGeos() {
 
     eyeArc: new THREE.TorusGeometry(0.024, 0.0065, 6, 12, Math.PI * 0.85),
     beardShell: makePillowBeardGeo({
-      thMax: 1.08,
-      yBotCenter: -0.205,
-      yBotEdge: -0.105,
+      thMax: 1.48,
+      yBotCenter: -0.202,
+      yBotEdge: -0.052,
       yTopCenter: -0.104,
-      yTopEdge: -0.024,
-      thickness: 0.032
+      yTopMid: -0.052,
+      yTopEdge: 0.008,
+      midFrac: 0.32,
+      thickness: 0.02
     }),
     goateeShell: makePillowBeardGeo({
-      thMax: 0.4,
-      yBotCenter: -0.202,
+      thMax: 0.36,
+      yBotCenter: -0.199,
       yBotEdge: -0.145,
       yTopCenter: -0.104,
-      yTopEdge: -0.115,
-      thickness: 0.026,
+      yTopMid: null,
+      yTopEdge: -0.118,
+      thickness: 0.017,
       segsU: 14,
       segsV: 10
     }),
+    mustacheL: makeMustacheTubeGeo(1),
+    mustacheR: makeMustacheTubeGeo(-1),
     wizardBeardFull: makeWizardBeardGeo(),
     strap: new THREE.TorusGeometry(0.048, 0.012, 7, 12),
     shadowPlane: new THREE.PlaneGeometry(1.02, 0.88)

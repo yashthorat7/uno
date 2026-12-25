@@ -6,10 +6,8 @@ import partData from '../data/avatarPartData.json' with { type: 'json' };
 const {
   swoop: LOCKS_SWOOP,
   short: LOCKS_SHORT,
-  curly: LOCKS_CURLY,
   tousled: LOCKS_TOUSLED,
   mohawk: LOCKS_MOHAWK,
-  bobLower: LOCKS_BOB_LOWER,
   bangsSide: LOCKS_BANGS_SIDE
 } = partData.hairLocks;
 
@@ -27,29 +25,33 @@ function emitRibbonBow(emit, key, geos, x, y, z, rx = 0, ry = 0, rz = 0, s = 1) 
 
 function emitBraidSide(emit, hairKey, tieKey, geos, side) {
   const pts = [
-    [side * 0.188, 0.038, -0.045, 0.042],
-    [side * 0.214, -0.028, -0.025, 0.04],
-    [side * 0.218, -0.095, 0.005, 0.038],
-    [side * 0.212, -0.158, 0.035, 0.034],
-    [side * 0.2, -0.212, 0.062, 0.03],
-    [side * 0.186, -0.258, 0.082, 0.024]
+    [side * 0.192, 0.04, -0.042, 0.04],
+    [side * 0.214, -0.028, -0.032, 0.038],
+    [side * 0.214, -0.095, -0.014, 0.036],
+    [side * 0.204, -0.158, 0.004, 0.033],
+    [side * 0.192, -0.212, 0.018, 0.029],
+    [side * 0.178, -0.256, 0.028, 0.023]
   ];
   for (let i = 0; i < pts.length; i++) {
     const [x, y, z, r] = pts[i];
-    emit(hairKey, geos.sphereHi, x, y, z, r * 0.92, r * 1.15, r * 0.92, 0.25, 0, -side * 0.15);
+    emit(hairKey, geos.sphereHi, x, y, z, r * 0.92, r * 1.15, r * 0.92, 0.18, 0, -side * 0.12);
   }
-  emit(tieKey, geos.strap, side * 0.19, -0.236, 0.072, 0.62, 0.62, 0.9, Math.PI / 2 - 0.25, 0, 0);
-  emit(hairKey, geos.sphereHi, side * 0.18, -0.278, 0.09, 0.028, 0.034, 0.026, 0.3, 0, 0);
+  emit(tieKey, geos.strap, side * 0.182, -0.236, 0.022, 0.62, 0.62, 0.9, Math.PI / 2 - 0.18, 0, 0);
+  emit(hairKey, geos.sphereHi, side * 0.174, -0.274, 0.032, 0.026, 0.032, 0.024, 0.2, 0, 0);
 }
 
 export function populateHead(emit, style, geos) {
   if (style === 0) return 0.23;
 
+  if (style === 3) {
+    emit('head', geos.afroDome, 0, 0, 0);
+    return 0.27;
+  }
+
   if (style >= 1 && style <= 8) {
     emit('head', geos.hairCap, 0, 0.006, -0.008, 1.0, 1.0, 0.96, -0.22, 0, 0);
     if (style === 1) emitLockList(emit, 'head', LOCKS_SWOOP, geos.sphereHi);
     else if (style === 2) emitLockList(emit, 'head', LOCKS_SHORT, geos.sphereHi);
-    else if (style === 3) emitLockList(emit, 'head', LOCKS_CURLY, geos.sphereHi);
     else if (style === 4) emitLockList(emit, 'head', LOCKS_TOUSLED, geos.cone);
     else if (style === 5) {
       emit('head', geos.bobShell, 0, 0.015, 0, 1, 1, 1);
@@ -89,7 +91,7 @@ export function populateHead(emit, style, geos) {
   if (style === 25) {
     emit('head', geos.hairCap, 0, 0.006, -0.008, 1.0, 1.0, 0.96, -0.22, 0, 0);
     emit('head', geos.sidePony, 0, 0, 0);
-    emit('headTrim', geos.strap, 0.145, 0.048, -0.145, 0.95, 0.95, 1.3, 0.2, 0.75, 0);
+    emit('headTrim', geos.strap, 0.16, 0.06, -0.135, 0.92, 0.92, 1.25, 0.2, 0.72, 0);
     emitLockList(emit, 'head', LOCKS_SHORT, geos.sphereHi);
     return 0.255;
   }
@@ -135,26 +137,9 @@ export function populateHead(emit, style, geos) {
   }
 
   if (style === 30) {
-    emit('head', geos.hairCap, 0, 0.006, -0.008, 1.0, 1.0, 0.96, -0.22, 0, 0);
-    emitLockList(emit, 'head', LOCKS_CURLY, geos.sphereHi);
-    const sideCurls = [
-      [0.21, 0.03, 0.03, 0.072],
-      [-0.21, 0.03, 0.03, 0.072],
-      [0.215, -0.06, 0.02, 0.076],
-      [-0.215, -0.06, 0.02, 0.076],
-      [0.195, -0.15, 0.015, 0.072],
-      [-0.195, -0.15, 0.015, 0.072],
-      [0.12, -0.08, -0.16, 0.085],
-      [-0.12, -0.08, -0.16, 0.085],
-      [0, -0.1, -0.18, 0.09],
-      [0.11, -0.18, -0.14, 0.078],
-      [-0.11, -0.18, -0.14, 0.078],
-      [0, -0.2, -0.16, 0.082]
-    ];
-    for (const [cx, cy, cz, r] of sideCurls) {
-      emit('head', geos.sphereHi, cx, cy, cz, r, r * 1.08, r);
-    }
-    return 0.31;
+    emit('head', geos.afroDome, 0, 0, 0, 1.02, 0.98, 1.0);
+    emit('head', geos.ringletShell, 0, 0, 0);
+    return 0.275;
   }
 
   if (style === 31) {
@@ -174,14 +159,14 @@ export function populateHead(emit, style, geos) {
   }
 
   if (style === 17) {
-    emit('head', geos.sphere, 0, 0.264, 0.068, 0.072, 0.095, 0.165, 0.34, 0, 0);
-    emit('head', geos.sphere, 0, 0.242, -0.055, 0.064, 0.068, 0.115, -0.22, 0, 0);
-    return 0.32;
+    emit('head', geos.sphereHi, 0, 0.226, 0.064, 0.068, 0.062, 0.132, 0.26, 0, 0);
+    emit('head', geos.sphereHi, 0, 0.212, -0.036, 0.062, 0.052, 0.118, -0.18, 0, 0);
+    return 0.29;
   }
 
   if (style === 18) {
-    emit('head', geos.bowlCut, 0, 0.008, -0.004, 1.02, 1.0, 0.98, -0.04, 0, 0);
-    return 0.265;
+    emit('head', geos.bowlCut, 0, 0.008, -0.002, 1.0, 1.0, 0.96, -0.05, 0, 0);
+    return 0.258;
   }
 
   if (style === 9 || style === 10 || style === 21) {
@@ -222,7 +207,7 @@ export function populateHead(emit, style, geos) {
 
   if (style === 12) {
     emit('head', geos.monkeyCap, 0, 0, 0, 1, 1, 1);
-    emit('headTrim', geos.monkeyRing, 0, 0.002, 0.2, 1.02, 0.84, 1.18, 0, 0, 0);
+    emit('headTrim', geos.monkeyRing, 0, 0.004, 0.194, 1.04, 0.86, 1.25, 0.08, 0, 0);
     emit('headTrim', geos.monkeyNeck, 0, -0.212, 0, 1, 1, 1, Math.PI / 2, 0, 0);
     emit('headTrim', geos.sphere, 0, 0.28, -0.01, 0.054, 0.054, 0.054);
     return 0.33;
@@ -233,7 +218,7 @@ export function populateHead(emit, style, geos) {
     if (style === 13) {
       emitLockList(emit, 'underHair', LOCKS_SWOOP, geos.sphere);
     } else {
-      emitLockList(emit, 'underHair', LOCKS_BOB_LOWER, geos.sphere);
+      emit('underHair', geos.bobShell, 0, 0.015, 0, 0.98, 1, 0.98);
       emitLockList(emit, 'underHair', LOCKS_BANGS_SIDE, geos.sphere);
     }
     emit('head', geos.headband, 0, 0.014, -0.008, 1, 1, 1, 0, 0, 0);
@@ -267,7 +252,6 @@ export function populateHead(emit, style, geos) {
     emit('head', geos.bucketCrown, 0, 0.168, -0.008, 1, 1, 1, -0.08, 0, 0);
     emit('headTrim', geos.bucketBrim, 0, 0.114, -0.002, 1, 1, 1, -0.08, 0, 0);
     emit('headTrim', geos.beanieBand, 0, 0.128, -0.004, 0.99, 0.99, 0.55, Math.PI / 2 - 0.08, 0, 0);
-    emitLockList(emit, 'underHair', LOCKS_BANGS_SIDE, geos.sphere);
     return 0.26;
   }
 
@@ -363,8 +347,8 @@ export function populateFace(emit, style, geos) {
   } else if (style === 13) {
     emit('face', geos.beardShell, 0, 0, 0);
     emit('face', geos.wizardBeardFull, 0, 0, 0);
-    emit('face', geos.mustacheL, 0, -0.002, 0.006, 1.12, 1.12, 1.12);
-    emit('face', geos.mustacheR, 0, -0.002, 0.006, 1.12, 1.12, 1.12);
+    emit('face', geos.mustacheL, 0, 0, 0, 1.04, 1.06, 1.0);
+    emit('face', geos.mustacheR, 0, 0, 0, 1.04, 1.06, 1.0);
   } else if (style === 14) {
     const noseF = getHeadSurfaceFrame(-0.022, 0);
     emit(
@@ -386,13 +370,6 @@ export function populateFace(emit, style, geos) {
     emit('faceTrim', geos.cyl, 0, -0.048, 0.268, 0.016, 0.008, 0.016, Math.PI / 2, 0, 0);
     emit('face', geos.oxygenTube, 0, 0, 0, 1, 1, 1);
     emit('dark', geos.beanieBand, 0, -0.042, 0, 0.96, 0.96, 0.35, Math.PI / 2 + 0.12, 0, 0);
-  } else if (style === 16) {
-    emit('face', geos.box, 0, 0.02, 0.212, 0.044, 0.012, 0.014);
-    [-1, 1].forEach((side) => {
-      emit('face', geos.box, side * 0.072, 0.014, 0.206, 0.088, 0.058, 0.024, 0, side * 0.22, 0);
-      emit('dark', geos.box, side * 0.072, 0.014, 0.214, 0.074, 0.044, 0.016, 0, side * 0.22, 0);
-      emit('face', geos.box, side * 0.158, 0.018, 0.125, 0.01, 0.012, 0.155, 0, -side * 0.48, 0);
-    });
   } else if (style === 17) {
     emit('face', geos.box, 0, 0.016, 0.214, 0.042, 0.008, 0.008);
     [-1, 1].forEach((side) => {
@@ -401,13 +378,7 @@ export function populateFace(emit, style, geos) {
     });
   } else if (style === 18) {
     emit('face', geos.sphere, -0.072, 0.014, 0.202, 0.048, 0.042, 0.022, 0, -0.32, 0);
-    emit('dark', geos.beanieBand, 0, 0.026, 0, 0.96, 0.91, 0.34, Math.PI / 2 + 0.16, 0.2, -0.18);
-  } else if (style === 19) {
-    emit('face', geos.box, 0, 0.016, 0.214, 0.255, 0.054, 0.022);
-    emit('dark', geos.box, 0, 0.018, 0.221, 0.232, 0.036, 0.014);
-    [-1, 1].forEach((side) => {
-      emit('face', geos.box, side * 0.158, 0.02, 0.125, 0.012, 0.014, 0.165, 0, -side * 0.42, 0);
-    });
+    emit('dark', geos.beanieBand, 0, 0.056, 0, 0.9, 0.87, 0.3, Math.PI / 2 + 0.16, 0.28, 0.26);
   }
 }
 

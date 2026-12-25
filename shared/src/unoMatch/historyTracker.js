@@ -2,7 +2,7 @@ import { LIMITS } from '../constants.js';
 
 export function getHistoryLimit(playerCount) {
   const n = Math.max(2, Math.min(LIMITS.MAX_PLAYERS, Number(playerCount) || 2));
-  return Math.round(4.5 + 0.75 * n);
+  return n * 3;
 }
 
 export function createHistoryTracker(seatOrder, firstCard) {

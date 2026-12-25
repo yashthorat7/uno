@@ -172,10 +172,10 @@
     { "id": 13, "hidesEyes": false, "hidesNose": false, "palette": "faceHair" },
     { "id": 14, "hidesEyes": false, "hidesNose": true, "palette": "faceProp" },
     { "id": 15, "hidesEyes": false, "hidesNose": false, "palette": "faceProp" },
-    { "id": 16, "hidesEyes": true, "hidesNose": false, "palette": "eyewear" },
+    null,
     { "id": 17, "hidesEyes": false, "hidesNose": false, "palette": "eyewear" },
     { "id": 18, "hidesEyes": false, "hidesNose": false, "palette": "eyewear" },
-    { "id": 19, "hidesEyes": true, "hidesNose": false, "palette": "eyewear" }
+    null
   ],
   "bodyPalettes": [
     null,

@@ -461,10 +461,10 @@ describe('unoEngine & shoe rules', () => {
     match.dispose();
   });
 
-  it('scales stored history length from 6 at 2 players to 12 at 10 with shrinking ratio', () => {
+  it('scales stored history length as player count times 3', () => {
     expect(getHistoryLimit(2)).toBe(6);
-    expect(getHistoryLimit(10)).toBe(12);
-    expect(getHistoryLimit(2) / 2).toBeGreaterThan(getHistoryLimit(10) / 10);
+    expect(getHistoryLimit(4)).toBe(12);
+    expect(getHistoryLimit(10)).toBe(30);
 
     const seats2 = SEATS.slice(0, 2);
     const match2 = createUnoMatch(

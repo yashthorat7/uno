@@ -59,14 +59,17 @@ function drawReverseIcon(ctx, scale, col) {
   [-1, 1].forEach((dir) => {
     ctx.save();
     if (dir === -1) ctx.rotate(Math.PI);
+    // curved matte-style uno reverse arrow sweeping across the diagonal
     ctx.beginPath();
-    ctx.moveTo(-26, -12);
-    ctx.lineTo(10, -12);
-    ctx.lineTo(10, -25);
-    ctx.lineTo(32, -5);
-    ctx.lineTo(10, 15);
+    ctx.moveTo(-26, -3);
+    ctx.quadraticCurveTo(-24, -22, -2, -22);
+    ctx.lineTo(10, -22);
+    ctx.lineTo(10, -32);
+    ctx.lineTo(31, -15);
     ctx.lineTo(10, 2);
-    ctx.lineTo(-26, 2);
+    ctx.lineTo(10, -8);
+    ctx.lineTo(-2, -8);
+    ctx.quadraticCurveTo(-13, -8, -14, 1);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
@@ -74,24 +77,89 @@ function drawReverseIcon(ctx, scale, col) {
   ctx.restore();
 }
 
-function drawCornerWildOval(ctx, x, y) {
+function drawCornerWildCircle(ctx, x, y) {
   const qCols = [UNO_HEX.red, UNO_HEX.blue, UNO_HEX.yellow, UNO_HEX.green];
   ctx.save();
   ctx.translate(x, y);
+  ctx.fillStyle = '#120F17';
+  ctx.beginPath();
+  ctx.arc(2, 2.5, 15.5, 0, Math.PI * 2);
+  ctx.fill();
   ctx.rotate(-0.34);
   for (let q = 0; q < 4; q++) {
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.ellipse(0, 0, 12, 18, 0, (q * Math.PI) / 2, ((q + 1) * Math.PI) / 2);
+    ctx.arc(0, 0, 15, (q * Math.PI) / 2, ((q + 1) * Math.PI) / 2);
     ctx.closePath();
     ctx.fillStyle = qCols[q];
     ctx.fill();
   }
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = 3;
   ctx.strokeStyle = '#FFFFFF';
   ctx.beginPath();
-  ctx.ellipse(0, 0, 12, 18, 0, 0, Math.PI * 2);
+  ctx.arc(0, 0, 15, 0, Math.PI * 2);
   ctx.stroke();
+  ctx.restore();
+}
+
+function drawCornerGlyph(ctx, val) {
+  const cx = 41;
+  const cy = 44;
+  if (val === 'skip') {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.save();
+    ctx.translate(2, 2.5);
+    drawSkipIcon(ctx, 14.5, '#120F17');
+    ctx.restore();
+    drawSkipIcon(ctx, 14.5, '#FFFFFF');
+    ctx.restore();
+    return;
+  }
+  if (val === 'reverse') {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-0.45);
+    ctx.save();
+    ctx.translate(2, 2.5);
+    drawReverseIcon(ctx, 0.52, '#120F17');
+    ctx.restore();
+    drawReverseIcon(ctx, 0.52, '#FFFFFF');
+    ctx.restore();
+    return;
+  }
+  const isTwoChar = val === '+2' || val === 'wild4';
+  const label = val === 'wild4' ? '+4' : val;
+  ctx.save();
+  ctx.font = `italic 900 42px ${CARD_FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  const tx = isTwoChar ? 43 : cx;
+  const ty = cy + 1;
+  ctx.fillStyle = '#120F17';
+  ctx.fillText(label, tx + 2.5, ty + 3.5);
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = '#120F17';
+  ctx.strokeText(label, tx, ty);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(label, tx, ty);
+  if (val === '6' || val === '9') {
+    // translate to bar center before shear so underline stays directly under the digit
+    ctx.save();
+    ctx.translate(cx - 1.5, cy + 20.5);
+    ctx.transform(1, 0, -0.18, 1, 0, 0);
+    ctx.fillStyle = '#120F17';
+    roundRect(ctx, -9.5, -0.5, 22, 4.8, 2.2);
+    ctx.fill();
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = '#120F17';
+    roundRect(ctx, -11, -2.5, 22, 4.8, 2.2);
+    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.restore();
+  }
   ctx.restore();
 }
 
@@ -133,10 +201,10 @@ function drawCardFaceGrad(ctx, bg, pad) {
   grad.addColorStop(0, '#ffffff');
   grad.addColorStop(1, '#000000');
   ctx.fillStyle = bg;
-  roundRect(ctx, pad, pad, 256 - pad * 2, 384 - pad * 2, 22);
+  roundRect(ctx, pad, pad, 256 - pad * 2, 384 - pad * 2, 24);
   ctx.fill();
   ctx.save();
-  ctx.globalAlpha = 0.06;
+  ctx.globalAlpha = 0.05;
   ctx.fillStyle = grad;
   ctx.fill();
   ctx.restore();
@@ -148,7 +216,7 @@ function drawCardCell(ctx, ox, oy, key) {
 
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, 256, 384);
-  const pad = 13;
+  const pad = 11;
 
   if (key === 'back') {
     drawCardFaceGrad(ctx, '#14121B', pad);
@@ -158,16 +226,16 @@ function drawCardCell(ctx, ox, oy, key) {
     ctx.rotate(-0.38);
     ctx.fillStyle = '#E53935';
     ctx.beginPath();
-    ctx.ellipse(0, 0, 82, 128, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, 86, 134, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.lineWidth = 4.5;
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)';
     ctx.stroke();
     ctx.rotate(0.2);
-    ctx.font = `italic 900 58px ${CARD_FONT}`;
+    ctx.font = `italic 900 62px ${CARD_FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.lineWidth = 10;
+    ctx.lineWidth = 11;
     ctx.strokeStyle = '#120F17';
     ctx.strokeText('UNO', 3, 5);
     ctx.fillStyle = '#FFD43B';
@@ -190,21 +258,21 @@ function drawCardCell(ctx, ox, oy, key) {
     for (let q = 0; q < 4; q++) {
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.ellipse(0, 0, 78, 121, 0, (q * Math.PI) / 2, ((q + 1) * Math.PI) / 2);
+      ctx.ellipse(0, 0, 84, 128, 0, (q * Math.PI) / 2, ((q + 1) * Math.PI) / 2);
       ctx.closePath();
       ctx.fillStyle = qCols[q];
       ctx.fill();
     }
-    ctx.lineWidth = 7;
-    ctx.strokeStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 78, 121, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  } else {
     ctx.lineWidth = 7.5;
     ctx.strokeStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.ellipse(0, 0, 78, 120, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, 84, 128, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else {
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 84, 126, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
   ctx.restore();
@@ -214,17 +282,17 @@ function drawCardCell(ctx, ox, oy, key) {
   if (val === 'skip') {
     ctx.save();
     ctx.translate(5, 7);
-    drawSkipIcon(ctx, 41, '#120F17');
+    drawSkipIcon(ctx, 45, '#120F17');
     ctx.restore();
-    drawSkipIcon(ctx, 41, '#FFFFFF');
+    drawSkipIcon(ctx, 45, '#FFFFFF');
   } else if (val === 'reverse') {
     ctx.save();
-    ctx.rotate(-0.2);
+    ctx.rotate(-0.45);
     ctx.save();
     ctx.translate(5, 7);
-    drawReverseIcon(ctx, 1.32, '#120F17');
+    drawReverseIcon(ctx, 1.5, '#120F17');
     ctx.restore();
-    drawReverseIcon(ctx, 1.32, '#FFFFFF');
+    drawReverseIcon(ctx, 1.5, '#FFFFFF');
     ctx.restore();
   } else if (val === 'wild4') {
     drawWildFourIcon(ctx);
@@ -233,11 +301,11 @@ function drawCardCell(ctx, ox, oy, key) {
   } else if (val !== 'wild') {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `italic 900 124px ${CARD_FONT}`;
+    ctx.font = `italic 900 136px ${CARD_FONT}`;
     ctx.lineJoin = 'round';
     ctx.fillStyle = '#120F17';
-    ctx.fillText(val, 6, 8);
-    ctx.lineWidth = 7;
+    ctx.fillText(val, 6, 9);
+    ctx.lineWidth = 8;
     ctx.strokeStyle = '#120F17';
     ctx.strokeText(val, 0, 0);
     ctx.fillStyle = '#FFFFFF';
@@ -246,11 +314,11 @@ function drawCardCell(ctx, ox, oy, key) {
       ctx.save();
       ctx.transform(1, 0, -0.18, 1, 0, 0);
       ctx.fillStyle = '#120F17';
-      roundRect(ctx, -20, 65, 52, 10, 4);
+      roundRect(ctx, -22, 70, 56, 11, 4);
       ctx.fill();
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 4.5;
       ctx.strokeStyle = '#120F17';
-      roundRect(ctx, -25, 59, 52, 10, 4);
+      roundRect(ctx, -27, 64, 56, 11, 4);
       ctx.stroke();
       ctx.fillStyle = '#FFFFFF';
       ctx.fill();
@@ -260,34 +328,14 @@ function drawCardCell(ctx, ox, oy, key) {
   ctx.restore();
 
   if (val === 'wild') {
-    drawCornerWildOval(ctx, 37, 41);
-    drawCornerWildOval(ctx, 219, 343);
+    drawCornerWildCircle(ctx, 41, 44);
+    drawCornerWildCircle(ctx, 215, 340);
   } else {
-    const corner =
-      val === 'skip'
-        ? '⊘'
-        : val === 'reverse'
-          ? '⇄'
-          : val === 'wild4'
-            ? '+4'
-            : val;
-
-    ctx.font = `italic 900 38px ${CARD_FONT}`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.lineJoin = 'round';
-    ctx.fillStyle = '#120F17';
-    ctx.fillText(corner, 26, 25);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillText(corner, 23, 21);
-
+    drawCornerGlyph(ctx, val);
     ctx.save();
-    ctx.translate(233, 363);
+    ctx.translate(256, 384);
     ctx.rotate(Math.PI);
-    ctx.fillStyle = '#120F17';
-    ctx.fillText(corner, -3, -4);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillText(corner, 0, 0);
+    drawCornerGlyph(ctx, val);
     ctx.restore();
   }
 
