@@ -51,6 +51,8 @@ app.get('/api/rooms/recent', (_req, res) => {
   res.status(200).json({ rooms: roomManager.getRecentRooms(LIMITS.RECENT_ROOMS_LIMIT) });
 });
 
+let dbActivitySinceSweep = false;
+
 app.post('/api/telemetry', express.text({ type: 'text/plain', limit: '16kb' }), (req, res) => {
   let raw = req.body;
   if (typeof raw === 'string') {
@@ -66,6 +68,7 @@ app.post('/api/telemetry', express.text({ type: 'text/plain', limit: '16kb' }), 
     res.status(400).end();
     return;
   }
+  dbActivitySinceSweep = true;
   const meta = extractClientMeta(req);
   res.status(204).end();
   void handleClientTelemetry(payload, meta);
@@ -152,15 +155,18 @@ registerSocketHandlers(io, roomManager, voteManager, voiceRegistry, coordinator)
 
 await hydrateActiveRooms(roomManager);
 
+// skip idle sweeps so neon postgres can auto-suspend
 const staleSweepTimer = setInterval(() => {
   const activeMatchIds = [];
   for (const room of roomManager.rooms.values()) {
     if (room.status === 'playing' && room.matchId) activeMatchIds.push(room.matchId);
   }
+  if (!dbActivitySinceSweep && activeMatchIds.length === 0) return;
+  dbActivitySinceSweep = false;
   void runSafe(() =>
     reconcileStaleMatches({ maxIdleMs: 4 * 60 * 1000, activeMatchIds })
   );
-}, 2 * 60 * 1000);
+}, 10 * 60 * 1000);
 staleSweepTimer.unref?.();
 
 httpServer.listen(config.port);
