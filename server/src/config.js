@@ -33,5 +33,14 @@ export const config = Object.freeze({
   },
   get meteredApiKey() {
     return envStr('METERED_TURN_API_KEY');
+  },
+  get livekitUrl() {
+    return envStr('LIVEKIT_URL');
+  },
+  get livekitApiKey() {
+    return envStr('LIVEKIT_API_KEY');
+  },
+  get livekitApiSecret() {
+    return envStr('LIVEKIT_API_SECRET');
   }
 });

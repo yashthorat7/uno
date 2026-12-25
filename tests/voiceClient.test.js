@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EVENTS } from '@uno/shared';
 
-const { handlers, emitted, emitAckHooks, mockSocket } = vi.hoisted(() => {
+const { handlers, emitted, emitAckHooks, mockSocket, mockLivekitRoom } = vi.hoisted(() => {
   const handlersMap = new Map();
   const emittedList = [];
   const ackHooks = { onEmit: null };
@@ -17,8 +17,40 @@ const { handlers, emitted, emitAckHooks, mockSocket } = vi.hoisted(() => {
       await Promise.all(Array.from(handlersMap.get(event) || []).map((fn) => fn(payload)));
     }
   };
-  return { handlers: handlersMap, emitted: emittedList, emitAckHooks: ackHooks, mockSocket: sock };
+  const lkRoom = {
+    connect: vi.fn(async () => {}),
+    disconnect: vi.fn(async () => {}),
+    on: vi.fn(),
+    removeAllListeners: vi.fn(),
+    state: 'disconnected',
+    remoteParticipants: new Map(),
+    localParticipant: {
+      audioTrackPublications: new Map(),
+      setMicrophoneEnabled: vi.fn(async () => {})
+    }
+  };
+  return {
+    handlers: handlersMap,
+    emitted: emittedList,
+    emitAckHooks: ackHooks,
+    mockSocket: sock,
+    mockLivekitRoom: lkRoom
+  };
 });
+
+vi.mock('../client/src/net/voice/livekitBridge.js', () => ({
+  createLivekitBridge: () => ({
+    connect: mockLivekitRoom.connect,
+    disconnect: mockLivekitRoom.disconnect,
+    setMuted: vi.fn(async () => ({ ok: true, error: null })),
+    retryMic: vi.fn(async () => ({ ok: true, error: null })),
+    syncSuppression: vi.fn(),
+    syncHostMuted: vi.fn(),
+    reconnectPeer: vi.fn(() => true),
+    getPeersMap: () => new Map(),
+    isActive: () => true
+  })
+}));
 
 vi.mock('@/net/api.js', () => ({
   fetchIceServers: vi.fn(async () => [{ urls: 'stun:stun.l.google.com:19302' }])
@@ -29,6 +61,9 @@ vi.mock('@/net/socket.js', () => ({
   emitSocket: (event, payload, ack) => {
     emitted.push({ event, payload, ack });
     if (emitAckHooks.onEmit) emitAckHooks.onEmit(event, payload, ack);
+    if (event === EVENTS.VOICE_TOKEN && !emitAckHooks.onEmit) {
+      ack?.({ ok: true, mode: 'p2p' });
+    }
     return true;
   }
 }));
@@ -868,5 +903,30 @@ describe('voiceClient P2P WebRTC', () => {
       true
     );
     expect(pc.closed).toBe(true);
+  });
+
+  it('switches cleanly into P2P mode and emits VOICE_JOIN when server emits VOICE_MODE p2p', async () => {
+    emitAckHooks.onEmit = (event, _payload, ack) => {
+      if (event === EVENTS.VOICE_TOKEN) {
+        ack?.({ ok: true, mode: 'livekit', url: 'wss://lk.example.com', token: 'fake-token' });
+      }
+    };
+
+    await joinVoiceRoom({ roomCode: 'MODE1', playerId: 'u_a' });
+    expect(useRoomStore.getState().voice.voiceMode).toBe('livekit');
+    expect(mockLivekitRoom.connect).toHaveBeenCalledWith({
+      url: 'wss://lk.example.com',
+      token: 'fake-token',
+      initialMuted: false
+    });
+    expect(emitted.some((e) => e.event === EVENTS.VOICE_JOIN)).toBe(false);
+
+    emitAckHooks.onEmit = null;
+    await mockSocket.trigger(EVENTS.VOICE_MODE, { mode: 'p2p', reason: 'token_error' });
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(mockLivekitRoom.disconnect).toHaveBeenCalled();
+    expect(useRoomStore.getState().voice.voiceMode).toBe('p2p');
+    expect(emitted.some((e) => e.event === EVENTS.VOICE_JOIN)).toBe(true);
   });
 });

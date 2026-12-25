@@ -5,6 +5,12 @@ import { createRoomCoordinator } from './roomCoordinator.js';
 import * as defaultRoomStore from './roomStore.js';
 import { createTelemetry, extractClientMeta } from './telemetry.js';
 import { createUnoMatch } from './unoEngine.js';
+import {
+  createRoomVoiceModeStore,
+  isLivekitConfigured,
+  mintVoiceToken,
+  setLivekitParticipantMuted
+} from './livekit.js';
 import { createVoiceRoomRegistry } from './voice.js';
 
 const FACE_BY_ID = new Map(FACE_EMOTES.map((f) => [f.id, f]));
@@ -55,7 +61,18 @@ export function registerSocketHandlers(
   const pairResetCooldown = new Map();
   const pairResetAttempts = new Map();
   const lastVoiceStateEmitAt = new Map();
+  const voiceModeStore = createRoomVoiceModeStore();
   let voiceMonitorTimer = null;
+
+  function getRoomVoiceMode(code) {
+    if (!isLivekitConfigured() || voiceModeStore.isFallback(code)) return 'p2p';
+    return 'livekit';
+  }
+
+  function sanitizeFallbackReason(raw) {
+    const trimmed = typeof raw === 'string' ? raw.trim().slice(0, 32) : '';
+    return trimmed || 'client_fallback';
+  }
 
   function emitVoicePeers(code) {
     const payload = voiceRegistry.getPeersWithEpochs?.(code) || {
@@ -80,6 +97,7 @@ export function registerSocketHandlers(
 
   function clearVoiceTracking(code) {
     lastVoiceStateEmitAt.delete(code);
+    voiceModeStore.clear(code);
     const prefix = `${code}:`;
     for (const k of Array.from(pairResetCooldown.keys())) {
       if (k.startsWith(prefix)) pairResetCooldown.delete(k);
@@ -115,6 +133,8 @@ export function registerSocketHandlers(
       ) {
         emitVoiceState(room.code, now);
       }
+      // skip p2p pair resets while room uses livekit sfu
+      if (getRoomVoiceMode(room.code) === 'livekit') continue;
       const activeMissingKeys = new Set();
       const seatById = new Map(room.seats.map((s) => [s.id, s]));
       for (const [idA, idB] of missingPairs) {
@@ -716,6 +736,55 @@ export function registerSocketHandlers(
       });
     });
 
+    socket.on(EVENTS.VOICE_TOKEN, async (_payload, ack) => {
+      const reply = typeof ack === 'function' ? ack : null;
+      const found = roomManager.getRoomBySocket(socket.id);
+      const seat = found?.room.seats.find((s) => s.id === found.playerId);
+      if (!found || !found.room.settings?.voiceCall || seat?.isBot) {
+        reply?.({ ok: false, reason: 'inactive' });
+        return;
+      }
+      const code = found.room.code;
+      if (getRoomVoiceMode(code) === 'p2p') {
+        reply?.({ ok: true, mode: 'p2p' });
+        return;
+      }
+      try {
+        const { url, token } = await mintVoiceToken({
+          roomCode: code,
+          playerId: found.playerId,
+          name: seat?.name,
+          hostMuted: Boolean(seat?.hostMuted)
+        });
+        if (getRoomVoiceMode(code) === 'p2p') {
+          reply?.({ ok: true, mode: 'p2p' });
+          return;
+        }
+        reply?.({ ok: true, mode: 'livekit', url, token });
+      } catch {
+        if (voiceModeStore.markFallback(code)) {
+          io.to(code).emit(EVENTS.VOICE_MODE, { mode: 'p2p', reason: 'token_error' });
+        }
+        reply?.({ ok: true, mode: 'p2p', reason: 'token_error' });
+      }
+    });
+
+    socket.on(EVENTS.VOICE_FALLBACK, ({ reason } = {}, ack) => {
+      const reply = typeof ack === 'function' ? ack : null;
+      const found = roomManager.getRoomBySocket(socket.id);
+      const seat = found?.room.seats.find((s) => s.id === found.playerId);
+      if (!found || !found.room.settings?.voiceCall || seat?.isBot) {
+        reply?.({ ok: false, reason: 'inactive' });
+        return;
+      }
+      const code = found.room.code;
+      const cleanReason = sanitizeFallbackReason(reason);
+      if (voiceModeStore.markFallback(code)) {
+        io.to(code).emit(EVENTS.VOICE_MODE, { mode: 'p2p', reason: cleanReason });
+      }
+      reply?.({ ok: true, mode: 'p2p' });
+    });
+
     socket.on(EVENTS.VOICE_JOIN, (_payload, ack) => {
       const found = roomManager.getRoomBySocket(socket.id);
       const seat = found?.room.seats.find((s) => s.id === found.playerId);
@@ -783,6 +852,13 @@ export function registerSocketHandlers(
       const room = roomManager.setHostMuted?.(socket.id, targetId, muted);
       if (!room) return;
       voiceRegistry.setHostMuted?.(room.code, targetId, muted);
+      if (getRoomVoiceMode(room.code) === 'livekit') {
+        void setLivekitParticipantMuted({
+          roomCode: room.code,
+          playerId: targetId,
+          muted: Boolean(muted)
+        });
+      }
       activeCoordinator.broadcastRoomState(room);
       emitVoiceState(room.code);
     });

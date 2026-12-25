@@ -14,6 +14,7 @@ import { createVoteManager } from '../server/src/voteManager.js';
 describe('voice room registry & server monitor', () => {
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     resetIceCache();
   });
@@ -81,6 +82,9 @@ describe('voice room registry & server monitor', () => {
 
   it('enforces host mute from lobby into match and runs 4s server voice monitor', () => {
     vi.useFakeTimers();
+    vi.stubEnv('LIVEKIT_URL', '');
+    vi.stubEnv('LIVEKIT_API_KEY', '');
+    vi.stubEnv('LIVEKIT_API_SECRET', '');
     const rm = createRoomManager();
     const sockets = new Map();
     const roomEvents = [];

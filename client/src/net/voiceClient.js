@@ -11,6 +11,7 @@ import {
   setLocalAnalyserStream,
   startVadLoop
 } from './voice/audioVad.js';
+import { createLivekitBridge } from './voice/livekitBridge.js';
 import {
   getLocalAudioTrack,
   getLocalStream,
@@ -33,6 +34,7 @@ const MIC_RETRY_BASE_MS = 2000;
 const MIC_RETRY_MAX_MS = 15_000;
 const NO_INPUT_TX_STALL_CHECKS = 2;
 const VOICE_RESET_ACK_TIMEOUT_MS = 1500;
+const TOKEN_TIMEOUT_MS = 3500;
 
 let joinSeq = 0;
 let pendingLeaveTimer = null;
@@ -40,6 +42,7 @@ let micNoInputTimer = null;
 let micRecoveryTimer = null;
 let iceRefreshTimer = null;
 let voiceJoinRetryTimer = null;
+let voiceTokenTimer = null;
 let turnRetryAttempts = 0;
 let micRecoveryAttempt = 0;
 let silentTxChecks = 0;
@@ -47,6 +50,7 @@ let boundTrack = null;
 let joiningTarget = null;
 let activeRoomCode = null;
 let myPlayerId = null;
+let activeMode = null;
 let iceConfig = null;
 let cachedIceServers = null;
 let boundSocket = null;
@@ -273,6 +277,37 @@ function clearVoiceJoinRetryTimer() {
   }
 }
 
+function clearVoiceTokenTimer() {
+  if (voiceTokenTimer) {
+    clearTimeout(voiceTokenTimer);
+    voiceTokenTimer = null;
+  }
+}
+
+const livekitBridge = createLivekitBridge({
+  getSessionIds: () => ({ activeRoomCode, myPlayerId }),
+  isPeerSuppressed: (peerId) => {
+    const { speakerMuted, mutedPeers, hostMutedIds } = useRoomStore.getState().voice;
+    return Boolean(speakerMuted || mutedPeers?.[peerId] || hostMutedIds?.[peerId]);
+  },
+  isSelfHostMuted,
+  isEffectiveMicMuted,
+  onStateChange: (patch) => {
+    if (!activeRoomCode || activeMode !== 'livekit' || !patch) return;
+    useRoomStore.getState().setVoiceState(patch);
+  },
+  onFallback: (reason) => {
+    if (!activeRoomCode || activeMode !== 'livekit') return;
+    const seq = joinSeq;
+    const roomCode = activeRoomCode;
+    const playerId = myPlayerId;
+    if (isSocketLive()) {
+      emitSocket(EVENTS.VOICE_FALLBACK, { reason });
+    }
+    switchToP2p({ seq, roomCode, playerId });
+  }
+});
+
 function applyIceServersUpdate(rawIceServers) {
   const prevHadTurn = hasTurnInServers(iceConfig?.iceServers || []);
   if (!activeRoomCode || !Array.isArray(rawIceServers) || rawIceServers.length === 0) {
@@ -437,11 +472,18 @@ function bindLocalMicStream(stream) {
 }
 
 function handlePeersMessage(payload) {
+  if (activeMode !== 'p2p') return;
   mesh.syncPeers(payload?.peers, payload?.epochs || null);
   healthMonitor.publishStates();
 }
 
+function handlePeerSignalMessage(payload) {
+  if (activeMode !== 'p2p') return;
+  return mesh.handleSignal(payload);
+}
+
 function handlePeerResetMessage(payload) {
+  if (activeMode !== 'p2p') return;
   const senderId = payload?.senderId;
   if (!activeRoomCode || !senderId || senderId === myPlayerId) return;
   if (Number.isFinite(payload?.pairGen) && !mesh.setPeerPairGen(senderId, payload.pairGen)) {
@@ -471,16 +513,21 @@ function handlePeerResetMessage(payload) {
 }
 
 function handleVoiceStateMessage(payload) {
-  if (!activeRoomCode) return;
+  if (!activeRoomCode || activeMode !== 'p2p') return;
   useRoomStore.getState().setVoiceState({ hubStates: payload?.states || {} });
 }
 
+function handleVoiceModeMessage(payload) {
+  if (!activeRoomCode || payload?.mode !== 'p2p' || activeMode === 'p2p') return;
+  switchToP2p({ seq: joinSeq, roomCode: activeRoomCode, playerId: myPlayerId });
+}
+
 function emitVoiceJoinAndSync({ allowRetry = true } = {}) {
-  if (!activeRoomCode) return;
+  if (!activeRoomCode || activeMode !== 'p2p') return;
   clearVoiceJoinRetryTimer();
   bindSocketListeners();
   emitSocket(EVENTS.VOICE_JOIN, { roomCode: activeRoomCode }, (res) => {
-    if (!activeRoomCode) return;
+    if (!activeRoomCode || activeMode !== 'p2p') return;
     if (!res?.ok) {
       if (allowRetry && !voiceJoinRetryTimer) {
         voiceJoinRetryTimer = setTimeout(() => {
@@ -499,20 +546,23 @@ function emitVoiceJoinAndSync({ allowRetry = true } = {}) {
 function handleRoomJoined(payload) {
   if (!activeRoomCode) return;
   if (payload?.code && payload.code !== activeRoomCode) return;
-  emitVoiceJoinAndSync();
+  if (activeMode === 'p2p') {
+    emitVoiceJoinAndSync();
+  }
 }
 
 function handleSocketDisconnected() {
-  if (!activeRoomCode) return;
+  if (!activeRoomCode || activeMode !== 'p2p') return;
   healthMonitor.publishStates();
 }
 
 function unbindSocketListeners() {
   if (boundSocket) {
     boundSocket.off(EVENTS.VOICE_PEERS, handlePeersMessage);
-    boundSocket.off(EVENTS.VOICE_SIGNAL, mesh.handleSignal);
+    boundSocket.off(EVENTS.VOICE_SIGNAL, handlePeerSignalMessage);
     boundSocket.off(EVENTS.VOICE_RESET, handlePeerResetMessage);
     boundSocket.off(EVENTS.VOICE_STATE, handleVoiceStateMessage);
+    boundSocket.off(EVENTS.VOICE_MODE, handleVoiceModeMessage);
     boundSocket = null;
   }
   if (unbindEventBus) {
@@ -526,15 +576,17 @@ function bindSocketListeners() {
   if (socket && boundSocket !== socket) {
     if (boundSocket) {
       boundSocket.off(EVENTS.VOICE_PEERS, handlePeersMessage);
-      boundSocket.off(EVENTS.VOICE_SIGNAL, mesh.handleSignal);
+      boundSocket.off(EVENTS.VOICE_SIGNAL, handlePeerSignalMessage);
       boundSocket.off(EVENTS.VOICE_RESET, handlePeerResetMessage);
       boundSocket.off(EVENTS.VOICE_STATE, handleVoiceStateMessage);
+      boundSocket.off(EVENTS.VOICE_MODE, handleVoiceModeMessage);
     }
     boundSocket = socket;
     socket.on(EVENTS.VOICE_PEERS, handlePeersMessage);
-    socket.on(EVENTS.VOICE_SIGNAL, mesh.handleSignal);
+    socket.on(EVENTS.VOICE_SIGNAL, handlePeerSignalMessage);
     socket.on(EVENTS.VOICE_RESET, handlePeerResetMessage);
     socket.on(EVENTS.VOICE_STATE, handleVoiceStateMessage);
+    socket.on(EVENTS.VOICE_MODE, handleVoiceModeMessage);
   }
   if (!unbindEventBus) {
     const offJoined = eventBus.on('socket:room_joined', handleRoomJoined);
@@ -555,6 +607,12 @@ function bindEnvironmentWatchers() {
   if (!unwatchDevices) {
     unwatchDevices = watchAudioDevices(() => {
       if (!activeRoomCode || isSelfHostMuted() || userMutedSelf) return;
+      if (activeMode === 'livekit') {
+        const { micError } = useRoomStore.getState().voice;
+        if (micError) void livekitBridge.retryMic();
+        return;
+      }
+      if (activeMode !== 'p2p') return;
       const track = getLocalAudioTrack();
       if (!track || track.muted) {
         resetMicRecoveryBackoff();
@@ -565,6 +623,12 @@ function bindEnvironmentWatchers() {
   if (!unwatchPermission) {
     unwatchPermission = watchMicPermission(() => {
       if (!activeRoomCode || isSelfHostMuted() || userMutedSelf) return;
+      if (activeMode === 'livekit') {
+        const { micError } = useRoomStore.getState().voice;
+        if (micError === 'denied' || micError === 'unavailable') void livekitBridge.retryMic();
+        return;
+      }
+      if (activeMode !== 'p2p') return;
       const { micError } = useRoomStore.getState().voice;
       if ((micError === 'denied' || micError === 'unavailable') && !getLocalAudioTrack()) {
         resetMicRecoveryBackoff();
@@ -611,6 +675,12 @@ function unbindEnvironmentWatchers() {
 
 function handleForegroundRecovery() {
   if (!activeRoomCode) return;
+  if (activeMode === 'livekit') {
+    ensureAudioResumed(livekitBridge.getPeersMap());
+    livekitBridge.syncSuppression();
+    return;
+  }
+  if (activeMode !== 'p2p') return;
   ensureAudioResumed(mesh.peers);
   if (shouldRetryMic() && !getLocalAudioTrack()) {
     resetMicRecoveryBackoff();
@@ -633,22 +703,26 @@ function teardownVoiceSession({ clearDeferred = true } = {}) {
   }
   clearIceRefreshTimer();
   clearVoiceJoinRetryTimer();
+  clearVoiceTokenTimer();
   resetMicRecoveryBackoff();
   turnRetryAttempts = 0;
   silentTxChecks = 0;
   unbindEnvironmentWatchers();
 
   const hadRoom = Boolean(activeRoomCode);
+  const prevMode = activeMode;
   joiningTarget = null;
   activeRoomCode = null;
   myPlayerId = null;
+  activeMode = null;
   hadLiveMic = false;
   userMutedSelf = false;
   silentRecovering = false;
 
+  livekitBridge.disconnect();
   healthMonitor.stop();
   unbindSocketListeners();
-  if (hadRoom) emitSocket(EVENTS.VOICE_LEAVE);
+  if (hadRoom && prevMode === 'p2p') emitSocket(EVENTS.VOICE_LEAVE);
 
   mesh.closeAll();
   bindLocalMicStream(null);
@@ -665,7 +739,8 @@ function teardownVoiceSession({ clearDeferred = true } = {}) {
     speakers: {},
     peerStates: {},
     hubStates: {},
-    hasTurn: null
+    hasTurn: null,
+    voiceMode: null
   });
 }
 
@@ -690,6 +765,10 @@ export async function setVoiceMuted(muted) {
   if (!muted && isSelfHostMuted()) return false;
   userMutedSelf = Boolean(muted);
   if (userMutedSelf) resetMicRecoveryBackoff();
+  if (activeMode === 'livekit') {
+    const res = await livekitBridge.setMuted(Boolean(muted || isSelfHostMuted()));
+    return Boolean(res?.ok);
+  }
   const effectiveMuted = Boolean(muted || isSelfHostMuted());
   let track = getLocalAudioTrack();
   if (!effectiveMuted && !track && activeRoomCode) {
@@ -734,6 +813,10 @@ export async function retryVoiceMic() {
   if (!activeRoomCode || isSelfHostMuted()) return false;
   userMutedSelf = false;
   resetMicRecoveryBackoff();
+  if (activeMode === 'livekit') {
+    const res = await livekitBridge.retryMic();
+    return Boolean(res?.ok);
+  }
   const existing = getLocalAudioTrack();
   if (existing?.muted) {
     bindLocalMicStream(null);
@@ -771,10 +854,22 @@ export async function retryVoiceMic() {
 }
 
 export function syncSpeakerSuppression() {
+  if (activeMode === 'livekit') {
+    livekitBridge.syncSuppression();
+    return;
+  }
   applyAudioSuppression(mesh.peers);
 }
 
 export function syncHostMuted(hostMutedIds = {}) {
+  if (activeMode === 'livekit') {
+    if (isSelfHostMuted()) {
+      const prevErr = useRoomStore.getState().voice.micError;
+      if (prevErr) useRoomStore.getState().setVoiceState({ micError: null });
+    }
+    livekitBridge.syncHostMuted();
+    return;
+  }
   const track = getLocalAudioTrack();
   if (track) {
     track.enabled = !isEffectiveMicMuted();
@@ -791,12 +886,16 @@ export function syncHostMuted(hostMutedIds = {}) {
 }
 
 export function runVoiceHealthCheckNow() {
-  if (!activeRoomCode) return;
+  if (!activeRoomCode || activeMode !== 'p2p') return;
   healthMonitor.runCheck();
 }
 
 export function reconnectPeer(peerId) {
   if (!activeRoomCode || !peerId) return false;
+  if (activeMode === 'livekit') {
+    return livekitBridge.reconnectPeer(peerId);
+  }
+  if (activeMode !== 'p2p') return false;
   if (peerId === myPlayerId) {
     void retryVoiceMic();
     emitVoiceJoinAndSync();
@@ -813,65 +912,47 @@ export function reconnectPeer(peerId) {
   return true;
 }
 
-export async function joinVoiceRoom({ roomCode, playerId }) {
-  if (pendingLeaveTimer) {
-    clearTimeout(pendingLeaveTimer);
-    pendingLeaveTimer = null;
-  }
+function getActivePeersMap() {
+  return activeMode === 'livekit' ? livekitBridge.getPeersMap() : mesh.peers;
+}
 
-  if (activeRoomCode === roomCode && myPlayerId === playerId) {
-    // avoid duplicate voice:join on StrictMode double-mount over the same socket
-    if (!boundSocket || boundSocket !== getSocket()) {
-      emitVoiceJoinAndSync();
-    }
-    bindEnvironmentWatchers();
-    startVadLoop(() => ({ myPlayerId, peers: mesh.peers }));
-    healthMonitor.start();
-    return;
-  }
-
-  const samePendingTarget =
-    joiningTarget?.roomCode === roomCode && joiningTarget?.playerId === playerId;
-  const seq = ++joinSeq;
-  teardownVoiceSession({ clearDeferred: !samePendingTarget });
-  joiningTarget = { roomCode, playerId };
-
+async function startP2pVoice({ seq, roomCode, playerId }) {
+  if (seq !== joinSeq || activeRoomCode !== roomCode || activeMode === 'p2p') return;
+  clearVoiceTokenTimer();
+  livekitBridge.disconnect();
+  activeMode = 'p2p';
   const initialMuted = Boolean(
     useRoomStore.getState().voice.muted || useRoomStore.getState().voice.hostMutedIds?.[playerId]
   );
-
   const initialIceServers =
     Array.isArray(cachedIceServers) && cachedIceServers.length > 0
       ? cachedIceServers
       : [...DEFAULT_ICE_SERVERS];
   const initialHasTurn = hasTurnInServers(initialIceServers);
 
-  joiningTarget = null;
   iceConfig = { iceServers: initialIceServers };
-  activeRoomCode = roomCode;
-  myPlayerId = playerId;
-
   emitVoiceJoinAndSync();
   bindEnvironmentWatchers();
-  startVadLoop(() => ({ myPlayerId, peers: mesh.peers }));
+  startVadLoop(() => ({ myPlayerId, peers: getActivePeersMap() }));
   healthMonitor.start();
   scheduleIceRefresh(initialHasTurn);
 
   useRoomStore.getState().setVoiceState({
     connected: true,
     joining: false,
-    hasTurn: initialHasTurn
+    hasTurn: initialHasTurn,
+    voiceMode: 'p2p'
   });
 
   const micPromise = requestMicStream(initialMuted);
   void fetchIceServers().then((rawIceServers) => {
-    if (seq !== joinSeq || activeRoomCode !== roomCode) return;
+    if (seq !== joinSeq || activeRoomCode !== roomCode || activeMode !== 'p2p') return;
     const { updated, hasTurn: nextHasTurn } = applyIceServersUpdate(rawIceServers);
     if (updated) scheduleIceRefresh(nextHasTurn);
   });
 
   const mic = await micPromise;
-  if (seq !== joinSeq || activeRoomCode !== roomCode) {
+  if (seq !== joinSeq || activeRoomCode !== roomCode || activeMode !== 'p2p') {
     if (mic?.stream && mic.stream !== getLocalStream()) {
       if (!activeRoomCode && !joiningTarget && !pendingLeaveTimer) {
         stopStreamTracks(mic.stream);
@@ -903,4 +984,85 @@ export async function joinVoiceRoom({ roomCode, playerId }) {
     micError: hasMic || initialMuted || hostMutedSelf ? null : mic?.error || 'denied',
     micPromptDismissed: false
   });
+}
+
+function switchToP2p({ seq, roomCode, playerId }) {
+  if (seq !== joinSeq || activeRoomCode !== roomCode || activeMode === 'p2p') return;
+  livekitBridge.disconnect();
+  useRoomStore.getState().setVoiceState({
+    peerStates: {},
+    hubStates: {},
+    speakers: {},
+    voiceMode: 'p2p'
+  });
+  void startP2pVoice({ seq, roomCode, playerId });
+}
+
+function startLivekitVoice({ seq, roomCode, playerId, url, token }) {
+  if (seq !== joinSeq || activeRoomCode !== roomCode) return;
+  clearVoiceTokenTimer();
+  activeMode = 'livekit';
+  const initialMuted = Boolean(
+    useRoomStore.getState().voice.muted || useRoomStore.getState().voice.hostMutedIds?.[playerId]
+  );
+  bindEnvironmentWatchers();
+  startVadLoop(() => ({ myPlayerId, peers: getActivePeersMap() }));
+  useRoomStore.getState().setVoiceState({
+    connected: false,
+    joining: true,
+    hasTurn: null,
+    voiceMode: 'livekit'
+  });
+  void livekitBridge.connect({ url, token, initialMuted });
+}
+
+export async function joinVoiceRoom({ roomCode, playerId }) {
+  if (pendingLeaveTimer) {
+    clearTimeout(pendingLeaveTimer);
+    pendingLeaveTimer = null;
+  }
+
+  if (activeRoomCode === roomCode && myPlayerId === playerId) {
+    // avoid duplicate voice:join on StrictMode double-mount over the same socket
+    if (!boundSocket || boundSocket !== getSocket()) {
+      bindSocketListeners();
+      if (activeMode === 'p2p') emitVoiceJoinAndSync();
+    }
+    bindEnvironmentWatchers();
+    startVadLoop(() => ({ myPlayerId, peers: getActivePeersMap() }));
+    if (activeMode === 'p2p') healthMonitor.start();
+    return;
+  }
+
+  const samePendingTarget =
+    joiningTarget?.roomCode === roomCode && joiningTarget?.playerId === playerId;
+  const seq = ++joinSeq;
+  teardownVoiceSession({ clearDeferred: !samePendingTarget });
+  joiningTarget = null;
+  activeRoomCode = roomCode;
+  myPlayerId = playerId;
+
+  bindSocketListeners();
+  let settled = false;
+  clearVoiceTokenTimer();
+  voiceTokenTimer = setTimeout(() => {
+    if (settled || seq !== joinSeq || activeRoomCode !== roomCode) return;
+    settled = true;
+    voiceTokenTimer = null;
+    void startP2pVoice({ seq, roomCode, playerId });
+  }, TOKEN_TIMEOUT_MS);
+  voiceTokenTimer.unref?.();
+
+  let p2pPromise = null;
+  emitSocket(EVENTS.VOICE_TOKEN, { roomCode }, (res) => {
+    if (settled || seq !== joinSeq || activeRoomCode !== roomCode) return;
+    settled = true;
+    clearVoiceTokenTimer();
+    if (res?.ok && res.mode === 'livekit' && res.url && res.token) {
+      startLivekitVoice({ seq, roomCode, playerId, url: res.url, token: res.token });
+      return;
+    }
+    p2pPromise = startP2pVoice({ seq, roomCode, playerId });
+  });
+  if (p2pPromise) await p2pPromise;
 }

@@ -30,7 +30,9 @@ export const CLIENT = Object.freeze({
   VOICE_SIGNAL: 'voice:signal',
   VOICE_RESET: 'voice:reset',
   VOICE_HEARTBEAT: 'voice:heartbeat',
-  VOICE_HOST_MUTE: 'voice:host_mute'
+  VOICE_HOST_MUTE: 'voice:host_mute',
+  VOICE_TOKEN: 'voice:token',
+  VOICE_FALLBACK: 'voice:fallback'
 });
 
 export const SERVER = Object.freeze({
@@ -52,7 +54,8 @@ export const SERVER = Object.freeze({
   VOICE_PEERS: 'voice:peers',
   VOICE_STATE: 'voice:state',
   VOICE_SIGNAL: 'voice:signal',
-  VOICE_RESET: 'voice:reset'
+  VOICE_RESET: 'voice:reset',
+  VOICE_MODE: 'voice:mode'
 });
 
 export const EVENTS = Object.freeze({

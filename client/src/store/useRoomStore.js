@@ -43,7 +43,8 @@ const INITIAL_VOICE = {
   connected: false,
   speakers: {},
   micError: null,
-  micPromptDismissed: false
+  micPromptDismissed: false,
+  voiceMode: null
 };
 
 function buildHostMutedMap(seats = []) {
