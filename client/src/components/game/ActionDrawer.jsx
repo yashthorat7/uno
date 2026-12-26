@@ -90,12 +90,12 @@ export function ActionDrawer({
           <div
             className={`absolute bottom-0 right-0 ${
               showStickers
-                ? 'w-[102px] h-[276px] flex flex-col justify-between mland:w-[188px] mland:h-[146px] mland:grid mland:grid-cols-[88px_1fr] mland:grid-rows-[1fr_36px] mland:items-center'
-                : 'w-[102px] h-[144px] mland:h-[136px] flex flex-col justify-between'
+                ? 'w-[144px] h-[314px] flex flex-col justify-between mland:w-[272px] mland:h-[172px] mland:grid mland:grid-cols-[132px_1fr] mland:grid-rows-[1fr_36px] mland:items-center'
+                : 'w-[144px] h-[144px] flex flex-col justify-between'
             }`}
           >
             <div
-              className={`act-reveal grid grid-cols-2 gap-1 px-1.5 pt-2 mland:pt-1.5 ${
+              className={`act-reveal grid grid-cols-3 gap-1 px-1.5 pt-2 mland:pt-1.5 ${
                 showStickers ? 'mland:col-start-2 mland:row-start-1 mland:self-start' : ''
               }`}
             >
@@ -110,7 +110,7 @@ export function ActionDrawer({
                     spawnFloating('emote', face.glyph);
                     onClose();
                   }}
-                  className="h-7 mland:h-[26px] rounded-[9px] bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-transform"
+                  className="h-7 rounded-[9px] bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center cursor-pointer outline-none active:scale-90 transition-transform"
                 >
                   <span aria-hidden="true" className="text-[19px] leading-none select-none">
                     {face.glyph}
@@ -120,7 +120,7 @@ export function ActionDrawer({
             </div>
 
             {showStickers && (
-              <div className="act-reveal flex flex-col gap-1 px-1 mland:col-start-1 mland:row-span-2 mland:pl-1.5 mland:pr-0.5">
+              <div className="act-reveal flex flex-col gap-1 px-1.5 mland:col-start-1 mland:row-span-2 mland:pl-2 mland:pr-1">
                 {allowTwins && (
                   <button
                     type="button"
@@ -131,9 +131,9 @@ export function ActionDrawer({
                       toggleMergeTwins();
                       onClose();
                     }}
-                    className="sticker-btn w-full h-[39px] mland:h-[38px] flex items-center justify-center cursor-pointer"
+                    className="sticker-btn w-full h-[52px] mland:h-[50px] flex items-center justify-center cursor-pointer"
                   >
-                    <TwinSticker />
+                    <TwinSticker className="w-full h-full" />
                   </button>
                 )}
 
@@ -147,9 +147,9 @@ export function ActionDrawer({
                         onClose();
                         onCatch?.();
                       }}
-                      className="sticker-btn w-full h-[39px] mland:h-[38px] flex items-center justify-center cursor-pointer"
+                      className="sticker-btn w-full h-[52px] mland:h-[50px] flex items-center justify-center cursor-pointer"
                     >
-                      <CaughtSticker />
+                      <CaughtSticker className="w-full h-full" />
                     </button>
 
                     <button
@@ -160,9 +160,9 @@ export function ActionDrawer({
                         callUno();
                         onClose();
                       }}
-                      className="sticker-btn w-full h-[39px] mland:h-[38px] flex items-center justify-center cursor-pointer"
+                      className="sticker-btn w-full h-[52px] mland:h-[50px] flex items-center justify-center cursor-pointer"
                     >
-                      <UnoSticker />
+                      <UnoSticker className="w-full h-full" />
                     </button>
                   </>
                 )}

@@ -243,6 +243,96 @@ function makeLaughMouthGeo() {
   return geo;
 }
 
+function makeShockMouthGeo() {
+  const shape = new THREE.Shape();
+  shape.absellipse(0, 0, 0.028, 0.04, 0, Math.PI * 2, false, 0);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.012,
+    bevelEnabled: true,
+    bevelThickness: 0.002,
+    bevelSize: 0.002,
+    bevelSegments: 2,
+    curveSegments: 16
+  });
+  geo.translate(0, 0, -0.006);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function makeTongueOutGeo() {
+  const pts = [
+    [0, 0.002, 0.002],
+    [0, -0.008, 0.018],
+    [0, -0.024, 0.026],
+    [0, -0.042, 0.022]
+  ];
+  const geo = makeTube({ pts, rStart: 0.018, rEnd: 0.016, steps: 8, radial: 10 });
+  geo.scale(1.12, 1, 0.62);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function makeTearWaveGeo(side) {
+  const segsU = 4;
+  const segsV = 12;
+  const pos = [];
+  const uv = [];
+  const idx = [];
+  const stride = segsU + 1;
+
+  for (let v = 0; v <= segsV; v++) {
+    const tv = v / segsV;
+    const y = THREE.MathUtils.lerp(-0.006, -0.145, tv);
+    const wave = Math.sin(tv * Math.PI * 4) * 0.014;
+    const halfSpan = THREE.MathUtils.lerp(0.068, 0.095, tv);
+    const thC = side * (0.34 + tv * 0.05) + side * wave;
+    for (let u = 0; u <= segsU; u++) {
+      const tu = u / segsU;
+      const th = thC + (tu - 0.5) * 2 * halfSpan;
+      const f = getHeadSurfaceFrame(y, th);
+      const lift = 0.009 + Math.sin(tv * Math.PI * 6 + tu * Math.PI) * 0.0025;
+      const p = f.pos.addScaledVector(f.normal, lift);
+      pos.push(p.x, p.y, p.z);
+      uv.push(tu, tv);
+    }
+  }
+
+  for (let v = 0; v < segsV; v++) {
+    for (let u = 0; u < segsU; u++) {
+      const a = v * stride + u;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      idx.push(a, b, d, a, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function makeJoyTearGeo() {
+  const geo = new THREE.TorusGeometry(0.024, 0.0065, 6, 14, Math.PI * 0.88);
+  geo.rotateZ(Math.PI * 1.06);
+  geo.scale(1.16, 0.86, 1);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function makeDevilHornGeo(side) {
+  const pts = [
+    [side * 0.118, 0.155, 0.078],
+    [side * 0.148, 0.215, 0.068],
+    [side * 0.165, 0.278, 0.042],
+    [side * 0.156, 0.328, 0.008]
+  ];
+  return makeTube({ pts, rStart: 0.028, rEnd: 0.004, steps: 8, radial: 10 });
+}
+
 function makeHeadPatchGeo(yMin, yMax, thetaCenter, thetaSpan, normalOffset = 0.0025) {
   const segsU = 10;
   const segsV = 8;
@@ -917,6 +1007,13 @@ export function getAvatarGeos() {
       0.0222
     ),
     mouthLaughCavity: makeLaughMouthGeo(),
+    mouthShockCavity: makeShockMouthGeo(),
+    tongueOut: makeTongueOutGeo(),
+    tearWaveL: makeTearWaveGeo(1),
+    tearWaveR: makeTearWaveGeo(-1),
+    joyTear: makeJoyTearGeo(),
+    devilHornL: makeDevilHornGeo(1),
+    devilHornR: makeDevilHornGeo(-1),
     sweatDrop: makeLathe(
       [
         [0.001, -0.028],

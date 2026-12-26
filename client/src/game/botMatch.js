@@ -334,7 +334,7 @@ export function createBotMatch({
       maybeEmitBotEmote(catcherId, 'laugh', 0.45);
     }
     if (res.actorId && res.actorId !== playerId) {
-      maybeEmitBotEmote(res.actorId, 'sweat', 0.5);
+      maybeEmitBotEmote(res.actorId, 'cry', 0.5);
     }
   }
 

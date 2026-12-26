@@ -330,7 +330,7 @@ export function AvatarPage({ onBack }) {
 
             <div
               aria-label="Preview Emotes"
-              className="absolute right-4 sm:right-6 mland:right-1 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-1 mland:gap-0.5 rounded-full bg-white/85 border border-[#E3E7F0] px-1.5 py-2 mland:px-1 mland:py-1.5"
+              className="absolute right-4 sm:right-6 mland:right-1 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-0.5 rounded-full bg-white/85 border border-[#E3E7F0] px-1 py-1.5 mland:px-0.5 mland:py-1"
             >
               {FACE_EMOTES.map((em) => (
                 <button
@@ -339,11 +339,11 @@ export function AvatarPage({ onBack }) {
                   aria-label={em.id}
                   aria-pressed={activeEmote === em.id}
                   onClick={() => handleToggleEmote(em.id)}
-                  className={`w-8 h-8 mland:w-7 mland:h-7 flex items-center justify-center bg-transparent border-0 p-0 cursor-pointer outline-none select-none transition-opacity duration-150 active:opacity-55 ${
+                  className={`w-7 h-7 mland:w-6 mland:h-[22px] flex items-center justify-center bg-transparent border-0 p-0 cursor-pointer outline-none select-none transition-opacity duration-150 active:opacity-55 ${
                     activeEmote && activeEmote !== em.id ? 'opacity-50' : 'opacity-100'
                   }`}
                 >
-                  <span aria-hidden="true" className="text-[21px] sm:text-[22px] mland:text-[18px] leading-none">
+                  <span aria-hidden="true" className="text-[19px] sm:text-[20px] mland:text-[15px] leading-none">
                     {em.glyph}
                   </span>
                 </button>

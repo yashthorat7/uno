@@ -382,10 +382,10 @@ export function populateFace(emit, style, geos) {
   }
 }
 
-let cachedSweatTintTex = null;
+let cachedForeheadMaskTex = null;
 
-function getSweatTintTex() {
-  if (cachedSweatTintTex) return cachedSweatTintTex;
+function getForeheadMaskTex() {
+  if (cachedForeheadMaskTex) return cachedForeheadMaskTex;
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = 64;
@@ -401,16 +401,16 @@ function getSweatTintTex() {
       const fx = Math.pow(Math.sin(u * Math.PI), 1.6);
       const a = Math.round(fx * fy * 255);
       const idx = (y * 64 + x) * 4;
-      img.data[idx] = 56;
-      img.data[idx + 1] = 189;
-      img.data[idx + 2] = 248;
+      img.data[idx] = 255;
+      img.data[idx + 1] = 255;
+      img.data[idx + 2] = 255;
       img.data[idx + 3] = a;
     }
   }
   ctx.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  cachedSweatTintTex = tex;
+  cachedForeheadMaskTex = tex;
   return tex;
 }
 
@@ -437,10 +437,19 @@ export function populateDynamicFace(headCenterGrp, cfg, colors, mats, batched, g
     roughness: 0.72,
     metalness: 0.02
   });
-  const sweatTintTex = getSweatTintTex();
+  const foreheadMaskTex = getForeheadMaskTex();
   const sweatTintMat = new THREE.MeshStandardMaterial({
-    color: sweatTintTex ? 0xffffff : 0x38bdf8,
-    map: sweatTintTex,
+    color: 0x38bdf8,
+    map: foreheadMaskTex,
+    roughness: 0.85,
+    metalness: 0,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false
+  });
+  const angryTintMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    map: foreheadMaskTex,
     roughness: 0.85,
     metalness: 0,
     transparent: true,
@@ -465,10 +474,48 @@ export function populateDynamicFace(headCenterGrp, cfg, colors, mats, batched, g
     transparent: true,
     opacity: 0
   });
+  const tearWaveMat = new THREE.MeshStandardMaterial({
+    color: 0x60a5fa,
+    emissive: 0x0284c7,
+    emissiveIntensity: 0.22,
+    roughness: 0.2,
+    metalness: 0.05,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false
+  });
+  const joyTearMat = new THREE.MeshStandardMaterial({
+    color: 0x93c5fd,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 0.28,
+    roughness: 0.15,
+    metalness: 0.1,
+    transparent: true,
+    opacity: 0
+  });
+  const glintMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.85,
+    roughness: 0.1,
+    metalness: 0
+  });
+  const devilHornMat = new THREE.MeshStandardMaterial({
+    color: 0x991b1b,
+    emissive: 0x450a0a,
+    emissiveIntensity: 0.25,
+    roughness: 0.35,
+    metalness: 0.08
+  });
 
   const eyeGrps = [];
   const eyes = [];
   const brows = [];
+  let eyeGlintL = null;
+  let eyeGlintR = null;
+  let joyTearL = null;
+  let joyTearR = null;
 
   if (!hidesEyes) {
     [1, -1].forEach((side) => {
@@ -483,6 +530,15 @@ export function populateDynamicFace(headCenterGrp, cfg, colors, mats, batched, g
       const pupil = new THREE.Mesh(geos.eyePupil, darkMat);
       pupil.position.z = 0.007;
       pupil.visible = false;
+
+      const glint = new THREE.Mesh(geos.sphereLo, glintMat);
+      glint.position.set(0.0085, 0.01, 0.016);
+      glint.scale.setScalar(0.0068);
+      glint.visible = false;
+
+      const joyTear = new THREE.Mesh(geos.joyTear, joyTearMat);
+      joyTear.position.set(0, -0.012, 0.012);
+      joyTear.visible = false;
 
       const lidTop = new THREE.Mesh(geos.eyeLid, skinMat);
       lidTop.scale.set(1.04, 1.0, 1.08);
@@ -500,10 +556,17 @@ export function populateDynamicFace(headCenterGrp, cfg, colors, mats, batched, g
       arc.rotation.z = Math.PI * 0.075;
       arc.visible = false;
 
-      eg.add(pill, sclera, pupil, lidTop, lidBot, arc);
+      eg.add(pill, sclera, pupil, glint, joyTear, lidTop, lidBot, arc);
       headCenterGrp.add(eg);
       eyeGrps.push(eg);
-      eyes.push({ side, group: eg, pill, sclera, pupil, lidTop, lidBot, arc });
+      eyes.push({ side, group: eg, pill, sclera, pupil, glint, joyTear, lidTop, lidBot, arc });
+      if (side > 0) {
+        eyeGlintL = glint;
+        joyTearL = joyTear;
+      } else {
+        eyeGlintR = glint;
+        joyTearR = joyTear;
+      }
 
       const browFrame = getHeadSurfaceFrame(0.056, side * 0.34);
       const browPivot = new THREE.Group();
@@ -566,16 +629,54 @@ export function populateDynamicFace(headCenterGrp, cfg, colors, mats, batched, g
     laughTongue.position.set(0, -0.014, 0.0065);
     laugh.add(laughRim, laughCavity, laughTeeth, laughTongue);
 
-    mouthGrp.add(smile, frown, smirk, flat, wavy, teeth, laugh);
+    const shock = new THREE.Group();
+    shock.position.copy(mf.pos).addScaledVector(mf.normal, 0.005);
+    shock.quaternion.copy(mf.quat);
+    shock.visible = false;
+    const shockRim = new THREE.Mesh(geos.mouthShockCavity, darkMat);
+    shockRim.scale.set(1.16, 1.12, 0.85);
+    shockRim.position.z = -0.001;
+    const shockCavity = new THREE.Mesh(geos.mouthShockCavity, maroonMat);
+    shock.add(shockRim, shockCavity);
+
+    const tongue = new THREE.Group();
+    tongue.position.copy(mf.pos).addScaledVector(mf.normal, 0.005);
+    tongue.quaternion.copy(mf.quat);
+    tongue.visible = false;
+    const tongueMouthRim = new THREE.Mesh(geos.mouthLaughCavity, darkMat);
+    tongueMouthRim.scale.set(1.02, 0.92, 0.85);
+    tongueMouthRim.position.z = -0.001;
+    const tongueMouthCavity = new THREE.Mesh(geos.mouthLaughCavity, maroonMat);
+    tongueMouthCavity.scale.set(0.92, 0.82, 1);
+    const tongueMesh = new THREE.Mesh(geos.tongueOut, tongueMat);
+    tongueMesh.position.set(0, -0.004, 0.006);
+    tongue.add(tongueMouthRim, tongueMouthCavity, tongueMesh);
+
+    mouthGrp.add(smile, frown, smirk, flat, wavy, teeth, laugh, shock, tongue);
     headCenterGrp.add(mouthGrp);
-    mouth = { group: mouthGrp, smile, frown, smirk, flat, wavy, teeth, laugh };
+    mouth = {
+      group: mouthGrp,
+      smile,
+      frown,
+      smirk,
+      flat,
+      wavy,
+      teeth,
+      laugh,
+      shock,
+      tongue,
+      tongueMesh
+    };
   }
 
   let foreheadTint = null;
+  let angryTint = null;
   if (!hidesEyes) {
     foreheadTint = new THREE.Mesh(geos.foreheadTint, sweatTintMat);
     foreheadTint.visible = false;
-    headCenterGrp.add(foreheadTint);
+    angryTint = new THREE.Mesh(geos.foreheadTint, angryTintMat);
+    angryTint.visible = false;
+    headCenterGrp.add(foreheadTint, angryTint);
   }
 
   const sweatDrop = new THREE.Mesh(geos.sweatDrop, sweatDropMat);
@@ -595,7 +696,17 @@ export function populateDynamicFace(headCenterGrp, cfg, colors, mats, batched, g
   laughDropR.rotation.z = -0.88;
   laughDropR.visible = false;
 
-  headCenterGrp.add(laughDropL, laughDropR);
+  const tearWaveL = new THREE.Mesh(geos.tearWaveL, tearWaveMat);
+  tearWaveL.visible = false;
+  const tearWaveR = new THREE.Mesh(geos.tearWaveR, tearWaveMat);
+  tearWaveR.visible = false;
+
+  const devilHornL = new THREE.Mesh(geos.devilHornL, devilHornMat);
+  devilHornL.visible = false;
+  const devilHornR = new THREE.Mesh(geos.devilHornR, devilHornMat);
+  devilHornR.visible = false;
+
+  headCenterGrp.add(laughDropL, laughDropR, tearWaveL, tearWaveR, devilHornL, devilHornR);
 
   const faceRig = {
     hidesEyes,
@@ -605,8 +716,26 @@ export function populateDynamicFace(headCenterGrp, cfg, colors, mats, batched, g
     eyes,
     brows,
     mouth,
-    tints: { foreheadTint, sweatTintMat },
-    drops: { sweatDrop, sweatDropMat, laughDropL, laughDropR, laughDropMat }
+    tints: { foreheadTint, sweatTintMat, angryTint, angryTintMat },
+    drops: {
+      sweatDrop,
+      sweatDropMat,
+      laughDropL,
+      laughDropR,
+      laughDropMat,
+      tearWaveL,
+      tearWaveR,
+      tearWaveMat,
+      joyTearL,
+      joyTearR,
+      joyTearMat
+    },
+    extras: {
+      eyeGlintL,
+      eyeGlintR,
+      devilHornL,
+      devilHornR
+    }
   };
 
   return { eyeGrps, faceRig };

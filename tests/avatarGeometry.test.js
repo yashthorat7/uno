@@ -177,8 +177,19 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
     expect(ghost.faceRig).toBeNull();
   });
 
-  it('removes turnArrow and 2D faceEmojiPlane and drives all 6 3D face emotes with clean reset', () => {
+  it('removes turnArrow and 2D faceEmojiPlane and drives all 9 3D face emotes with clean reset', () => {
     expect(EMOTE_DURATION_MS).toBe(10000);
+    expect(FACE_EMOTES.map((e) => e.id)).toEqual([
+      'laugh',
+      'smirk',
+      'shock',
+      'cry',
+      'joy',
+      'confused',
+      'angry',
+      'tongue',
+      'devil'
+    ]);
     const av = createFriendAvatar({ id: 'p1', name: 'Panda', seatIndex: 0, avatarConfig: {} });
     expect(av.turnArrow).toBeUndefined();
     expect(av.faceEmojiPlane).toBeUndefined();
@@ -194,31 +205,63 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
       expect(av.emoteId).toBe(em.id);
       expect(av.emojiTimer).toBeCloseTo(9.75, 2);
       expect(av.faceRig.brows[0].pivot.visible).toBe(true);
-      expect(av.faceRig.mouth.smile.visible).toBe(false);
-      if (em.id === 'sweat') {
-        expect(av.faceRig.drops.sweatDrop.visible).toBe(true);
-        expect(av.faceRig.tints.foreheadTint.visible).toBe(true);
-      } else if (em.id === 'laugh') {
+      if (em.id === 'laugh') {
+        expect(av.faceRig.mouth.smile.visible).toBe(false);
         expect(av.faceRig.mouth.laugh.visible).toBe(true);
         expect(av.faceRig.eyes[0].arc.visible).toBe(true);
         expect(av.faceRig.drops.laughDropL.visible).toBe(true);
-      } else if (em.id === 'stare') {
-        expect(av.emoteLockGaze).toBe(false);
-        expect(av.faceRig.mouth.flat.visible).toBe(true);
-      } else if (em.id === 'sus') {
-        expect(av.faceRig.mouth.flat.visible).toBe(true);
-      } else if (em.id === 'angry') {
-        expect(av.faceRig.mouth.frown.visible).toBe(true);
+        expect(av.faceRig.drops.tearWaveL.visible).toBe(false);
       } else if (em.id === 'smirk') {
+        expect(av.faceRig.mouth.smile.visible).toBe(false);
         expect(av.faceRig.mouth.smirk.visible).toBe(true);
+      } else if (em.id === 'shock') {
+        expect(av.faceRig.mouth.smile.visible).toBe(false);
+        expect(av.faceRig.mouth.shock.visible).toBe(true);
+        expect(av.faceRig.eyes[0].sclera.visible).toBe(true);
+      } else if (em.id === 'cry') {
+        expect(av.faceRig.mouth.smile.visible).toBe(false);
+        expect(av.faceRig.mouth.frown.visible).toBe(true);
+        expect(av.faceRig.eyes[0].arc.visible).toBe(true);
+        expect(av.faceRig.drops.tearWaveL.visible).toBe(true);
+        expect(av.faceRig.drops.tearWaveR.visible).toBe(true);
+        expect(av.faceRig.drops.laughDropL.visible).toBe(true);
+      } else if (em.id === 'joy') {
+        expect(av.faceRig.mouth.smile.visible).toBe(true);
+        expect(av.faceRig.extras.eyeGlintL.visible).toBe(true);
+        expect(av.faceRig.extras.eyeGlintR.visible).toBe(true);
+        expect(av.faceRig.drops.joyTearL.visible).toBe(true);
+        expect(av.faceRig.drops.joyTearR.visible).toBe(true);
+      } else if (em.id === 'confused') {
+        expect(av.faceRig.mouth.smile.visible).toBe(false);
+        expect(av.faceRig.mouth.wavy.visible).toBe(true);
+      } else if (em.id === 'angry') {
+        expect(av.faceRig.mouth.smile.visible).toBe(false);
+        expect(av.faceRig.mouth.frown.visible).toBe(true);
+        expect(av.faceRig.tints.angryTint.visible).toBe(true);
+      } else if (em.id === 'tongue') {
+        expect(av.faceRig.mouth.smile.visible).toBe(false);
+        expect(av.faceRig.mouth.tongue.visible).toBe(true);
+      } else if (em.id === 'devil') {
+        expect(av.faceRig.mouth.smile.visible).toBe(false);
+        expect(av.faceRig.mouth.smirk.visible).toBe(true);
+        expect(av.faceRig.extras.devilHornL.visible).toBe(true);
+        expect(av.faceRig.extras.devilHornR.visible).toBe(true);
+        expect(av.faceRig.tints.angryTint.visible).toBe(true);
       }
     }
 
-    // switching mid-emote replaces active parts
-    emotes.triggerEmote(av, { type: 'face', id: 'angry' });
+    // switching mid-emote clears previous emote parts
+    emotes.triggerEmote(av, { type: 'face', id: 'cry' });
     emotes.update(0.2, list);
-    expect(av.faceRig.mouth.frown.visible).toBe(true);
-    expect(av.faceRig.drops.sweatDrop.visible).toBe(false);
+    expect(av.faceRig.drops.tearWaveL.visible).toBe(true);
+    expect(av.faceRig.extras.devilHornL.visible).toBe(false);
+    expect(av.faceRig.tints.angryTint.visible).toBe(false);
+
+    emotes.triggerEmote(av, { type: 'face', id: 'shock' });
+    emotes.update(0.2, list);
+    expect(av.faceRig.mouth.shock.visible).toBe(true);
+    expect(av.faceRig.drops.tearWaveL.visible).toBe(false);
+    expect(av.faceRig.drops.laughDropL.visible).toBe(false);
 
     // expiry resets to neutral blinking face
     emotes.update(10.0, list);
@@ -230,6 +273,14 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
     expect(av.emoteHeadRoll).toBe(0);
     expect(av.faceRig.mouth.smile.visible).toBe(true);
     expect(av.faceRig.mouth.frown.visible).toBe(false);
+    expect(av.faceRig.mouth.shock.visible).toBe(false);
+    expect(av.faceRig.mouth.tongue.visible).toBe(false);
+    expect(av.faceRig.drops.tearWaveL.visible).toBe(false);
+    expect(av.faceRig.drops.tearWaveR.visible).toBe(false);
+    expect(av.faceRig.drops.joyTearL.visible).toBe(false);
+    expect(av.faceRig.extras.eyeGlintL.visible).toBe(false);
+    expect(av.faceRig.extras.devilHornL.visible).toBe(false);
+    expect(av.faceRig.tints.angryTint.visible).toBe(false);
     expect(av.faceRig.brows[0].pivot.visible).toBe(false);
     expect(av.faceRig.eyes[0].pill.visible).toBe(true);
     emotes.dispose();
