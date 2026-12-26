@@ -1,4 +1,5 @@
 import { useRoomStore } from '@/store/useRoomStore.js';
+import { applyOutputSink, resumeAudioContextSafe } from './audioRouting.js';
 
 const VAD_POLL_MS = 75;
 const VAD_THRESHOLD = 14;
@@ -20,10 +21,7 @@ let visibilityBound = false;
 let lastSpeakers = {};
 
 function resumeContextIfNeeded() {
-  if (!audioCtx) return;
-  if (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted') {
-    audioCtx.resume().catch(() => {});
-  }
+  void resumeAudioContextSafe(audioCtx);
 }
 
 function ensureAudioContext() {
@@ -70,6 +68,7 @@ export function setLocalAnalyserStream(stream) {
 function flushPendingPlayback() {
   resumeContextIfNeeded();
   for (const el of Array.from(pendingPlay)) {
+    void applyOutputSink(el, '');
     Promise.resolve(el.play?.())
       .then(() => {
         pendingPlay.delete(el);
@@ -137,6 +136,7 @@ export function ensureAudioResumed(peers) {
   const { speakerMuted, mutedPeers, hostMutedIds } = useRoomStore.getState().voice;
   for (const [peerId, entry] of peers) {
     if (!entry?.audioEl) continue;
+    void applyOutputSink(entry.audioEl, '');
     const suppressed = Boolean(speakerMuted || mutedPeers?.[peerId] || hostMutedIds?.[peerId]);
     if (!suppressed && entry.audioEl.paused && entry.audioEl.srcObject) {
       playAudioElement(entry.audioEl);

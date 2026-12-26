@@ -171,6 +171,7 @@ describe('voiceClient P2P WebRTC', () => {
       addEventListener: vi.fn(),
       removeEventListener: vi.fn()
     });
+    useRoomStore.getState().setVoiceState({ muted: false });
     const p1 = joinVoiceRoom({ roomCode: 'ABCD1', playerId: 'u_a' });
     await leaveVoiceRoom();
     const p2 = joinVoiceRoom({ roomCode: 'ABCD1', playerId: 'u_a' });
@@ -220,6 +221,7 @@ describe('voiceClient P2P WebRTC', () => {
         })
     );
 
+    useRoomStore.getState().setVoiceState({ muted: false });
     const pendingJoin = joinVoiceRoom({ roomCode: 'ABCD1', playerId: 'u_a' });
     await leaveVoiceRoom();
     resolveMic({
@@ -252,6 +254,7 @@ describe('voiceClient P2P WebRTC', () => {
       getAudioTracks: () => [track]
     }));
 
+    useRoomStore.getState().setVoiceState({ muted: false });
     await joinVoiceRoom({ roomCode: 'ABCD2', playerId: 'u_a' });
     expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledWith({
       audio: true,
@@ -320,6 +323,7 @@ describe('voiceClient P2P WebRTC', () => {
         })
     );
 
+    useRoomStore.getState().setVoiceState({ muted: false });
     const joinPromise = joinVoiceRoom({ roomCode: 'ABCD4', playerId: 'u_a' });
     await new Promise((r) => setTimeout(r, 10));
 
@@ -363,6 +367,7 @@ describe('voiceClient P2P WebRTC', () => {
       getAudioTracks: () => [sharedTrack]
     }));
 
+    useRoomStore.getState().setVoiceState({ muted: false });
     await joinVoiceRoom({ roomCode: 'ABCD5', playerId: 'u_a' });
     expect(sharedTrack.enabled).toBe(true);
 
@@ -405,6 +410,7 @@ describe('voiceClient P2P WebRTC', () => {
       throw deniedErr;
     });
 
+    useRoomStore.getState().setVoiceState({ muted: false });
     await joinVoiceRoom({ roomCode: 'ABCD3', playerId: 'u_a' });
     expect(useRoomStore.getState().voice.connected).toBe(true);
     expect(useRoomStore.getState().voice.muted).toBe(true);
@@ -456,14 +462,19 @@ describe('voiceClient P2P WebRTC', () => {
     expect(offersAfter).toBeGreaterThan(offersBefore);
 
     // unexpected track end attempts silent recovery and flags unavailable if device stays lost
-    navigator.mediaDevices.getUserMedia = vi.fn(async () => {
-      throw Object.assign(new Error('Device busy'), { name: 'NotReadableError' });
-    });
-    liveTrack.onended?.();
-    await new Promise((r) => setTimeout(r, 10));
-    expect(useRoomStore.getState().voice.muted).toBe(true);
-    expect(useRoomStore.getState().voice.micError).toBe('unavailable');
-    expect(useRoomStore.getState().voice.micPromptDismissed).toBe(false);
+    vi.useFakeTimers();
+    try {
+      navigator.mediaDevices.getUserMedia = vi.fn(async () => {
+        throw Object.assign(new Error('Device busy'), { name: 'NotReadableError' });
+      });
+      liveTrack.onended?.();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(useRoomStore.getState().voice.muted).toBe(true);
+      expect(useRoomStore.getState().voice.micError).toBe('unavailable');
+      expect(useRoomStore.getState().voice.micPromptDismissed).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('re-emits VOICE_JOIN on socket:room_joined and silently recovers ended mic when replacement succeeds', async () => {
@@ -476,6 +487,7 @@ describe('voiceClient P2P WebRTC', () => {
       return { getTracks: () => [t], getAudioTracks: () => [t] };
     });
 
+    useRoomStore.getState().setVoiceState({ muted: false });
     await joinVoiceRoom({ roomCode: 'ABCD6', playerId: 'u_a' });
     const joinsBefore = emitted.filter((e) => e.event === EVENTS.VOICE_JOIN).length;
     expect(joinsBefore).toBe(1);
@@ -917,7 +929,7 @@ describe('voiceClient P2P WebRTC', () => {
     expect(mockLivekitRoom.connect).toHaveBeenCalledWith({
       url: 'wss://lk.example.com',
       token: 'fake-token',
-      initialMuted: false
+      initialMuted: true
     });
     expect(emitted.some((e) => e.event === EVENTS.VOICE_JOIN)).toBe(false);
 

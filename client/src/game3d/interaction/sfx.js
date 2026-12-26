@@ -1,12 +1,39 @@
+import {
+  applyOutputSink,
+  createDebouncedDeviceWatcher,
+  resumeAudioContextSafe
+} from '@/net/voice/audioRouting.js';
 import { useProfileStore } from '@/store/useProfileStore.js';
 
 let audioCtx = null;
+let unwatchDevices = null;
+
+function bindDeviceWatcher() {
+  if (unwatchDevices) return;
+  unwatchDevices = createDebouncedDeviceWatcher(() => {
+    if (!audioCtx) return;
+    if (audioCtx.state === 'closed') {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        try {
+          audioCtx = new AudioCtx();
+        } catch {
+          audioCtx = null;
+          return;
+        }
+      }
+    }
+    void resumeAudioContextSafe(audioCtx);
+    void applyOutputSink(audioCtx, '');
+  });
+}
 
 export function unlockAudio() {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!audioCtx && AudioCtx) audioCtx = new AudioCtx();
-    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    if ((!audioCtx || audioCtx.state === 'closed') && AudioCtx) audioCtx = new AudioCtx();
+    void resumeAudioContextSafe(audioCtx);
+    bindDeviceWatcher();
   } catch {
     // ignore blocked autoplay audio context
   }
@@ -53,7 +80,10 @@ function playToneSequence(now, freqs, type, step, dur, gainPeak) {
 
 export function playSound(type) {
   if (!useProfileStore.getState().settings.sfx) return;
-  if (!audioCtx) unlockAudio();
+  if (!audioCtx || audioCtx.state === 'closed') unlockAudio();
+  else if (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted') {
+    void resumeAudioContextSafe(audioCtx);
+  }
   if (!audioCtx) return;
 
   const now = audioCtx.currentTime;

@@ -700,7 +700,9 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
   const onResize = () => applyResponsiveFraming(false);
   const onOrientation = () => requestAnimationFrame(onResize);
   const unlockOnce = () => unlockAudio();
-  window.addEventListener('touchstart', unlockOnce, { passive: true, once: true });
+  window.addEventListener('pointerdown', unlockOnce, { passive: true });
+  window.addEventListener('keydown', unlockOnce, { passive: true });
+  window.addEventListener('touchstart', unlockOnce, { passive: true });
   window.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', onOrientation);
   window.visualViewport?.addEventListener('resize', onResize);
@@ -828,6 +830,8 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onOrientation);
       window.visualViewport?.removeEventListener('resize', onResize);
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
       window.removeEventListener('touchstart', unlockOnce);
       quality.dispose();
       raycaster.dispose();

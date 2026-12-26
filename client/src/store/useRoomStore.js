@@ -32,7 +32,8 @@ let pendingHostKey = null;
 let recentSeq = 0;
 
 const INITIAL_VOICE = {
-  muted: false,
+  // join listen-only so bluetooth earphones stay in stereo a2dp until user unmutes
+  muted: true,
   speakerMuted: false,
   mutedPeers: {},
   hostMutedIds: {},

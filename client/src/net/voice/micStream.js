@@ -1,5 +1,12 @@
+const MIC_RETRY_BACKOFF_MS = [600, 1200];
+
 let localStream = null;
 let micInFlight = null;
+
+function isTransientMicError(err) {
+  const name = err?.name || '';
+  return name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError';
+}
 
 function classifyMicError(err) {
   const name = err?.name || '';
@@ -9,10 +16,38 @@ function classifyMicError(err) {
   if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') {
     return 'not_found';
   }
-  if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') {
+  if (isTransientMicError(err)) {
     return 'unavailable';
   }
   return 'denied';
+}
+
+function waitMs(ms) {
+  return new Promise((resolve) => {
+    const t = setTimeout(resolve, ms);
+    t.unref?.();
+  });
+}
+
+async function acquireWithRetry(mediaDevices, backoff = MIC_RETRY_BACKOFF_MS) {
+  let attempt = 0;
+  while (true) {
+    try {
+      // raw audio constraint avoids mobile browser apm dropouts
+      const stream = await mediaDevices.getUserMedia({ audio: true, video: false });
+      const track = stream?.getAudioTracks()?.[0] || null;
+      if (!track) return { stream: null, track: null, error: 'not_found' };
+      return { stream, track, error: null };
+    } catch (err) {
+      // bluetooth hfp handshake can transiently throw NotReadableError/TrackStartError/AbortError
+      if (isTransientMicError(err) && attempt < backoff.length) {
+        await waitMs(backoff[attempt]);
+        attempt += 1;
+        continue;
+      }
+      return { stream: null, track: null, error: classifyMicError(err) };
+    }
+  }
 }
 
 export function stopStreamTracks(stream) {
@@ -49,20 +84,21 @@ export async function requestMicStream(muted) {
     return { stream: null, track: null, error: 'unavailable' };
   }
   if (!micInFlight) {
-    // raw audio constraint avoids mobile browser apm dropouts
-    micInFlight = mediaDevices
-      .getUserMedia({ audio: true, video: false })
-      .then((stream) => {
-        const track = stream?.getAudioTracks()?.[0] || null;
-        if (!track) return { stream: null, track: null, error: 'not_found' };
-        return { stream, track, error: null };
-      })
-      .catch((err) => ({ stream: null, track: null, error: classifyMicError(err) }))
-      .finally(() => {
-        micInFlight = null;
-      });
+    micInFlight = acquireWithRetry(mediaDevices).finally(() => {
+      micInFlight = null;
+    });
   }
   const res = await micInFlight;
+  if (res?.track) res.track.enabled = !muted;
+  return res;
+}
+
+export async function reacquireDefaultMic(muted) {
+  const mediaDevices = navigator?.mediaDevices;
+  if (!mediaDevices?.getUserMedia) {
+    return { stream: null, track: null, error: 'unavailable' };
+  }
+  const res = await acquireWithRetry(mediaDevices);
   if (res?.track) res.track.enabled = !muted;
   return res;
 }

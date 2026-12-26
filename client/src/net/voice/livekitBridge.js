@@ -1,6 +1,11 @@
 import { Room, RoomEvent } from 'livekit-client';
 import { VOICE_MIC_STATES } from '@uno/shared';
 import {
+  applyOutputSink,
+  detectDefaultInputChange,
+  setAudioSessionHint
+} from './audioRouting.js';
+import {
   attachStreamAnalyser,
   clearPeerSpeaking,
   detachAnalyser,
@@ -197,6 +202,7 @@ export function createLivekitBridge({
     }
     if (entry.audioEl) {
       entry.audioEl.muted = suppressed;
+      void applyOutputSink(entry.audioEl, '');
       if (stream && entry.audioEl.srcObject !== stream) {
         entry.audioEl.srcObject = stream;
       }
@@ -215,6 +221,7 @@ export function createLivekitBridge({
     try {
       await room.localParticipant.setMicrophoneEnabled(!wantMuted);
       updateLocalAnalyser(wantMuted);
+      setAudioSessionHint(wantMuted ? 'ambient' : 'play-and-record');
       if (!wantMuted) {
         onStateChange?.({ muted: false, micError: null, micPromptDismissed: false });
       } else {
@@ -224,6 +231,7 @@ export function createLivekitBridge({
     } catch (err) {
       const error = classifyMicError(err);
       updateLocalAnalyser(true);
+      setAudioSessionHint('ambient');
       onStateChange?.({ muted: true, micError: error, micPromptDismissed: false });
       return { ok: false, error };
     }
@@ -238,6 +246,7 @@ export function createLivekitBridge({
     room = null;
     localStreamRef = null;
     setLocalAnalyserStream(null);
+    setAudioSessionHint('ambient');
     cleanupAllPeers();
     if (prevRoom) {
       try {
@@ -366,6 +375,7 @@ export function createLivekitBridge({
       await setMuted(false);
     } else {
       updateLocalAnalyser(true);
+      setAudioSessionHint('ambient');
     }
     return true;
   }
@@ -390,8 +400,43 @@ export function createLivekitBridge({
     if (isSelfHostMuted?.() && room?.localParticipant) {
       void Promise.resolve(room.localParticipant.setMicrophoneEnabled(false)).catch(() => {});
       updateLocalAnalyser(true);
+      setAudioSessionHint('ambient');
     }
     syncSuppression();
+  }
+
+  async function handleDeviceChange() {
+    if (!room || !active) return;
+    if (typeof room.switchActiveDevice === 'function') {
+      void Promise.resolve(room.switchActiveDevice('audiooutput', 'default')).catch(() => {});
+    }
+    for (const [peerId, entry] of peers) {
+      if (!entry?.audioEl) continue;
+      void applyOutputSink(entry.audioEl, '');
+      const suppressed = Boolean(isPeerSuppressed?.(peerId));
+      if (!suppressed && entry.audioEl.paused && entry.audioEl.srcObject) {
+        playAudioElement(entry.audioEl);
+      }
+    }
+    if (isSelfHostMuted?.() || isEffectiveMicMuted?.()) return;
+    const pubs = room.localParticipant?.audioTrackPublications
+      ? Array.from(room.localParticipant.audioTrackPublications.values())
+      : [];
+    const pub = pubs.find((p) => p?.track?.mediaStreamTrack || p?.track?.kind === 'audio');
+    const mediaTrack = pub?.track?.mediaStreamTrack || null;
+    const needsSwap =
+      !mediaTrack ||
+      mediaTrack.readyState === 'ended' ||
+      mediaTrack.muted ||
+      (await detectDefaultInputChange(mediaTrack));
+    if (!needsSwap || !room || !active || isSelfHostMuted?.() || isEffectiveMicMuted?.()) return;
+    if (typeof room.switchActiveDevice === 'function') {
+      void Promise.resolve(room.switchActiveDevice('audioinput', 'default'))
+        .then(() => updateLocalAnalyser(false))
+        .catch(() => {});
+    } else {
+      void retryMic();
+    }
   }
 
   function reconnectPeer(peerId) {
@@ -418,6 +463,7 @@ export function createLivekitBridge({
     retryMic,
     syncSuppression,
     syncHostMuted,
+    handleDeviceChange,
     reconnectPeer,
     getPeersMap: () => peers,
     isActive: () => active

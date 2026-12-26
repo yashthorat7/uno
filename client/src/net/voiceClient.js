@@ -4,6 +4,11 @@ import { emitSocket, getSocket } from '@/net/socket.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
 import { eventBus } from '@/utils/eventBus.js';
 import {
+  createDebouncedDeviceWatcher,
+  detectDefaultInputChange,
+  setAudioSessionHint
+} from './voice/audioRouting.js';
+import {
   applyAudioSuppression,
   disposeAudioAnalysis,
   ensureAudioResumed,
@@ -15,10 +20,10 @@ import { createLivekitBridge } from './voice/livekitBridge.js';
 import {
   getLocalAudioTrack,
   getLocalStream,
+  reacquireDefaultMic,
   requestMicStream,
   setLocalStream,
   stopStreamTracks,
-  watchAudioDevices,
   watchMicPermission
 } from './voice/micStream.js';
 import { createPeerHealthMonitor, derivePeerStatus } from './voice/peerHealth.js';
@@ -382,6 +387,7 @@ async function trySilentMicRecovery(reason = 'unavailable') {
     const acquired = await requestMicStream(isSelfHostMuted());
     if (!acquired?.track || !activeRoomCode || isSelfHostMuted() || userMutedSelf) {
       stopStreamTracks(acquired?.stream);
+      setAudioSessionHint('ambient');
       if (activeRoomCode && !isSelfHostMuted() && !userMutedSelf) {
         const err = acquired?.error || reason;
         useRoomStore.getState().setVoiceState({
@@ -396,6 +402,7 @@ async function trySilentMicRecovery(reason = 'unavailable') {
     }
     hadLiveMic = true;
     resetMicRecoveryBackoff();
+    setAudioSessionHint('play-and-record');
     useRoomStore.getState().setVoiceState({ muted: false });
     bindLocalMicStream(acquired.stream);
     await mesh.attachLocalTrackToPeers(acquired.track, getLocalStream());
@@ -408,6 +415,33 @@ async function trySilentMicRecovery(reason = 'unavailable') {
   } finally {
     silentRecovering = false;
   }
+}
+
+async function hotSwapDefaultMic() {
+  if (!activeRoomCode || activeMode !== 'p2p' || isSelfHostMuted() || userMutedSelf) return false;
+  const acquired = await reacquireDefaultMic(false);
+  if (
+    !acquired?.track ||
+    !activeRoomCode ||
+    activeMode !== 'p2p' ||
+    isSelfHostMuted() ||
+    userMutedSelf
+  ) {
+    stopStreamTracks(acquired?.stream);
+    return false;
+  }
+  hadLiveMic = true;
+  resetMicRecoveryBackoff();
+  setAudioSessionHint('play-and-record');
+  bindLocalMicStream(acquired.stream);
+  await mesh.attachLocalTrackToPeers(acquired.track, getLocalStream());
+  applyAudioSuppression(mesh.peers);
+  if (acquired.track.muted && !isEffectiveMicMuted()) {
+    scheduleNoInputCheck(acquired.track, { allowRetry: false });
+  } else {
+    useRoomStore.getState().setVoiceState({ micError: null });
+  }
+  return true;
 }
 
 function handleTrackEnded() {
@@ -605,19 +639,30 @@ function bindSocketListeners() {
 
 function bindEnvironmentWatchers() {
   if (!unwatchDevices) {
-    unwatchDevices = watchAudioDevices(() => {
-      if (!activeRoomCode || isSelfHostMuted() || userMutedSelf) return;
+    unwatchDevices = createDebouncedDeviceWatcher(() => {
+      if (!activeRoomCode) return;
       if (activeMode === 'livekit') {
-        const { micError } = useRoomStore.getState().voice;
-        if (micError) void livekitBridge.retryMic();
+        ensureAudioResumed(livekitBridge.getPeersMap());
+        void livekitBridge.handleDeviceChange?.();
+        if (!isSelfHostMuted() && !userMutedSelf) {
+          const { micError } = useRoomStore.getState().voice;
+          if (micError) void livekitBridge.retryMic();
+        }
         return;
       }
       if (activeMode !== 'p2p') return;
+      ensureAudioResumed(mesh.peers);
+      applyAudioSuppression(mesh.peers);
+      if (isSelfHostMuted() || userMutedSelf || isEffectiveMicMuted()) return;
       const track = getLocalAudioTrack();
-      if (!track || track.muted) {
+      if (!track || track.muted || track.readyState === 'ended') {
         resetMicRecoveryBackoff();
         void trySilentMicRecovery('unavailable');
+        return;
       }
+      void detectDefaultInputChange(track).then((changed) => {
+        if (changed) void hotSwapDefaultMic();
+      });
     });
   }
   if (!unwatchPermission) {
@@ -726,6 +771,7 @@ function teardownVoiceSession({ clearDeferred = true } = {}) {
 
   mesh.closeAll();
   bindLocalMicStream(null);
+  setAudioSessionHint('ambient');
   if (clearDeferred) {
     for (const stream of deferredStopStreams) {
       if (stream !== getLocalStream()) stopStreamTracks(stream);
@@ -775,6 +821,7 @@ export async function setVoiceMuted(muted) {
     const acquired = await requestMicStream(false);
     if (!acquired?.track || !activeRoomCode || isSelfHostMuted()) {
       stopStreamTracks(acquired?.stream);
+      setAudioSessionHint('ambient');
       const err = acquired?.error || 'denied';
       useRoomStore.getState().setVoiceState({
         muted: true,
@@ -786,8 +833,10 @@ export async function setVoiceMuted(muted) {
     }
     hadLiveMic = true;
     resetMicRecoveryBackoff();
+    setAudioSessionHint('play-and-record');
     bindLocalMicStream(acquired.stream);
     await mesh.attachLocalTrackToPeers(acquired.track, getLocalStream());
+    applyAudioSuppression(mesh.peers);
     useRoomStore.getState().setVoiceState({
       muted: false,
       micError: acquired.track.muted ? 'no_input' : null,
@@ -797,6 +846,7 @@ export async function setVoiceMuted(muted) {
   }
   if (track) {
     track.enabled = !effectiveMuted;
+    setAudioSessionHint(effectiveMuted ? 'ambient' : 'play-and-record');
     if (!effectiveMuted) {
       if (track.muted) {
         scheduleNoInputCheck(track, { allowRetry: true });
@@ -806,6 +856,7 @@ export async function setVoiceMuted(muted) {
     }
     return true;
   }
+  if (effectiveMuted) setAudioSessionHint('ambient');
   return Boolean(muted);
 }
 
@@ -824,6 +875,7 @@ export async function retryVoiceMic() {
   const acquired = await requestMicStream(false);
   if (!acquired?.track || !activeRoomCode) {
     stopStreamTracks(acquired?.stream);
+    setAudioSessionHint('ambient');
     const err = acquired?.error || 'denied';
     useRoomStore.getState().setVoiceState({
       muted: true,
@@ -835,6 +887,7 @@ export async function retryVoiceMic() {
   }
   hadLiveMic = true;
   resetMicRecoveryBackoff();
+  setAudioSessionHint('play-and-record');
   bindLocalMicStream(acquired.stream);
   await mesh.attachLocalTrackToPeers(acquired.track, getLocalStream());
   if (acquired.track.muted) {
@@ -876,6 +929,7 @@ export function syncHostMuted(hostMutedIds = {}) {
   }
   if (isSelfHostMuted()) {
     clearMicNoInputTimer();
+    setAudioSessionHint('ambient');
     const prevErr = useRoomStore.getState().voice.micError;
     if (prevErr) useRoomStore.getState().setVoiceState({ micError: null });
   }
@@ -924,6 +978,8 @@ async function startP2pVoice({ seq, roomCode, playerId }) {
   const initialMuted = Boolean(
     useRoomStore.getState().voice.muted || useRoomStore.getState().voice.hostMutedIds?.[playerId]
   );
+  userMutedSelf = Boolean(useRoomStore.getState().voice.muted);
+  setAudioSessionHint(initialMuted ? 'ambient' : 'play-and-record');
   const initialIceServers =
     Array.isArray(cachedIceServers) && cachedIceServers.length > 0
       ? cachedIceServers
@@ -943,6 +999,15 @@ async function startP2pVoice({ seq, roomCode, playerId }) {
     hasTurn: initialHasTurn,
     voiceMode: 'p2p'
   });
+
+  if (initialMuted) {
+    void fetchIceServers().then((rawIceServers) => {
+      if (seq !== joinSeq || activeRoomCode !== roomCode || activeMode !== 'p2p') return;
+      const { updated, hasTurn: nextHasTurn } = applyIceServersUpdate(rawIceServers);
+      if (updated) scheduleIceRefresh(nextHasTurn);
+    });
+    return;
+  }
 
   const micPromise = requestMicStream(initialMuted);
   void fetchIceServers().then((rawIceServers) => {
@@ -1005,6 +1070,7 @@ function startLivekitVoice({ seq, roomCode, playerId, url, token }) {
   const initialMuted = Boolean(
     useRoomStore.getState().voice.muted || useRoomStore.getState().voice.hostMutedIds?.[playerId]
   );
+  setAudioSessionHint(initialMuted ? 'ambient' : 'play-and-record');
   bindEnvironmentWatchers();
   startVadLoop(() => ({ myPlayerId, peers: getActivePeersMap() }));
   useRoomStore.getState().setVoiceState({

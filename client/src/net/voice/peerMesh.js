@@ -1,3 +1,4 @@
+import { applyOutputSink } from './audioRouting.js';
 import {
   applyAudioSuppression,
   attachStreamAnalyser,
@@ -423,6 +424,7 @@ export function createPeerMesh({
         el.setAttribute('playsinline', '');
         el.style.display = 'none';
         document.body.appendChild(el);
+        void applyOutputSink(el, '');
         entry.audioEl = el;
       }
       applyAudioSuppression(peers);
