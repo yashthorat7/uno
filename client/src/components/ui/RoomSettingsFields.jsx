@@ -112,6 +112,16 @@ export function RoomSettingsFields({
         </>
       )}
 
+      <ToggleSwitch
+        label="End on First Winner"
+        checked={Boolean(settings.endOnFirstWinner)}
+        onChange={(endOnFirstWinner) => onChange({ endOnFirstWinner })}
+        disabled={readOnly}
+        locked={readOnly}
+        compact={compact}
+        className="mland:col-span-2"
+      />
+
       <RulesAccordion
         open={rulesOpen}
         onToggle={() => setRulesOpen((v) => !v)}

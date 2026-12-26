@@ -108,6 +108,20 @@ export function createUnoMatchState(
   }
 
   function checkMatchOver() {
+    if (settings.endOnFirstWinner && winners.length >= 1) {
+      over = true;
+      clearTimer();
+      const id = winners[0];
+      podium = [
+        {
+          id,
+          name: seatNames.get(id) || 'Player',
+          rank: 1,
+          avatarConfig: seatAvatars.get(id)
+        }
+      ];
+      return;
+    }
     const active = getActiveIds();
     if (active.length <= 1) {
       over = true;

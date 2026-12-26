@@ -86,6 +86,7 @@ export function extractCompactSettings(settings, modeOrRoom) {
     startingCards: clean.startingCards,
     turnTimeout: clean.turnTimeout,
     voiceCall: isBots ? false : Boolean(clean.voiceCall),
+    endOnFirstWinner: Boolean(clean.endOnFirstWinner),
     seatingMode: isBots ? null : clean.seatingMode,
     unoRule: Boolean(clean.unoRule),
     allowTwins: Boolean(clean.allowTwins),

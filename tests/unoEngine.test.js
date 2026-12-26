@@ -1141,4 +1141,38 @@ describe('unoEngine & shoe rules', () => {
     expect(postOverLeave.podium).toEqual(endRes.podium);
     match.dispose();
   });
+
+  it('defaults endOnFirstWinner to false and ends 4-player match immediately on first winner', () => {
+    expect(DEFAULT_ROOM_SETTINGS.endOnFirstWinner).toBe(false);
+
+    const fourSeats = [
+      ...SEATS,
+      { id: 'p4', name: 'Four', slot: 3, isHost: false, ready: true, connected: true }
+    ];
+    const match = createUnoMatch(
+      fourSeats,
+      {
+        ...DEFAULT_ROOM_SETTINGS,
+        endOnFirstWinner: true,
+        mistakeMode: MISTAKE_MODES.FULL_FREEDOM,
+        turnTimeout: 0
+      },
+      { startSeatId: 'p1' }
+    );
+
+    const midLeave = match.removePlayer('p2', 'left');
+    expect(midLeave.over).toBe(false);
+
+    const p1Hand = match.getHand('p1');
+    p1Hand.length = 0;
+    p1Hand.push({ id: 3001, color: match.getActiveColor(), value: '7' });
+    const winRes = match.playCards('p1', { cardIds: [3001] });
+
+    expect(winRes.over).toBe(true);
+    expect(winRes.winnerRank).toBe(1);
+    expect(winRes.podium).toHaveLength(1);
+    expect(winRes.podium[0]).toMatchObject({ id: 'p1', name: 'One', rank: 1 });
+    expect(winRes.podium[0].left).toBeUndefined();
+    match.dispose();
+  });
 });

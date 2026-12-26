@@ -72,36 +72,75 @@ export function GamePage() {
   }, [tickTurnTimer]);
 
   useEffect(() => {
-    let unoT = null;
-    let caughtT = null;
+    let activeT = null;
+    let activeKind = null;
     let popupSeq = 0;
-    const unsubSnap = eventBus.on('game:snapshot', () => {
-      clearTimeout(unoT);
-      clearTimeout(caughtT);
+    const queue = [];
+
+    function showNext() {
+      const next = queue.shift();
+      if (!next) {
+        activeKind = null;
+        setUnoPopup(null);
+        setCaughtPopup(null);
+        return;
+      }
+      activeKind = next.kind;
+      if (next.kind === 'uno') {
+        setCaughtPopup(null);
+        setUnoPopup({ playerName: next.playerName, key: next.key });
+      } else {
+        setUnoPopup(null);
+        setCaughtPopup({
+          catcherName: next.catcherName,
+          targetName: next.targetName,
+          key: next.key
+        });
+      }
+      activeT = setTimeout(() => {
+        activeT = null;
+        showNext();
+      }, next.duration);
+    }
+
+    function enqueue(item) {
+      if (!activeKind) {
+        queue.push(item);
+        showNext();
+      } else {
+        queue.push(item);
+      }
+    }
+
+    const unsubSnap = eventBus.on('game:snapshot', (payload) => {
+      if (payload?.history?.length > 0 || payload?.podium?.length > 0) return;
+      clearTimeout(activeT);
+      activeT = null;
+      activeKind = null;
+      queue.length = 0;
       setUnoPopup(null);
       setCaughtPopup(null);
     });
     const unsubUno = eventBus.on('game:uno', (payload) => {
-      clearTimeout(unoT);
-      clearTimeout(caughtT);
-      setCaughtPopup(null);
-      setUnoPopup({ playerName: payload?.playerName || 'Player', key: ++popupSeq });
-      unoT = setTimeout(() => setUnoPopup(null), 1400);
+      enqueue({
+        kind: 'uno',
+        playerName: payload?.playerName || 'Player',
+        key: ++popupSeq,
+        duration: 1400
+      });
     });
     const unsubCaught = eventBus.on('game:caught', (payload) => {
-      clearTimeout(unoT);
-      clearTimeout(caughtT);
-      setUnoPopup(null);
-      setCaughtPopup({
+      enqueue({
+        kind: 'caught',
         catcherName: payload?.catcherName || 'Player',
         targetName: payload?.targetName || 'Player',
-        key: ++popupSeq
+        key: ++popupSeq,
+        duration: 2000
       });
-      caughtT = setTimeout(() => setCaughtPopup(null), 2000);
     });
     return () => {
-      clearTimeout(unoT);
-      clearTimeout(caughtT);
+      clearTimeout(activeT);
+      queue.length = 0;
       unsubSnap();
       unsubUno();
       unsubCaught();

@@ -30,6 +30,12 @@ function formatOrdinal(n) {
 }
 
 function getUniformHeadDims(totalCount, hasMiddleList) {
+  if (totalCount === 1) {
+    return {
+      head: 'w-[280px] h-[300px] sm:w-[340px] sm:h-[360px] mland:w-[210px] mland:h-[210px]',
+      box: 'w-[284px] sm:w-[344px] mland:w-[214px]'
+    };
+  }
   if (totalCount <= 2) {
     return {
       head: 'w-[210px] h-[210px] sm:w-[244px] sm:h-[244px] mland:w-[176px] mland:h-[176px]',
@@ -180,8 +186,15 @@ export function WinnerOverlay() {
             className={`pointer-events-none absolute top-0 ${headSizeClass} rounded-full ${aura}`}
           />
         )}
-        <div ref={bindSlotRef(entry.id)} className={`relative ${headSizeClass} shrink-0`} />
-        <div className="relative -mt-3 w-full flex items-baseline justify-center gap-1 text-[15px] sm:text-[16px] leading-tight">
+        <div
+          ref={bindSlotRef(entry.id)}
+          className={`relative ${headSizeClass} shrink-0`}
+        />
+        <div
+          className={`relative ${
+            totalCount === 1 ? 'mt-0 text-[18px] sm:text-[20px]' : '-mt-3 text-[15px] sm:text-[16px]'
+          } w-full flex items-baseline justify-center gap-1 leading-tight`}
+        >
           <span className={`font-semibold tracking-tight shrink-0 ${ordColor}`}>{ordText}</span>
           <span className={`truncate font-medium ${nameColor}`}>{shortName(entry.name)}</span>
         </div>

@@ -12,6 +12,26 @@ export function resolveWinnerFaceMode(rank, totalCount) {
   return 'neutral';
 }
 
+export function isSingleWinnerFullBody(totalCount) {
+  return totalCount === 1;
+}
+
+export function applyWinnerSlotCamera(camera, aspect, fullBody) {
+  const safeAspect = aspect > 0 ? aspect : 1;
+  camera.aspect = safeAspect;
+  if (fullBody) {
+    const halfTanV = Math.tan(THREE.MathUtils.degToRad(17));
+    // fit seated legs, raised dancing arms, and gold crown bounce
+    const dist = Math.max(0.68 / halfTanV, 0.56 / (halfTanV * safeAspect)) * 1.12;
+    camera.position.set(0, 0.62, dist);
+    camera.lookAt(0, 0.56, 0);
+  } else {
+    camera.position.set(0, 0.88, 1.9);
+    camera.lookAt(0, 0.87, 0);
+  }
+  camera.updateProjectionMatrix();
+}
+
 export function createWinnerHeadsRenderer(canvasHost, entriesSpec) {
   if (!canvasHost || !Array.isArray(entriesSpec) || entriesSpec.length === 0) {
     return { dispose() {} };
@@ -59,7 +79,11 @@ export function createWinnerHeadsRenderer(canvasHost, entriesSpec) {
       },
       { withGameAttachments: false }
     );
-    av.setFaceOnly?.(true);
+    const effectiveTotal = spec.totalCount ?? totalCount;
+    const fullBody = isSingleWinnerFullBody(effectiveTotal);
+    if (!fullBody) {
+      av.setFaceOnly?.(true);
+    }
 
     const rank = spec.rank || idx + 1;
     const isLeft = Boolean(spec.left);
@@ -92,7 +116,8 @@ export function createWinnerHeadsRenderer(canvasHost, entriesSpec) {
       el: spec.el,
       subScene,
       av,
-      mode: isLeft ? 'neutral' : resolveWinnerFaceMode(rank, spec.totalCount ?? totalCount),
+      fullBody,
+      mode: isLeft ? 'neutral' : resolveWinnerFaceMode(rank, effectiveTotal),
       phase: idx * 1.15
     };
   });
@@ -131,8 +156,7 @@ export function createWinnerHeadsRenderer(canvasHost, entriesSpec) {
       const sh = Math.min(hostRect.height, y + h) - sy;
       if (sw <= 0 || sh <= 0) continue;
 
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
+      applyWinnerSlotCamera(camera, w / h, item.fullBody);
       renderer.setViewport(x, y, w, h);
       renderer.setScissor(sx, sy, sw, sh);
       item.av.updateCelebration?.(item.mode, sec, item.phase);

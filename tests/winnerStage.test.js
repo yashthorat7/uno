@@ -3,7 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFriendAvatar } from '../client/src/game3d/avatar/avatarBuilder.js';
 import { getAvatarSharedSet } from '../client/src/game3d/avatar/avatarGeos.js';
 import { createWinnerStage } from '../client/src/game3d/avatar/winnerStage.js';
-import { resolveWinnerFaceMode } from '../client/src/game3d/avatar/winnerHeadsRenderer.js';
+import {
+  applyWinnerSlotCamera,
+  isSingleWinnerFullBody,
+  resolveWinnerFaceMode
+} from '../client/src/game3d/avatar/winnerHeadsRenderer.js';
 import { buildSharedGeoSet } from '../client/src/game3d/core/scratch.js';
 
 function installMockCanvasDocument() {
@@ -90,5 +94,38 @@ describe('winnerStage 3D podium & celebration animations', () => {
     stage.clear();
     expect(stage.isActive()).toBe(false);
     expect(stageGroup.children).toHaveLength(0);
+  });
+
+  it('centers single winner cleanly in winnerStage and uses full-body camera framing in winnerHeadsRenderer', () => {
+    installMockCanvasDocument();
+    const scene = new THREE.Scene();
+    const sharedSet = buildSharedGeoSet(getAvatarSharedSet());
+    const stage = createWinnerStage(scene, sharedSet);
+
+    expect(stage.syncPodium([{ id: 'p1', name: 'Solo', rank: 1 }], [{ id: 'p1', name: 'Solo' }], 16 / 9, 800, false)).toBe(true);
+    const stageGroup = scene.children[0];
+    expect(stageGroup.children).toHaveLength(2);
+    const avatarRoot = stageGroup.children.find((c) => !c.isSprite);
+    const badge = stageGroup.children.find((c) => c.isSprite);
+
+    expect(avatarRoot.position.x).toBe(0);
+    expect(avatarRoot.position.y).toBeCloseTo(0.08, 4);
+    expect(badge.position.x).toBe(0);
+    expect(badge.position.z).toBeCloseTo(avatarRoot.position.z + 0.34, 4);
+
+    expect(isSingleWinnerFullBody(1)).toBe(true);
+    expect(isSingleWinnerFullBody(2)).toBe(false);
+    expect(resolveWinnerFaceMode(1, 1)).toBe('first');
+
+    const cam = new THREE.PerspectiveCamera(34, 1, 0.1, 10);
+    applyWinnerSlotCamera(cam, 1, true);
+    expect(cam.position.z).toBeGreaterThan(1.9);
+    expect(cam.position.y).toBeCloseTo(0.62, 4);
+
+    applyWinnerSlotCamera(cam, 1, false);
+    expect(cam.position.z).toBeCloseTo(1.9, 4);
+    expect(cam.position.y).toBeCloseTo(0.88, 4);
+
+    stage.clear();
   });
 });

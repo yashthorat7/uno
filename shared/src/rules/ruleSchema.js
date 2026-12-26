@@ -88,6 +88,10 @@ export function sanitizeRoomSettings(
     raw.replaceLeftWithBot !== undefined
       ? Boolean(raw.replaceLeftWithBot)
       : Boolean(base.replaceLeftWithBot);
+  const endOnFirstWinner =
+    raw.endOnFirstWinner !== undefined
+      ? Boolean(raw.endOnFirstWinner)
+      : Boolean(base.endOnFirstWinner);
 
   const nextRules = { mistakeMode };
   for (const key of BOOLEAN_RULE_KEYS) {
@@ -136,6 +140,7 @@ export function sanitizeRoomSettings(
     turnTimeout,
     voiceCall,
     replaceLeftWithBot,
+    endOnFirstWinner,
     gameMode,
     ...nextRules,
     stackDraw

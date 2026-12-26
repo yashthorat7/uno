@@ -50,6 +50,7 @@ export const DEFAULT_ROOM_SETTINGS = Object.freeze({
   turnTimeout: 0,
   voiceCall: false,
   replaceLeftWithBot: false,
+  endOnFirstWinner: false,
   gameMode: GAME_MODES.FREE_FORM,
   ...RULE_PRESETS[GAME_MODES.FREE_FORM],
   stackDraw: true
