@@ -3,6 +3,7 @@ import {
   LIMITS,
   MISTAKE_MODES,
   clampInt,
+  createBotTurnTracker,
   createRandomAvatarConfig,
   createSeat,
   createUnoMatchState,
@@ -93,6 +94,7 @@ export function createBotMatch({
 
   const botTraits = createBotTraits(seats);
   const memory = createBotMemory();
+  const turnTracker = createBotTurnTracker();
   let currentDirection = 1;
   let botTimer = null;
   let unoTimer = null;
@@ -229,7 +231,7 @@ export function createBotMatch({
     }, delay);
   }
 
-  function scheduleNextBotTurn(extraDelayMs = 0) {
+  function scheduleNextBotTurn(extraDelayMs = 0, isPostDraw = false) {
     clearTimeout(botTimer);
     botTimer = null;
     const gen = ++actionGen;
@@ -237,12 +239,13 @@ export function createBotMatch({
     const turnId = match.getTurnSeatId();
     if (turnId && turnId !== playerId) {
       const trait = botTraits.get(turnId);
-      const basePace = trait?.paceMs ?? 1400;
-      const pendingExtra = match.getPendingDraw() > 0 ? 750 : 0;
-      botTimer = setTimeout(
-        () => runBotTurn(turnId, gen),
-        basePace + Math.random() * 1400 + extraDelayMs + pendingExtra
-      );
+      const delayMs = isPostDraw
+        ? 900 + Math.random() * 1400 + extraDelayMs
+        : (trait?.paceMs ?? 1400) +
+          Math.random() * 1400 +
+          extraDelayMs +
+          (match.getPendingDraw() > 0 ? 750 : 0);
+      botTimer = setTimeout(() => runBotTurn(turnId, gen), delayMs);
     }
   }
 
@@ -253,59 +256,65 @@ export function createBotMatch({
     }
   });
 
-  function dispatchPlay(actorId, payload) {
+  function dispatchPlay(actorId, payload, turnState = null) {
     const res = match.playCards(actorId, payload);
     if (res.status === 'rejected') {
       if (actorId === playerId) {
         onRejected({ hand: match.getHand(playerId), unoCalled: match.isUnoCalled(playerId) });
+      } else if (turnState) {
+        turnState.rejectCount += 1;
       } else {
         scheduleNextBotTurn(350);
       }
-      return;
+      return res.status;
     }
 
     if (res.status === 'ok' && res.card?.color && res.card.color !== 'wild') {
       memory.notePlay(actorId, res.card.color);
     } else if (res.status === 'bounce' && actorId !== playerId) {
-      maybeEmitBotEmote(actorId, 'sweat', 0.6);
+      if (turnState) turnState.mistakeUsed = true;
+      maybeEmitBotEmote(actorId, 'stare', 0.6);
     }
 
     emitHumanDelta(res);
 
     if (res.unoVulnerableId && res.unoVulnerableId !== playerId) {
-      maybeEmitBotEmote(res.unoVulnerableId, 'sweat', 0.35);
+      maybeEmitBotEmote(res.unoVulnerableId, 'shock', 0.35);
     } else if (res.card?.value === 'wild4' && actorId !== playerId) {
-      maybeEmitBotEmote(actorId, 'laugh', 0.3);
+      maybeEmitBotEmote(actorId, 'devil', 0.3);
     }
     if (res.victimId && res.victimId !== playerId) {
-      maybeEmitBotEmote(res.victimId, Math.random() < 0.5 ? 'angry' : 'sweat', 0.4);
+      maybeEmitBotEmote(res.victimId, Math.random() < 0.5 ? 'shock' : 'stare', 0.4);
     }
 
     scheduleUnoReaction(res);
-    scheduleNextBotTurn(res.unoVulnerableId ? 1500 : 0);
+    scheduleNextBotTurn(res.unoVulnerableId ? 1500 : 0, Boolean(res.hasDrawn));
+    return res.status;
   }
 
-  function dispatchDraw(actorId) {
+  function dispatchDraw(actorId, turnState = null) {
     const curActiveColor = match.getActiveColor();
     const hadPending = match.getPendingDraw() > 0;
     const res = match.draw(actorId);
     if (!res) return null;
+    if (turnState) turnState.didDraw = true;
     if (!hadPending) memory.noteDrawOrPass(actorId, curActiveColor);
     emitHumanDelta(res);
     if (actorId !== playerId && res.drawnCount >= 2) {
-      maybeEmitBotEmote(actorId, 'sweat', 0.35);
+      maybeEmitBotEmote(actorId, 'shock', 0.35);
     }
-    scheduleNextBotTurn();
+    scheduleNextBotTurn(0, Boolean(res.hasDrawn));
     return res;
   }
 
   function dispatchPass(actorId) {
     const curActiveColor = match.getActiveColor();
     const res = match.pass(actorId);
-    if (!res) return;
+    if (!res) return null;
     memory.noteDrawOrPass(actorId, curActiveColor);
     emitHumanDelta(res);
     scheduleNextBotTurn();
+    return res;
   }
 
   function dispatchCallUno(actorId) {
@@ -373,19 +382,23 @@ export function createBotMatch({
     if (Math.random() < chance) dispatchCallUno(botId);
   }
 
-  function executeBotChoice(botId, hand, choice, context) {
+  function executeBotChoice(botId, hand, choice, context, turnState) {
     const remaining = hand.filter((c) => !choice.ids.includes(c.id));
     if (!choice.isMistake) maybeCallBotUno(botId, remaining.length);
-    dispatchPlay(botId, {
-      cardIds: choice.ids,
-      wildColor:
-        choice.card.color === 'wild'
-          ? pickBotWildColor(remaining, {
-              nextWeak: context?.nextWeak,
-              nextStrong: context?.nextStrong
-            })
-          : null
-    });
+    return dispatchPlay(
+      botId,
+      {
+        cardIds: choice.ids,
+        wildColor:
+          choice.card.color === 'wild'
+            ? pickBotWildColor(remaining, {
+                nextWeak: context?.nextWeak,
+                nextStrong: context?.nextStrong
+              })
+            : null
+      },
+      turnState
+    );
   }
 
   function runBotTurn(botId, gen) {
@@ -394,25 +407,67 @@ export function createBotMatch({
     if (!isBotActive() || inFlight || match.getTurnSeatId() !== botId) return;
     inFlight = true;
     try {
+      const turnState = turnTracker.sync(botId, match.getTurnSeq?.() ?? 0);
       const hand = match.getHand(botId);
       const top = match.getTopCard();
       const activeColor = match.getActiveColor();
       const pendingDraw = match.getPendingDraw();
+      const hasDrawnNow = Boolean(match.hasDrawn?.());
       const context = getBotPlayContext(botId);
 
       if (pendingDraw > 0) {
         const stackChoice = pickBotStackChoice(hand, top, pendingDraw, matchSettings, context);
         if (stackChoice) {
-          executeBotChoice(botId, hand, stackChoice, context);
+          const status = executeBotChoice(botId, hand, stackChoice, context, turnState);
+          if (status === 'rejected') {
+            if (turnState.rejectCount >= 2) dispatchDraw(botId, turnState);
+            else scheduleNextBotTurn(350);
+          }
           return;
         }
-        dispatchDraw(botId);
+        const drawnRes = dispatchDraw(botId, turnState);
+        if (!drawnRes) {
+          turnState.rejectCount += 1;
+          scheduleNextBotTurn(350);
+        }
         return;
       }
 
-      const choice = pickBotPlay(hand, top, activeColor, context);
+      if (hasDrawnNow || turnState.didDraw) {
+        const postChoice = pickBotPlay(hand, top, activeColor, {
+          ...context,
+          allowMistake: false
+        });
+        if (postChoice) {
+          const status = executeBotChoice(botId, hand, postChoice, context, turnState);
+          if (status === 'rejected') {
+            if (turnState.rejectCount >= 2) dispatchPass(botId);
+            else scheduleNextBotTurn(350);
+          }
+          return;
+        }
+        const passRes = dispatchPass(botId);
+        if (!passRes) {
+          turnState.rejectCount += 1;
+          scheduleNextBotTurn(350);
+        }
+        return;
+      }
+
+      const choice = pickBotPlay(hand, top, activeColor, {
+        ...context,
+        allowMistake: !turnState.mistakeUsed
+      });
       if (choice) {
-        executeBotChoice(botId, hand, choice, context);
+        const status = executeBotChoice(botId, hand, choice, context, turnState);
+        if (status === 'rejected') {
+          if (turnState.rejectCount >= 2) {
+            const drawnRes = dispatchDraw(botId, turnState);
+            if (!drawnRes) dispatchPass(botId);
+          } else {
+            scheduleNextBotTurn(350);
+          }
+        }
         return;
       }
 
@@ -421,38 +476,17 @@ export function createBotMatch({
         matchSettings.unoRule !== false &&
         matchSettings.mistakeMode === MISTAKE_MODES.FREE_FORM &&
         hand.length === 2 &&
+        !turnState.mistakeUsed &&
         Math.random() < (context.trait?.falseUnoChance ?? 0.02)
       ) {
         dispatchCallUno(botId);
       }
 
-      const drawnRes = dispatchDraw(botId);
-      if (isBotActive() && match.getTurnSeatId() === botId && drawnRes) {
-        clearTimeout(botTimer);
-        const postGen = ++actionGen;
-        botTimer = setTimeout(() => {
-          if (postGen !== actionGen) return;
-          botTimer = null;
-          if (!isBotActive() || inFlight || match.getTurnSeatId() !== botId) return;
-          inFlight = true;
-          try {
-            const updated = match.getHand(botId);
-            const postContext = getBotPlayContext(botId);
-            const postChoice = pickBotPlay(
-              updated,
-              match.getTopCard(),
-              match.getActiveColor(),
-              postContext
-            );
-            if (postChoice) {
-              executeBotChoice(botId, updated, postChoice, postContext);
-            } else {
-              dispatchPass(botId);
-            }
-          } finally {
-            inFlight = false;
-          }
-        }, 900 + Math.random() * 1400);
+      const drawnRes = dispatchDraw(botId, turnState);
+      if (!drawnRes) dispatchPass(botId);
+    } catch {
+      if (isBotActive() && match.getTurnSeatId() === botId) {
+        scheduleNextBotTurn(350);
       }
     } finally {
       inFlight = false;

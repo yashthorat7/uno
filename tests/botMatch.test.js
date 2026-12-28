@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MISTAKE_MODES } from '@uno/shared';
+import { MISTAKE_MODES, createUnoMatchState } from '@uno/shared';
 import {
   createBotMemory,
   pickBotPlay,
@@ -452,5 +452,115 @@ describe('botMatch +2/+4 stacking anticipation', () => {
     expect(vi.getTimerCount()).toBe(0);
     vi.advanceTimersByTime(15_000);
     expect(deltas.length).toBe(countBeforeDispose);
+  });
+
+  it('strictly blocks mistakes when allowMistake is false and handles FULL_FREEDOM draw-then-pass without looping', () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0.0);
+
+    const hand = [
+      { id: 30, color: 'red', value: '5' },
+      { id: 31, color: 'blue', value: '9' },
+      { id: 32, color: 'green', value: '4' }
+    ];
+    const top = { id: 29, color: 'red', value: '6' };
+
+    const safeFreeForm = pickBotPlay(hand, top, 'red', {
+      allowMistake: false,
+      settings: { mistakeMode: MISTAKE_MODES.FREE_FORM },
+      trait: { mistakeChance: 1 }
+    });
+    expect(safeFreeForm?.isMistake).toBeFalsy();
+    expect(safeFreeForm?.card.id).toBe(30);
+
+    const safeStrict = pickBotPlay(
+      [
+        { id: 1, color: 'red', value: '9' },
+        { id: 2, color: 'red', value: '2' }
+      ],
+      top,
+      'red',
+      {
+        allowMistake: false,
+        settings: { mistakeMode: MISTAKE_MODES.STRICT },
+        trait: { mistakeChance: 1 }
+      }
+    );
+    expect(safeStrict?.card.id).toBe(1);
+
+    let snapshot = null;
+    const deltas = [];
+    const bot = createBotMatch({
+      settings: {
+        roomSize: 2,
+        startingCards: 4,
+        turnTimeout: 0,
+        mistakeMode: MISTAKE_MODES.FULL_FREEDOM,
+        unoRule: false
+      },
+      playerId: 'human',
+      playerName: 'Panda',
+      playerAvatar: {},
+      onSnapshot: (s) => {
+        snapshot = s;
+      },
+      onDelta: (d) => deltas.push(d),
+      onUno: () => {},
+      onRejected: () => {}
+    });
+
+    for (let i = 0; i < 40; i++) {
+      const last = deltas[deltas.length - 1];
+      if (last?.over) break;
+      const turnId = last?.turnSeatId ?? snapshot?.turnSeatId;
+      if (turnId === 'human') {
+        const res = bot.draw();
+        const afterDraw = deltas[deltas.length - 1];
+        if (!afterDraw?.over && afterDraw?.turnSeatId === 'human') bot.pass();
+        void res;
+      }
+      vi.advanceTimersByTime(3000);
+    }
+
+    let consecutiveBotDraws = 0;
+    let maxConsecutiveBotDraws = 0;
+    for (const d of deltas) {
+      if (d.actorId === 'bot_1' && d.kind === 'draw' && d.pendingDraw === 0) {
+        consecutiveBotDraws += 1;
+        if (consecutiveBotDraws > maxConsecutiveBotDraws) {
+          maxConsecutiveBotDraws = consecutiveBotDraws;
+        }
+      } else {
+        consecutiveBotDraws = 0;
+      }
+    }
+    expect(maxConsecutiveBotDraws).toBeLessThanOrEqual(1);
+    bot.dispose();
+  });
+
+  it('exposes hasDrawn, getDirection, getTurnSeq and returns a turn-advance delta on empty-shoe draw', () => {
+    const seats = [
+      { id: 'p1', name: 'A', avatarConfig: {} },
+      { id: 'p2', name: 'B', avatarConfig: {} }
+    ];
+    const match = createUnoMatchState(
+      seats,
+      { startingCards: 1, turnTimeout: 0, mistakeMode: MISTAKE_MODES.STRICT },
+      { startSeatId: 'p1' }
+    );
+    expect(match.hasDrawn()).toBe(false);
+    expect(match.getDirection()).toBe(1);
+    expect(match.getTurnSeq()).toBe(1);
+
+    const d = match.draw('p1');
+    expect(d).toBeTruthy();
+    if (match.getTurnSeatId() === 'p1') {
+      expect(match.hasDrawn()).toBe(true);
+      const p = match.pass('p1');
+      expect(p?.kind).toBe('pass');
+      expect(match.hasDrawn()).toBe(false);
+      expect(match.getTurnSeq()).toBe(2);
+    }
+    match.dispose();
   });
 });

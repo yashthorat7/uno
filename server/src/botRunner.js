@@ -2,6 +2,7 @@ import {
   MISTAKE_MODES,
   createBotMemory,
   createBotTraits,
+  createBotTurnTracker,
   pickBotPlay,
   pickBotStackChoice,
   pickBotWildColor
@@ -25,6 +26,7 @@ export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
   const settings = room.settings || {};
   const traits = createBotTraits(room.seats);
   const memory = createBotMemory();
+  const turnTracker = createBotTurnTracker();
 
   function getTrait(botId) {
     let trait = traits.get(botId);
@@ -176,7 +178,7 @@ export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
     }, delay);
   }
 
-  function scheduleNextTurn(extraDelayMs = 0) {
+  function scheduleNextTurn(extraDelayMs = 0, isPostDraw = false) {
     clearTimeout(botTimer);
     botTimer = null;
     const gen = ++actionGen;
@@ -184,49 +186,16 @@ export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
     const turnId = match.getTurnSeatId();
     if (!turnId || !isBotSeat(turnId)) return;
     const trait = getTrait(turnId);
-    const basePace = trait?.paceMs ?? 1400;
-    const pendingExtra = match.getPendingDraw() > 0 ? 750 : 0;
-    botTimer = scheduleTimer(
-      () => runBotTurn(turnId, gen),
-      basePace + Math.random() * 1400 + extraDelayMs + pendingExtra
-    );
+    const delayMs = isPostDraw
+      ? 900 + Math.random() * 1400 + extraDelayMs
+      : (trait?.paceMs ?? 1400) +
+        Math.random() * 1400 +
+        extraDelayMs +
+        (match.getPendingDraw() > 0 ? 750 : 0);
+    botTimer = scheduleTimer(() => runBotTurn(turnId, gen), delayMs);
   }
 
-  function schedulePostDrawTurn(botId) {
-    clearTimeout(botTimer);
-    botTimer = null;
-    const gen = ++actionGen;
-    if (!isActive() || match.getTurnSeatId() !== botId) return;
-    botTimer = scheduleTimer(() => {
-      if (gen !== actionGen) return;
-      botTimer = null;
-      if (!isActive() || inFlight || match.getTurnSeatId() !== botId) return;
-      inFlight = true;
-      try {
-        const updated = match.getHand(botId);
-        const postContext = getPlayContext(botId);
-        const postChoice = pickBotPlay(
-          updated,
-          match.getTopCard(),
-          match.getActiveColor(),
-          postContext
-        );
-        if (postChoice) {
-          executeBotChoice(botId, updated, postChoice, postContext);
-        } else {
-          const passRes = match.pass(botId);
-          if (passRes) {
-            memory.noteDrawOrPass(botId, match.getActiveColor());
-            emitDelta?.(room, passRes);
-          }
-        }
-      } finally {
-        inFlight = false;
-      }
-    }, 900 + Math.random() * 1400);
-  }
-
-  function executeBotChoice(botId, hand, choice, context) {
+  function executeBotChoice(botId, hand, choice, context, turnState) {
     const remaining = hand.filter((c) => !choice.ids.includes(c.id));
     if (!choice.isMistake) maybeCallUno(botId, remaining.length);
     const res = match.playCards(botId, {
@@ -240,10 +209,34 @@ export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
           : null
     });
     if (res.status === 'rejected') {
-      scheduleNextTurn(350);
-      return;
+      if (turnState) turnState.rejectCount += 1;
+      return 'rejected';
+    }
+    if (res.status === 'bounce' && turnState) {
+      turnState.mistakeUsed = true;
     }
     emitDelta?.(room, res);
+    return res.status;
+  }
+
+  function doDrawFallback(botId, turnState) {
+    const curActiveColor = match.getActiveColor();
+    const hadPending = match.getPendingDraw() > 0;
+    const drawnRes = match.draw(botId);
+    if (!drawnRes) return null;
+    if (turnState) turnState.didDraw = true;
+    if (!hadPending) memory.noteDrawOrPass(botId, curActiveColor);
+    emitDelta?.(room, drawnRes);
+    return drawnRes;
+  }
+
+  function doPassFallback(botId) {
+    const curActiveColor = match.getActiveColor();
+    const passRes = match.pass(botId);
+    if (!passRes) return null;
+    memory.noteDrawOrPass(botId, curActiveColor);
+    emitDelta?.(room, passRes);
+    return passRes;
   }
 
   function runBotTurn(botId, gen) {
@@ -252,26 +245,84 @@ export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
     if (!isActive() || inFlight || match.getTurnSeatId() !== botId) return;
     inFlight = true;
     try {
+      const turnState = turnTracker.sync(botId, match.getTurnSeq?.() ?? 0);
       const hand = match.getHand(botId);
       const top = match.getTopCard();
       const activeColor = match.getActiveColor();
       const pendingDraw = match.getPendingDraw();
+      const hasDrawnNow = Boolean(match.hasDrawn?.());
       const context = getPlayContext(botId);
 
       if (pendingDraw > 0) {
         const stackChoice = pickBotStackChoice(hand, top, pendingDraw, settings, context);
         if (stackChoice) {
-          executeBotChoice(botId, hand, stackChoice, context);
+          const status = executeBotChoice(botId, hand, stackChoice, context, turnState);
+          if (status === 'rejected') {
+            if (turnState.rejectCount >= 2) {
+              const drawnRes = doDrawFallback(botId, turnState);
+              if (drawnRes && isActive() && match.getTurnSeatId() === botId && botTimer === null) {
+                scheduleNextTurn(0, true);
+              }
+            } else {
+              scheduleNextTurn(350);
+            }
+          } else if (isActive() && match.getTurnSeatId() === botId && botTimer === null) {
+            scheduleNextTurn(0, true);
+          }
           return;
         }
-        const res = match.draw(botId);
-        if (res) emitDelta?.(room, res);
+        const drawnRes = doDrawFallback(botId, turnState);
+        if (!drawnRes) turnState.rejectCount += 1;
+        if (isActive() && match.getTurnSeatId() === botId && botTimer === null) {
+          scheduleNextTurn(0, true);
+        }
         return;
       }
 
-      const choice = pickBotPlay(hand, top, activeColor, context);
+      if (hasDrawnNow || turnState.didDraw) {
+        const postChoice = pickBotPlay(hand, top, activeColor, {
+          ...context,
+          allowMistake: false
+        });
+        if (postChoice) {
+          const status = executeBotChoice(botId, hand, postChoice, context, turnState);
+          if (status === 'rejected') {
+            if (turnState.rejectCount >= 2) doPassFallback(botId);
+            else scheduleNextTurn(350);
+          } else if (isActive() && match.getTurnSeatId() === botId && botTimer === null) {
+            scheduleNextTurn(0, true);
+          }
+          return;
+        }
+        const passRes = doPassFallback(botId);
+        if (!passRes) {
+          turnState.rejectCount += 1;
+          if (isActive() && match.getTurnSeatId() === botId && botTimer === null) {
+            scheduleNextTurn(350);
+          }
+        }
+        return;
+      }
+
+      const choice = pickBotPlay(hand, top, activeColor, {
+        ...context,
+        allowMistake: !turnState.mistakeUsed
+      });
       if (choice) {
-        executeBotChoice(botId, hand, choice, context);
+        const status = executeBotChoice(botId, hand, choice, context, turnState);
+        if (status === 'rejected') {
+          if (turnState.rejectCount >= 2) {
+            const drawnRes = doDrawFallback(botId, turnState);
+            if (!drawnRes) doPassFallback(botId);
+            else if (isActive() && match.getTurnSeatId() === botId && botTimer === null) {
+              scheduleNextTurn(0, true);
+            }
+          } else {
+            scheduleNextTurn(350);
+          }
+        } else if (isActive() && match.getTurnSeatId() === botId && botTimer === null) {
+          scheduleNextTurn(0);
+        }
         return;
       }
 
@@ -279,19 +330,23 @@ export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
         settings.unoRule !== false &&
         settings.mistakeMode === MISTAKE_MODES.FREE_FORM &&
         hand.length === 2 &&
+        !turnState.mistakeUsed &&
         Math.random() < (context.trait?.falseUnoChance ?? 0.02)
       ) {
         dispatchCallUno(botId);
       }
 
-      const curActiveColor = match.getActiveColor();
-      const drawnRes = match.draw(botId);
-      if (!drawnRes) return;
-      memory.noteDrawOrPass(botId, curActiveColor);
-      emitDelta?.(room, drawnRes);
-
-      if (isActive() && match.getTurnSeatId() === botId) {
-        schedulePostDrawTurn(botId);
+      const drawnRes = doDrawFallback(botId, turnState);
+      if (!drawnRes) {
+        doPassFallback(botId);
+        return;
+      }
+      if (isActive() && match.getTurnSeatId() === botId && botTimer === null) {
+        scheduleNextTurn(0, true);
+      }
+    } catch {
+      if (isActive() && match.getTurnSeatId() === botId && botTimer === null) {
+        scheduleNextTurn(350);
       }
     } finally {
       inFlight = false;
@@ -312,7 +367,7 @@ export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
     }
     if (res.kind === 'play') {
       scheduleUnoReaction(res);
-      scheduleNextTurn(res.unoVulnerableId ? 1500 : 0);
+      scheduleNextTurn(res.unoVulnerableId ? 1500 : 0, Boolean(res.hasDrawn));
     } else if (
       res.kind === 'bounce' ||
       res.kind === 'uno_penalty' ||
@@ -322,8 +377,28 @@ export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
       res.kind === 'sync' ||
       res.removedSeatId
     ) {
-      scheduleNextTurn();
+      scheduleNextTurn(0, Boolean(res.kind === 'draw' && res.hasDrawn));
     }
+  }
+
+  function onPlayerReclaimed(oldBotId) {
+    if (disposed) return;
+    actionGen++;
+    if (oldBotId) {
+      traits.delete(oldBotId);
+    }
+    clearTimeout(botTimer);
+    clearTimeout(unoTimer);
+    clearTimeout(lateUnoTimer);
+    botTimer = null;
+    unoTimer = null;
+    lateUnoTimer = null;
+    turnTracker.clear();
+    if (getBotSeats().length === 0) {
+      dispose();
+      return;
+    }
+    scheduleNextTurn();
   }
 
   function start() {
@@ -335,11 +410,13 @@ export function attachBotRunner(room, { emitDelta, emitUno } = {}) {
     if (disposed) return;
     disposed = true;
     clearAllTimers();
+    turnTracker.clear();
   }
 
   return {
     start,
     onAction,
+    onPlayerReclaimed,
     stop: dispose,
     dispose
   };

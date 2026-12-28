@@ -365,12 +365,25 @@ export function registerSocketHandlers(
         activeCoordinator.syncVoiceLeave(res.room.code, res.renamedFrom);
       }
       socket.join(res.room.code);
+      if (res.reclaimedBot) {
+        res.room.botRunner?.onPlayerReclaimed?.(res.renamedFrom, clientId);
+        if (!res.room.seats.some((s) => s.isBot)) {
+          res.room.botRunner?.dispose?.();
+          res.room.botRunner = null;
+        }
+      }
       activeCoordinator.broadcastRoomState(res.room);
       if (res.room.settings?.voiceCall) {
         const vp = voiceRegistry.getPeersWithEpochs?.(res.room.code);
         if (vp?.peers?.length) socket.emit(EVENTS.VOICE_PEERS, vp);
       }
-      activeCoordinator.syncActiveMatchToSocket(socket, res.room, clientId);
+      if (res.reclaimedBot) {
+        activeCoordinator.sendSnapshots(res.room);
+        const activeVote = voteManager?.getActiveVote?.(res.room.code);
+        if (activeVote) socket.emit(EVENTS.VOTE_STATE, activeVote);
+      } else {
+        activeCoordinator.syncActiveMatchToSocket(socket, res.room, clientId);
+      }
       if (typeof ack === 'function') {
         ack({ ok: true, code: res.room.code, status: res.room.status });
       }

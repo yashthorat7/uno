@@ -166,6 +166,7 @@ export function createRoomManager({
   function resetRoomToEmpty(room, { reason = 'empty' } = {}) {
     clearGhostTimer(room);
     for (const seat of room.seats) {
+      seat.replacedPlayerId = null;
       if (seat.socketId && socketIndex.get(seat.socketId)?.code === room.code) {
         socketIndex.delete(seat.socketId);
       }
@@ -268,6 +269,9 @@ export function createRoomManager({
     const cleanHostKey = sanitizeHostKey(hostKey);
     const seated =
       (playerId && room.seats.some((s) => s.id === playerId)) ||
+      (playerId &&
+        room.status === 'playing' &&
+        room.seats.some((s) => s.isBot && s.replacedPlayerId === playerId)) ||
       Boolean(
         cleanHostKey &&
           room.hostKey &&
@@ -405,6 +409,7 @@ export function createRoomManager({
 
     let existing = room.seats.find((s) => s.id === playerId);
     let renamedFrom = null;
+    let reclaimedBot = false;
     if (!existing && hostKey && room.hostKey && hostKey === room.hostKey) {
       const creatorSeat = room.seats.find((s) => s.id === room.creatorId);
       if (creatorSeat && creatorSeat.connected === false) {
@@ -418,11 +423,29 @@ export function createRoomManager({
         existing = creatorSeat;
       }
     }
+    if (!existing && room.status === 'playing') {
+      const botSeat = room.seats.find((s) => s.isBot && s.replacedPlayerId === playerId);
+      if (botSeat) {
+        const oldBotId = botSeat.id;
+        if (botSeat.socketId) socketIndex.delete(botSeat.socketId);
+        room.match?.renamePlayer?.(oldBotId, playerId);
+        botSeat.id = playerId;
+        botSeat.socketId = socketId;
+        botSeat.isBot = false;
+        botSeat.isHost = false;
+        botSeat.connected = true;
+        botSeat.ready = true;
+        botSeat.replacedPlayerId = null;
+        renamedFrom = oldBotId;
+        reclaimedBot = true;
+        existing = botSeat;
+      }
+    }
 
     if (existing) {
       clearGhostTimer(room);
       room.lastConnectedAt = null;
-      if (existing.socketId) socketIndex.delete(existing.socketId);
+      if (existing.socketId && existing.socketId !== socketId) socketIndex.delete(existing.socketId);
       existing.socketId = socketId;
       existing.connected = true;
       if (room.status === 'lobby') {
@@ -441,12 +464,17 @@ export function createRoomManager({
           existing.avatarConfig = sanitizeAvatarConfig(playerInfo.avatarConfig);
         }
       }
-      if (existing.id === room.creatorId || existing.id === room.hostId) {
+      if (!reclaimedBot && (existing.id === room.creatorId || existing.id === room.hostId)) {
         restoreCreatorAsHost(room, existing.id);
       }
       room.lastActiveAt = Date.now();
       socketIndex.set(socketId, { code, playerId: existing.id });
-      return { room, reconnected: true, ...(renamedFrom ? { renamedFrom } : {}) };
+      return {
+        room,
+        reconnected: true,
+        ...(renamedFrom ? { renamedFrom } : {}),
+        ...(reclaimedBot ? { reclaimedBot: true } : {})
+      };
     }
 
     if (room.status !== 'lobby') return { error: 'Match in progress' };
@@ -523,7 +551,8 @@ export function createRoomManager({
       if (seat.socketId && socketIndex.get(seat.socketId)?.code === room.code) {
         socketIndex.delete(seat.socketId);
       }
-      // fresh bot id prevents the exited human from reconnecting into the bot seat
+      // fresh bot id prevents auto-rejoin redirects; replacedPlayerId enables explicit reclaim
+      seat.replacedPlayerId = playerId;
       seat.id = `bot_${randomUUID().slice(0, 8)}`;
       seat.socketId = null;
       seat.isBot = true;
@@ -841,6 +870,7 @@ export function createRoomManager({
     for (const seat of room.seats) {
       seat.isHost = seat.id === room.hostId;
       seat.ready = seat.isHost || Boolean(seat.isBot);
+      seat.replacedPlayerId = null;
     }
 
     prevMatch?.dispose?.();

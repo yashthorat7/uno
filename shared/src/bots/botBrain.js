@@ -227,11 +227,34 @@ function pickPlausibleWrongCard(hand, top, activeColor, settings) {
   return lookalike ? { card: lookalike, ids: [lookalike.id], isMistake: true } : null;
 }
 
+export function createBotTurnTracker() {
+  let key = null;
+  let state = { mistakeUsed: false, didDraw: false, rejectCount: 0 };
+
+  function sync(botId, turnSeq) {
+    const nextKey = `${botId}:${turnSeq ?? 0}`;
+    if (key !== nextKey) {
+      key = nextKey;
+      state = { mistakeUsed: false, didDraw: false, rejectCount: 0 };
+    }
+    return state;
+  }
+
+  function clear() {
+    key = null;
+    state = { mistakeUsed: false, didDraw: false, rejectCount: 0 };
+  }
+
+  return { sync, clear };
+}
+
 export function pickBotPlay(hand, top, activeColor, context = {}) {
   const settings = context.settings || {};
   const trait = context.trait;
+  const allowMistake = context.allowMistake !== false;
 
   if (
+    allowMistake &&
     settings.mistakeMode === MISTAKE_MODES.FREE_FORM &&
     hand.length >= 3 &&
     Math.random() < (trait?.mistakeChance ?? 0.04)
@@ -251,6 +274,7 @@ export function pickBotPlay(hand, top, activeColor, context = {}) {
 
   // in strict mode bots occasionally pick the second-best legal play instead of optimal
   if (
+    allowMistake &&
     settings.mistakeMode === MISTAKE_MODES.STRICT &&
     scored.length > 1 &&
     scored[0].score < 900 &&

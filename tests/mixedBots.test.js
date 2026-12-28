@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EVENTS, SEATING_MODES } from '@uno/shared';
+import { EVENTS, MISTAKE_MODES, SEATING_MODES } from '@uno/shared';
 import { attachBotRunner } from '../server/src/botRunner.js';
 import { createRoomManager } from '../server/src/roomManager.js';
 import { registerSocketHandlers } from '../server/src/socketHandlers.js';
@@ -409,5 +409,326 @@ describe('mixed lobby bots, always-on host drag, and voice/vote isolation', () =
     expect(room.seats).toHaveLength(0);
     expect(room.match).toBeNull();
     expect(room.botRunner).toBeNull();
+  });
+
+  it('recovers from bounce with hasDrawn=true, pendingDraw bounce, and uno_penalty interrupting post-draw', () => {
+    vi.useFakeTimers();
+    const makeRunnerHarness = (settings, hand, top, { hasDrawn = false, pendingDraw = 0 } = {}) => {
+      let turnSeat = 'bot_1';
+      let curHasDrawn = hasDrawn;
+      let curPending = pendingDraw;
+      let turnSeq = 1;
+      const curHand = [...hand];
+      const calls = [];
+      const fakeMatch = {
+        isOver: () => false,
+        getDirection: () => 1,
+        getTurnSeq: () => turnSeq,
+        hasDrawn: () => curHasDrawn,
+        getActivePlayerIds: () => ['h1', 'bot_1'],
+        getTurnSeatId: () => turnSeat,
+        getHand: () => curHand,
+        getTopCard: () => top,
+        getActiveColor: () => top.color,
+        getPendingDraw: () => curPending,
+        getUnoVulnerableId: () => null,
+        playCards: (_id, payload) => {
+          calls.push({ type: 'play', payload });
+          const card = curHand.find((c) => c.id === payload.cardIds[0]);
+          const legal = card && (card.color === top.color || card.value === top.value || card.color === 'wild');
+          if (!legal) {
+            if (curPending > 0) {
+              curPending = 0;
+              curHasDrawn = settings.skipAfterDrawPenalty === false;
+              if (settings.skipAfterDrawPenalty !== false) {
+                turnSeat = 'h1';
+                turnSeq++;
+              }
+            }
+            return { status: 'bounce', kind: 'bounce', turnSeatId: turnSeat, hasDrawn: curHasDrawn, pendingDraw: curPending, over: false };
+          }
+          turnSeat = 'h1';
+          turnSeq++;
+          curHasDrawn = false;
+          curPending = 0;
+          return { status: 'ok', kind: 'play', turnSeatId: turnSeat, over: false };
+        },
+        draw: () => {
+          calls.push({ type: 'draw' });
+          if (curPending > 0) {
+            curPending = 0;
+            curHasDrawn = settings.skipAfterDrawPenalty === false;
+            if (settings.skipAfterDrawPenalty !== false) {
+              turnSeat = 'h1';
+              turnSeq++;
+            }
+          } else {
+            curHasDrawn = true;
+          }
+          return { kind: 'draw', turnSeatId: turnSeat, hasDrawn: curHasDrawn, pendingDraw: curPending, over: false };
+        },
+        pass: () => {
+          calls.push({ type: 'pass' });
+          curHasDrawn = false;
+          turnSeat = 'h1';
+          turnSeq++;
+          return { kind: 'pass', turnSeatId: turnSeat, hasDrawn: false, over: false };
+        },
+        callUno: () => {
+          calls.push({ type: 'uno' });
+          return null;
+        },
+        catchUno: () => null
+      };
+      const room = {
+        seats: [
+          { id: 'h1', name: 'Host', isBot: false },
+          { id: 'bot_1', name: 'Fox', isBot: true }
+        ],
+        settings,
+        match: fakeMatch
+      };
+      const runner = attachBotRunner(room, {
+        emitDelta: (_r, res) => runner.onAction(res),
+        emitUno: () => {}
+      });
+      return { runner, calls, getTurnSeat: () => turnSeat, getHasDrawn: () => curHasDrawn };
+    };
+
+    // case 1: hasDrawn === true with NO playable cards must pass (never draw again)
+    vi.spyOn(Math, 'random').mockReturnValue(0.0);
+    const c1 = makeRunnerHarness(
+      { mistakeMode: MISTAKE_MODES.FREE_FORM, unoRule: true },
+      [{ id: 1, color: 'blue', value: '9' }, { id: 2, color: 'green', value: '3' }, { id: 3, color: 'yellow', value: '7' }],
+      { id: 0, color: 'red', value: '6' },
+      { hasDrawn: true }
+    );
+    c1.runner.start();
+    vi.advanceTimersByTime(5000);
+    expect(c1.calls.some((c) => c.type === 'draw')).toBe(false);
+    expect(c1.calls.some((c) => c.type === 'pass')).toBe(true);
+    expect(c1.getTurnSeat()).toBe('h1');
+    c1.runner.dispose();
+
+    // case 2: hasDrawn === true WITH playable card must NOT blunder (allowMistake: false)
+    const c2 = makeRunnerHarness(
+      { mistakeMode: MISTAKE_MODES.FREE_FORM, unoRule: true },
+      [{ id: 1, color: 'red', value: '5' }, { id: 2, color: 'blue', value: '9' }, { id: 3, color: 'green', value: '4' }],
+      { id: 0, color: 'red', value: '6' },
+      { hasDrawn: true }
+    );
+    c2.runner.start();
+    vi.advanceTimersByTime(5000);
+    expect(c2.calls[0]?.type).toBe('play');
+    expect(c2.calls[0]?.payload.cardIds).toEqual([1]);
+    expect(c2.getTurnSeat()).toBe('h1');
+    c2.runner.dispose();
+
+    // case 3: pendingDraw > 0 with skipAfterDrawPenalty: false transitions to post-draw and passes
+    const c3 = makeRunnerHarness(
+      { mistakeMode: MISTAKE_MODES.FREE_FORM, skipAfterDrawPenalty: false, stackPlus2: true },
+      [{ id: 1, color: 'blue', value: '9' }, { id: 2, color: 'green', value: '4' }],
+      { id: 0, color: 'red', value: '+2' },
+      { pendingDraw: 2 }
+    );
+    c3.runner.start();
+    vi.advanceTimersByTime(10_000);
+    expect(c3.calls.some((c) => c.type === 'draw')).toBe(true);
+    expect(c3.calls.some((c) => c.type === 'pass')).toBe(true);
+    expect(c3.getTurnSeat()).toBe('h1');
+    c3.runner.dispose();
+
+    // case 4: pendingDraw > 0 with skipAfterDrawPenalty: true draws and advances turn immediately
+    const c4 = makeRunnerHarness(
+      { mistakeMode: MISTAKE_MODES.FREE_FORM, skipAfterDrawPenalty: true, stackPlus2: true },
+      [{ id: 1, color: 'blue', value: '9' }, { id: 2, color: 'green', value: '4' }],
+      { id: 0, color: 'red', value: '+2' },
+      { pendingDraw: 2 }
+    );
+    c4.runner.start();
+    vi.advanceTimersByTime(6000);
+    expect(c4.calls).toEqual([{ type: 'draw' }]);
+    expect(c4.getTurnSeat()).toBe('h1');
+    c4.runner.dispose();
+
+    // case 5: uno_penalty interrupting post-draw reschedules cleanly and finishes turn
+    const c5 = makeRunnerHarness(
+      { mistakeMode: MISTAKE_MODES.FREE_FORM, unoRule: true },
+      [{ id: 1, color: 'blue', value: '9' }, { id: 2, color: 'green', value: '4' }],
+      { id: 0, color: 'red', value: '6' },
+      { hasDrawn: true }
+    );
+    c5.runner.start();
+    c5.runner.onAction({ kind: 'uno_penalty', turnSeatId: 'bot_1', hasDrawn: true });
+    vi.advanceTimersByTime(6000);
+    expect(c5.getTurnSeat()).toBe('h1');
+    c5.runner.dispose();
+
+    vi.restoreAllMocks();
+  });
+
+  it('completes simulated multi-bot matches across rule modes with zero stuck turns', () => {
+    vi.useFakeTimers();
+    const modes = [
+      { mistakeMode: MISTAKE_MODES.FREE_FORM, skipAfterDrawPenalty: false, unoRule: true },
+      { mistakeMode: MISTAKE_MODES.FULL_FREEDOM, skipAfterDrawPenalty: false, unoRule: true },
+      { mistakeMode: MISTAKE_MODES.STRICT, skipAfterDrawPenalty: true, unoRule: true }
+    ];
+
+    for (const cfg of modes) {
+      const seats = [
+        { id: 'bot_1', name: 'Fox', isBot: true, slot: 0, avatarConfig: {} },
+        { id: 'bot_2', name: 'Bear', isBot: true, slot: 1, avatarConfig: {} },
+        { id: 'bot_3', name: 'Owl', isBot: true, slot: 2, avatarConfig: {} },
+        { id: 'bot_4', name: 'Cat', isBot: true, slot: 3, avatarConfig: {} }
+      ];
+      const match = createUnoMatch(seats, {
+        ...cfg,
+        startingCards: 5,
+        turnTimeout: 0
+      });
+      const room = { seats, settings: cfg, match };
+      const runner = attachBotRunner(room, {
+        emitDelta: (_r, res) => runner.onAction(res),
+        emitUno: () => {}
+      });
+      runner.start();
+
+      for (let tick = 0; tick < 600 && !match.isOver(); tick++) {
+        vi.advanceTimersByTime(2500);
+      }
+
+      expect(match.isOver()).toBe(true);
+      runner.dispose();
+      match.dispose();
+    }
+  });
+
+  it('supports mid-game player reclaim, blocks kicked players, keeps Leave non-sticky, and disposes last bot runner', () => {
+    vi.useFakeTimers();
+    const rm = createRoomManager();
+    const sockets = new Map();
+    const roomEvents = [];
+    const voiceRegistry = createVoiceRoomRegistry();
+    const voteManager = createVoteManager({
+      onVoteState: () => {},
+      onKickPassed: () => {},
+      onPenaltyPassed: () => {}
+    });
+    let onConnection;
+    const io = {
+      sockets: { sockets },
+      on: (ev, cb) => {
+        if (ev === 'connection') onConnection = cb;
+      },
+      to: (target) => ({
+        emit: (ev, payload) => roomEvents.push({ target, ev, payload }),
+        volatile: { emit: () => {} }
+      })
+    };
+    registerSocketHandlers(io, rm, voteManager, voiceRegistry);
+
+    const makeSocket = (id, clientId) => {
+      const handlers = new Map();
+      const s = {
+        id,
+        handshake: { auth: { clientId } },
+        on: (ev, cb) => handlers.set(ev, cb),
+        emit: vi.fn(),
+        join: vi.fn(),
+        leave: vi.fn(),
+        disconnect: vi.fn(),
+        trigger: (ev, data, ack) => handlers.get(ev)?.(data, ack)
+      };
+      sockets.set(id, s);
+      return s;
+    };
+
+    const s1 = makeSocket('sock_p1', 'p1');
+    const s2 = makeSocket('sock_p2', 'p2');
+    const s3 = makeSocket('sock_p3', 'p3');
+    onConnection(s1);
+    onConnection(s2);
+    onConnection(s3);
+
+    s1.trigger(EVENTS.ROOM_CREATE, {
+      settings: { roomSize: 3, replaceLeftWithBot: true },
+      profile: { name: 'Alpha' }
+    });
+    const [room] = rm.rooms.values();
+    s2.trigger(EVENTS.ROOM_JOIN, { code: room.code, profile: { name: 'Beta' } });
+    s3.trigger(EVENTS.ROOM_JOIN, { code: room.code, profile: { name: 'Gamma' } });
+    s2.trigger(EVENTS.ROOM_SET_READY);
+    s3.trigger(EVENTS.ROOM_SET_READY);
+    s1.trigger(EVENTS.ROOM_START);
+
+    // force direction === -1 and p1 active turn check
+    const p1Seat = room.seats.find((s) => s.id === 'p1');
+    const savedSlot = p1Seat.slot;
+    const savedHand = room.match.getHand('p1').map((c) => c.id);
+
+    // p1 leaves mid-game -> replaced with bot, replacedPlayerId hidden from serialized room
+    s1.trigger(EVENTS.ROOM_LEAVE);
+    const botSeat = room.seats.find((s) => s.isBot);
+    expect(botSeat).toBeTruthy();
+    expect(botSeat.replacedPlayerId).toBe('p1');
+    const nextHostId = room.hostId;
+    expect(nextHostId).not.toBe('p1');
+    const serialized = rm.serializeRoom(room);
+    expect(serialized.seats.some((s) => 'replacedPlayerId' in s)).toBe(false);
+
+    // Leave does NOT auto-rejoin via findActiveRoom
+    expect(rm.findActiveRoom({ playerId: 'p1' })).toBeNull();
+
+    // inspectJoinTarget reports joinable: true for exited player
+    expect(rm.inspectJoinTarget({ playerId: 'p1' }, room.code).joinable).toBe(true);
+
+    // reclaim mid-game -> restores p1, no ghost bot, host does not steal back, botRunner disposed (last bot)
+    roomEvents.length = 0;
+    const s1b = makeSocket('sock_p1b', 'p1');
+    onConnection(s1b);
+    let joinAck = null;
+    s1b.trigger(EVENTS.ROOM_JOIN, { code: room.code, profile: { name: 'Alpha' } }, (ack) => {
+      joinAck = ack;
+    });
+    expect(joinAck?.ok).toBe(true);
+    expect(room.seats.some((s) => s.isBot)).toBe(false);
+    expect(room.seats.find((s) => s.id === 'p1')?.slot).toBe(savedSlot);
+    expect(room.match.getHand('p1').map((c) => c.id)).toEqual(savedHand);
+    expect(room.hostId).toBe(nextHostId);
+    expect(room.botRunner).toBeNull();
+
+    // ALL connected seats received fresh GAME_SNAPSHOT on reclaim
+    expect(roomEvents.some((e) => e.target === 'sock_p1b' && e.ev === EVENTS.GAME_SNAPSHOT)).toBe(true);
+    expect(roomEvents.some((e) => e.target === 'sock_p2' && e.ev === EVENTS.GAME_SNAPSHOT)).toBe(true);
+    expect(roomEvents.some((e) => e.target === 'sock_p3' && e.ev === EVENTS.GAME_SNAPSHOT)).toBe(true);
+
+    // repeat exit + reclaim cycle works cleanly
+    s1b.trigger(EVENTS.ROOM_LEAVE);
+    expect(room.seats.some((s) => s.isBot)).toBe(true);
+    expect(room.botRunner).toBeTruthy();
+
+    const s1c = makeSocket('sock_p1c', 'p1');
+    onConnection(s1c);
+    s1c.trigger(EVENTS.ROOM_JOIN, { code: room.code, profile: { name: 'Alpha' } });
+    expect(room.seats.some((s) => s.isBot)).toBe(false);
+    expect(room.botRunner).toBeNull();
+
+    // kicked player stays blocked from reclaiming
+    s1c.trigger(EVENTS.ROOM_LEAVE);
+    rm.markPlayerKicked(room, 'p1');
+    expect(rm.inspectJoinTarget({ playerId: 'p1' }, room.code).joinable).toBe(false);
+    const s1d = makeSocket('sock_p1d', 'p1');
+    onConnection(s1d);
+    let kickedAck = null;
+    s1d.trigger(EVENTS.ROOM_JOIN, { code: room.code, profile: { name: 'Alpha' } }, (ack) => {
+      kickedAck = ack;
+    });
+    expect(kickedAck?.ok).toBe(false);
+    expect(kickedAck?.error).toBe('Kicked from room');
+
+    // cleanup
+    s2.trigger(EVENTS.ROOM_LEAVE);
+    s3.trigger(EVENTS.ROOM_LEAVE);
   });
 });

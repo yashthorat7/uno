@@ -547,6 +547,7 @@ export function createUnoMatchState(
     if (drawn.length === 0) {
       const activeTurnSeq = turnSeq;
       const failedPen = unoTracker.consumeFailed(playerId, hand, pullCards);
+      hasDrawn = false;
       turnSeatId = nextSeat(playerId, 1);
       turnSeq++;
       resetTurnTimer();
@@ -560,7 +561,14 @@ export function createUnoMatchState(
           historyExtra: { reason: 'failed_uno', turnSeq: activeTurnSeq }
         });
       }
-      return null;
+      return makeDrawPayload('draw', playerId, 0, 'drew', '0', {
+        turnSeatId,
+        turnExpiresAt,
+        hasDrawn: false,
+        pendingDraw,
+        ...syncUnoFields(),
+        historyExtra: { turnSeq: activeTurnSeq }
+      });
     }
 
     unoTracker.clearWindowFor(playerId);
@@ -931,8 +939,11 @@ export function createUnoMatchState(
     isWinner: (playerId) => winners.includes(playerId),
     getTopCard: () => discardPile[discardPile.length - 1],
     getActiveColor: () => activeColor,
+    getDirection: () => direction,
     getPendingDraw: () => pendingDraw,
+    hasDrawn: () => hasDrawn,
     getTurnSeatId: () => turnSeatId,
+    getTurnSeq: () => turnSeq,
     getLastActorId: () => lastActorId,
     dispose: clearTimer
   };
