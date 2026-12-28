@@ -80,3 +80,19 @@ export function computeSlotPose(sIdx, slotCount, cfg, arch) {
     rZ: -archAng * 0.22
   };
 }
+
+export function computeTargetSlotIdx(fromIdx, dragX, slotCount, cfg) {
+  if (slotCount <= 1 || fromIdx < 0) return fromIdx;
+  const arch = computeHandArch(slotCount, cfg);
+  const draggedX = computeSlotPose(fromIdx, slotCount, cfg, arch).tx + dragX;
+  let targetIdx = fromIdx;
+  let bestDist = Infinity;
+  for (let i = 0; i < slotCount; i++) {
+    const dist = Math.abs(draggedX - computeSlotPose(i, slotCount, cfg, arch).tx);
+    if (dist < bestDist) {
+      bestDist = dist;
+      targetIdx = i;
+    }
+  }
+  return targetIdx;
+}

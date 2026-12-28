@@ -9,6 +9,7 @@ import {
   isPlayLegalForSettings
 } from '@uno/shared';
 import { getActiveBotMatch } from '@/game/botMatch.js';
+import { buildPlayerSlots } from '@/game3d/cards/handLayout.js';
 import { emitSocket } from '@/net/socket.js';
 import { useRoomStore } from '@/store/useRoomStore.js';
 import { eventBus } from '@/utils/eventBus.js';
@@ -20,6 +21,24 @@ let lastUnoClickAt = 0;
 
 function computeSecondsLeft(expiresAt, fallback = 0) {
   return expiresAt ? Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000)) : fallback;
+}
+
+function preserveHandOrder(prevHand, serverHand) {
+  if (!prevHand?.length || !serverHand?.length) return serverHand ? [...serverHand] : [];
+  const byId = new Map(serverHand.map((c) => [c.id, c]));
+  const ordered = [];
+  const seen = new Set();
+  for (const c of prevHand) {
+    const live = byId.get(c.id);
+    if (live) {
+      ordered.push(live);
+      seen.add(c.id);
+    }
+  }
+  for (const c of serverHand) {
+    if (!seen.has(c.id)) ordered.push(c);
+  }
+  return ordered;
 }
 
 function buildRollback(state) {
@@ -204,7 +223,8 @@ export const useGameStore = create((set, get) => ({
     const state = get();
     const myId = useRoomStore.getState().myId;
     const prevHandIds = new Set(state.hand.map((c) => c.id));
-    const nextHand = delta.hand !== undefined ? [...delta.hand] : state.hand;
+    const nextHand =
+      delta.hand !== undefined ? preserveHandOrder(state.hand, delta.hand) : state.hand;
 
     const podiumRankMap = Array.isArray(delta.podium)
       ? new Map(delta.podium.map((p) => [p.id, p.rank]))
@@ -289,7 +309,9 @@ export const useGameStore = create((set, get) => ({
     tapHaptic([22, 35, 22]);
     eventBus.emit('game:penalty');
     set({
-      hand: payload?.hand || rb?.hand || state.hand,
+      hand: payload?.hand
+        ? preserveHandOrder(rb?.hand || state.hand, payload.hand)
+        : rb?.hand || state.hand,
       discardTop: rb?.discardTop || state.discardTop,
       activeColor: rb?.activeColor || state.activeColor,
       turnSeatId: rb?.turnSeatId || state.turnSeatId,
@@ -422,6 +444,20 @@ export const useGameStore = create((set, get) => ({
     if (!state.mergeTwins && (state.over || !hasTwinPair(state.hand, roomSettings))) return;
     tapHaptic(6);
     set({ mergeTwins: !state.mergeTwins });
+  },
+
+  reorderHand(fromSlotKey, toSlotIdx) {
+    const state = get();
+    if (!fromSlotKey || state.hand.length <= 1) return;
+    const slots = buildPlayerSlots(state.hand, state.mergeTwins);
+    const fromIdx = slots.findIndex((s) => s.slotKey === fromSlotKey);
+    if (fromIdx < 0) return;
+    const clampedTo = Math.max(0, Math.min(slots.length - 1, toSlotIdx));
+    if (clampedTo === fromIdx) return;
+    const nextSlots = [...slots];
+    const [moved] = nextSlots.splice(fromIdx, 1);
+    nextSlots.splice(clampedTo, 0, moved);
+    set({ hand: nextSlots.flatMap((s) => s.cards) });
   },
 
   callUno() {

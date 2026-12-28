@@ -239,4 +239,136 @@ describe('raycaster mobile touch drag-and-drop and desktop click', () => {
 
     rc.dispose();
   });
+
+  it('switches between horizontal reorder and upward throw and commits reorder on release', () => {
+    const dom = createFakeTarget();
+    const camera = new THREE.PerspectiveCamera(60, 0.5, 0.1, 20);
+    camera.position.set(0, 0.89, 1.2);
+    camera.lookAt(0, 0.5, 0);
+    camera.updateMatrixWorld();
+
+    const cfg = { handDist: 0.6, handScale: 1, cardStep: 0.12, handY: 0.65 };
+    const slots = [
+      { slotKey: '1', cards: [{ id: 1 }] },
+      { slotKey: '2', cards: [{ id: 2 }] },
+      { slotKey: '3', cards: [{ id: 3 }] }
+    ];
+
+    const handPivot = new THREE.Group();
+    const handHitGroup = new THREE.Group();
+    handPivot.add(handHitGroup);
+    const slotHit = new THREE.Mesh(
+      SHARED_GEOS.HIT_SINGLE,
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    slotHit.position.set(-0.12, 0.65, 0.4);
+    slotHit.userData = { isSlotHit: true, slotKey: '1', cardIds: [1] };
+    handHitGroup.add(slotHit);
+    handPivot.updateMatrixWorld(true);
+
+    const drawHitbox = new THREE.Mesh(
+      SHARED_GEOS.UNIT_BOX,
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    drawHitbox.position.set(-2, 0, -2);
+    const discardHitbox = new THREE.Mesh(
+      SHARED_GEOS.UNIT_BOX,
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    discardHitbox.position.set(2, 0, -2);
+
+    const setDraggedSlot = vi.fn();
+    const onPlaySlot = vi.fn();
+    const onReorderSlot = vi.fn();
+
+    const rc = createRaycaster({
+      camera,
+      renderer: { domElement: dom },
+      cardSystem: {
+        handPivot,
+        handHitGroup,
+        drawPileGroup: new THREE.Group(),
+        discardGroup: new THREE.Group(),
+        drawHitbox,
+        discardHitbox,
+        hiddenFlyingIds: new Set(),
+        setDraggedSlot,
+        getFraming: () => cfg,
+        getSlots: () => slots
+      },
+      gazeController: {
+        camCtrl: { velYaw: 0, velPitch: 0 },
+        recenter: vi.fn(),
+        applyDragDelta: vi.fn(),
+        applyMouseLook: vi.fn()
+      },
+      getOpponentHitMeshes: () => [],
+      canDraw: () => true,
+      onPlaySlot,
+      onReorderSlot,
+      onDraw: vi.fn(),
+      onDiscardTap: vi.fn(),
+      onOpponentTap: vi.fn(),
+      onClickSound: vi.fn()
+    });
+
+    const projected = slotHit.position.clone().project(camera);
+    const cardX = ((projected.x + 1) / 2) * 400;
+    const cardY = ((1 - projected.y) / 2) * 800;
+
+    // horizontal drag enters reorder mode and commits on release
+    dom.emit('pointerdown', { pointerType: 'mouse', pointerId: 20, clientX: cardX, clientY: cardY });
+    win.emit('pointermove', {
+      pointerType: 'mouse',
+      pointerId: 20,
+      clientX: cardX + 260,
+      clientY: cardY - 6
+    });
+    expect(setDraggedSlot).toHaveBeenLastCalledWith(
+      '1',
+      expect.objectContaining({ mode: 'reorder', y: 0.02, z: 0, ready: false, targetIdx: 2 })
+    );
+    win.emit('pointerup', {
+      pointerType: 'mouse',
+      pointerId: 20,
+      clientX: cardX + 260,
+      clientY: cardY - 6
+    });
+    expect(onReorderSlot).toHaveBeenCalledWith('1', 2);
+    expect(onPlaySlot).not.toHaveBeenCalled();
+
+    // pulling upward mid-drag switches seamlessly to throw mode
+    onReorderSlot.mockClear();
+    dom.emit('pointerdown', { pointerType: 'mouse', pointerId: 21, clientX: cardX, clientY: cardY });
+    win.emit('pointermove', {
+      pointerType: 'mouse',
+      pointerId: 21,
+      clientX: cardX + 240,
+      clientY: cardY - 4
+    });
+    expect(setDraggedSlot).toHaveBeenLastCalledWith(
+      '1',
+      expect.objectContaining({ mode: 'reorder', ready: false })
+    );
+    win.emit('pointermove', {
+      pointerType: 'mouse',
+      pointerId: 21,
+      clientX: cardX + 240,
+      clientY: cardY - 82
+    });
+    expect(setDraggedSlot).toHaveBeenLastCalledWith(
+      '1',
+      expect.objectContaining({ mode: 'throw', ready: true, targetIdx: -1 })
+    );
+    win.emit('pointerup', {
+      pointerType: 'mouse',
+      pointerId: 21,
+      clientX: cardX + 240,
+      clientY: cardY - 82
+    });
+    expect(onPlaySlot).toHaveBeenCalledWith('1');
+    expect(onReorderSlot).not.toHaveBeenCalled();
+
+    rc.dispose();
+  });
 });

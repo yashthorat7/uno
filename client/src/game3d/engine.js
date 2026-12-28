@@ -282,6 +282,9 @@ export function createGameEngine({ container, onTapOpponent, onTapDiscard, onRea
       if (!slot) return;
       useGameStore.getState().playCard(slot.cards[0].id);
     },
+    onReorderSlot(slotKey, targetIdx) {
+      useGameStore.getState().reorderHand(slotKey, targetIdx);
+    },
     onDraw() {
       unlockAudio();
       useGameStore.getState().drawCard();

@@ -14,6 +14,7 @@ export function RulesAccordion({
   settings,
   onSelectMode,
   onChange,
+  isBots = false,
   readOnly = false,
   compact = false,
   className = ''
@@ -66,16 +67,22 @@ export function RulesAccordion({
 
       {open && (
         <div className="border-t border-[#E3E7F0] divide-y divide-[#E3E7F0]/75 bg-white">
-          {RULE_SECTIONS.map((section) => (
-            <div
-              key={section.id}
-              className={compact ? 'px-3.5 py-3 flex flex-col gap-3' : 'px-4 py-3.5 flex flex-col gap-3.5'}
-            >
-              <span className="text-[13.5px] font-normal leading-snug text-[#1E202B]/55">
-                {section.title}
-              </span>
+          {RULE_SECTIONS.map((section) => {
+            const visibleRules = section.rules.filter(
+              (rule) => !(isBots && rule.multiplayerOnly)
+            );
+            if (!visibleRules.length) return null;
 
-              {section.rules.map((rule) => {
+            return (
+              <div
+                key={section.id}
+                className={compact ? 'px-3.5 py-3 flex flex-col gap-3' : 'px-4 py-3.5 flex flex-col gap-3.5'}
+              >
+                <span className="text-[13.5px] font-normal leading-snug text-[#1E202B]/55">
+                  {section.title}
+                </span>
+
+                {visibleRules.map((rule) => {
                 if (rule.type === 'segmented') {
                   return (
                     <div key={rule.key} className="flex flex-col gap-2">
@@ -124,9 +131,10 @@ export function RulesAccordion({
                     </span>
                   </button>
                 );
-              })}
-            </div>
-          ))}
+                })}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

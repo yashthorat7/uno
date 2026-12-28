@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createCardSystem } from '../client/src/game3d/cards/cardSystem.js';
 import { PILE_Z, computeDrawPilePose, computeSeatingLayout, getResponsiveConfig } from '../client/src/game3d/room/seatingLayout.js';
+import { useGameStore } from '../client/src/store/useGameStore.js';
 
 function createMockAtlas() {
   const geo = new THREE.BoxGeometry(0.265, 0.39, 0.0024);
@@ -265,5 +266,77 @@ describe('cardSystem hand spacing, discard sync, bounce & draw arrival', () => {
 
     sys.dispose();
     atlas.dispose();
+  });
+
+  it('previews gap shifts for neighboring slots during reorder drag and resets on cancel', () => {
+    const scene = new THREE.Scene();
+    const atlas = createMockAtlas();
+    const camPos = new THREE.Vector3(0, 0.89, 1.2);
+    const sys = createCardSystem(scene, atlas, camPos);
+    const cfg = getResponsiveConfig(1920 / 1080);
+    sys.setFraming(cfg);
+
+    const hand = [
+      { id: 1, color: 'red', value: '1' },
+      { id: 2, color: 'blue', value: '2' },
+      { id: 3, color: 'green', value: '3' },
+      { id: 4, color: 'yellow', value: '4' }
+    ];
+    sys.syncPlayerHand(hand, false, true);
+
+    const visualGroup = sys.handPivot.children[0].children[0];
+    const m1 = visualGroup.children.find((m) => m.userData.cardId === 1);
+    const m2 = visualGroup.children.find((m) => m.userData.cardId === 2);
+    const m3 = visualGroup.children.find((m) => m.userData.cardId === 3);
+    const m4 = visualGroup.children.find((m) => m.userData.cardId === 4);
+    const origX1 = m1.userData.targetBaseX;
+    const origX2 = m2.userData.targetBaseX;
+    const origX3 = m3.userData.targetBaseX;
+    const origX4 = m4.userData.targetBaseX;
+
+    sys.setDraggedSlot('1', { x: 0.2, y: 0.02, z: 0, ready: false, mode: 'reorder', targetIdx: 2 });
+    expect(m1.userData.targetBaseX).toBeCloseTo(origX1, 5);
+    expect(m2.userData.targetBaseX).toBeCloseTo(origX1, 5);
+    expect(m3.userData.targetBaseX).toBeCloseTo(origX2, 5);
+    expect(m4.userData.targetBaseX).toBeCloseTo(origX4, 5);
+
+    sys.setDraggedSlot(null);
+    expect(m2.userData.targetBaseX).toBeCloseTo(origX2, 5);
+    expect(m3.userData.targetBaseX).toBeCloseTo(origX3, 5);
+
+    sys.dispose();
+    atlas.dispose();
+  });
+
+  it('reorders single and twin slots together and preserves order across deltas and rollbacks', () => {
+    const store = useGameStore.getState();
+    const c1 = { id: 1, color: 'red', value: '5' };
+    const c2 = { id: 2, color: 'red', value: '5' };
+    const c3 = { id: 3, color: 'blue', value: '8' };
+    const c4 = { id: 4, color: 'green', value: '2' };
+
+    useGameStore.setState({ hand: [c1, c2, c3, c4], mergeTwins: false });
+    store.reorderHand('4', 0);
+    expect(useGameStore.getState().hand.map((c) => c.id)).toEqual([4, 1, 2, 3]);
+
+    // twin slot moves both cards together as one contiguous block
+    useGameStore.setState({ hand: [c1, c2, c3, c4], mergeTwins: true });
+    store.reorderHand('1_2', 2);
+    expect(useGameStore.getState().hand.map((c) => c.id)).toEqual([3, 4, 1, 2]);
+
+    // applyDelta keeps custom order and appends only newly drawn cards
+    const c5 = { id: 5, color: 'yellow', value: '9' };
+    useGameStore.getState().applyDelta({ hand: [c1, c5, c2, c3, c4] });
+    expect(useGameStore.getState().hand.map((c) => c.id)).toEqual([3, 4, 1, 2, 5]);
+
+    // rollbackRejected preserves custom order when server sends unsorted hand
+    useGameStore.setState({
+      hand: [c3, c4, c1, c2, c5],
+      optimisticRollback: { hand: [c3, c4, c1, c2, c5] }
+    });
+    useGameStore.getState().rollbackRejected({ hand: [c1, c2, c3, c4, c5] });
+    expect(useGameStore.getState().hand.map((c) => c.id)).toEqual([3, 4, 1, 2, 5]);
+
+    store.clearMatch();
   });
 });

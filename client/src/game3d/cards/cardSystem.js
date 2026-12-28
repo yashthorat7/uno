@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LIMITS } from '@uno/shared';
+import { tapHaptic } from '../../utils/haptics.js';
 import {
   HIT_PLANE_MAT,
   SCALE_TABLE,
@@ -106,7 +107,8 @@ export function createCardSystem(scene, cardAtlas, camPos) {
   let drawShuffleTimer = 0;
   let drawPileBaseRotY = 0.12;
   let draggedSlotKey = null;
-  const dragState = { x: 0, y: 0, z: 0, ready: false };
+  const dragState = { x: 0, y: 0, z: 0, ready: false, mode: 'throw', targetIdx: -1 };
+  let lastReorderTargetIdx = -1;
   let disposed = false;
 
   function scheduleDelayed(fn, delayMs) {
@@ -392,6 +394,10 @@ export function createCardSystem(scene, cardAtlas, camPos) {
         hp.rotation.set(HAND_RX, rY, rZ);
       }
     });
+
+    if (!snapImmediate && dragState.mode === 'reorder' && dragState.targetIdx >= 0) {
+      refreshSlotTargets();
+    }
   }
 
   function updateOpponentFans(avatars, opponents, immediate = false) {
@@ -715,18 +721,96 @@ export function createCardSystem(scene, cardAtlas, camPos) {
     }
   }
 
+  function resolvePreviewSlotIdx(sIdx, fromIdx, targetIdx) {
+    if (fromIdx < 0 || targetIdx < 0 || fromIdx === targetIdx || sIdx === fromIdx) return sIdx;
+    if (fromIdx < targetIdx && sIdx > fromIdx && sIdx <= targetIdx) return sIdx - 1;
+    if (fromIdx > targetIdx && sIdx >= targetIdx && sIdx < fromIdx) return sIdx + 1;
+    return sIdx;
+  }
+
+  function refreshSlotTargets() {
+    const S = currentSlots.length;
+    if (!S) return;
+    const arch = computeHandArch(S, currentCfg);
+    const { s } = arch;
+    const isReorder = dragState.mode === 'reorder' && dragState.targetIdx >= 0;
+    const fromIdx = isReorder ? currentSlots.findIndex((sl) => sl.slotKey === draggedSlotKey) : -1;
+    const targetIdx = isReorder ? Math.max(0, Math.min(S - 1, dragState.targetIdx)) : -1;
+
+    currentSlots.forEach((slot, sIdx) => {
+      const visualIdx = isReorder ? resolvePreviewSlotIdx(sIdx, fromIdx, targetIdx) : sIdx;
+      const { tx, ty, tz, rY, rZ } = computeSlotPose(visualIdx, S, currentCfg, arch);
+      const isTwin = slot.cards.length === 2;
+      tmpE1.set(HAND_RX, rY, rZ, 'YXZ');
+      tmpQ1.setFromEuler(tmpE1);
+
+      slot.cards.forEach((card, cPos) => {
+        const mesh = playerCardMeshes.get(card.id);
+        if (!mesh) return;
+        let ox = tx;
+        let oy = ty;
+        let oz = tz;
+        if (cPos === 1) {
+          tmpV1.set(-0.023 * (s / 0.4), 0.018 * (s / 0.4), -0.0022).applyQuaternion(tmpQ1);
+          ox += tmpV1.x;
+          oy += tmpV1.y;
+          oz += tmpV1.z;
+        }
+        mesh.userData.baseRenderOrder = (cPos === 1 ? 20 : 21) + visualIdx * 2;
+        mesh.userData.targetBaseX = ox;
+        mesh.userData.targetBaseY = oy;
+        mesh.userData.targetBaseZ = oz;
+        mesh.userData.targetRotY = rY;
+        mesh.userData.targetRotZ = rZ;
+      });
+
+      const hp = slotHitMeshes.get(slot.slotKey);
+      if (hp) {
+        tmpV1.set(
+          isTwin ? -0.0115 * (s / 0.4) : 0,
+          isTwin ? 0.009 * (s / 0.4) : 0,
+          0.002
+        ).applyQuaternion(tmpQ1);
+        hp.userData.targetX = tx + tmpV1.x;
+        hp.userData.targetY = ty + tmpV1.y;
+        hp.userData.targetZ = tz + tmpV1.z;
+        hp.userData.targetRotY = rY;
+        hp.userData.targetRotZ = rZ;
+      }
+    });
+  }
+
   function setDraggedSlot(slotKey, dragOffset = null) {
+    const prevMode = dragState.mode;
+    const prevTarget = lastReorderTargetIdx;
     draggedSlotKey = slotKey || null;
     if (draggedSlotKey && dragOffset) {
       dragState.x = dragOffset.x || 0;
       dragState.y = dragOffset.y || 0;
       dragState.z = dragOffset.z || 0;
       dragState.ready = Boolean(dragOffset.ready);
+      dragState.mode = dragOffset.mode === 'reorder' ? 'reorder' : 'throw';
+      dragState.targetIdx = Number.isInteger(dragOffset.targetIdx) ? dragOffset.targetIdx : -1;
     } else {
       dragState.x = 0;
       dragState.y = 0;
       dragState.z = 0;
       dragState.ready = false;
+      dragState.mode = 'throw';
+      dragState.targetIdx = -1;
+    }
+
+    if (dragState.mode === 'reorder' && dragState.targetIdx >= 0) {
+      if (dragState.targetIdx !== prevTarget && prevTarget >= 0) {
+        tapHaptic(4);
+      }
+      lastReorderTargetIdx = dragState.targetIdx;
+    } else {
+      lastReorderTargetIdx = -1;
+    }
+
+    if (prevMode !== dragState.mode || prevTarget !== lastReorderTargetIdx) {
+      refreshSlotTargets();
     }
   }
 
@@ -791,7 +875,16 @@ export function createCardSystem(scene, cardAtlas, camPos) {
         selectedTouchSlotKey && u.slotKey === selectedTouchSlotKey && mesh.visible
       );
       const isMouseHov = Boolean(hoveredSlotKey && u.slotKey === hoveredSlotKey && mesh.visible);
-      const targetLift = isDragged ? 0.048 : isTouchSel ? 0.046 : isMouseHov ? 0.028 : 0;
+      const isReorderDrag = isDragged && dragState.mode === 'reorder';
+      const targetLift = isReorderDrag
+        ? 0
+        : isDragged
+          ? 0.048
+          : isTouchSel
+            ? 0.046
+            : isMouseHov
+              ? 0.028
+              : 0;
       u.hoverAmt = THREE.MathUtils.lerp(u.hoverAmt, targetLift, smoothHov);
       const lift = u.hoverAmt;
 
@@ -800,10 +893,10 @@ export function createCardSystem(scene, cardAtlas, camPos) {
       u.currDragZ = THREE.MathUtils.lerp(u.currDragZ || 0, isDragged ? dragState.z : 0, smoothHov);
       u.dragTiltX = THREE.MathUtils.lerp(
         u.dragTiltX || 0,
-        isDragged && dragState.ready ? -0.18 : 0,
+        isDragged && !isReorderDrag && dragState.ready ? -0.18 : 0,
         smoothHov
       );
-      const dragScale = isDragged ? (dragState.ready ? 1.07 : 1.03) : 1;
+      const dragScale = isDragged ? (!isReorderDrag && dragState.ready ? 1.07 : 1.03) : 1;
       mesh.scale.set(scaleHandVec.x * dragScale, scaleHandVec.y * dragScale, scaleHandVec.z);
       mesh.renderOrder = isDragged ? 45 : (u.baseRenderOrder ?? mesh.renderOrder);
 

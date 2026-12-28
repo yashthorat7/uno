@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { computeTargetSlotIdx } from '../cards/handLayout.js';
 import { mapScreenNdcToWorldNdc } from '../core/panini.js';
 import { hitCandidates } from '../core/scratch.js';
 
@@ -13,6 +14,7 @@ export function createRaycaster({
   getOpponentHitMeshes,
   canDraw,
   onPlaySlot,
+  onReorderSlot,
   onDraw,
   onDiscardTap,
   onOpponentTap,
@@ -49,7 +51,7 @@ export function createRaycaster({
     return raycaster.intersectObject(cardSystem.discardHitbox, false).length > 0;
   }
 
-  function computeCardDragOffset(e) {
+  function computeCardDragOffset(e, isTouch = false) {
     const r = dom.getBoundingClientRect();
     const h = Math.max(1, r.height);
     const cfg = cardSystem.getFraming?.();
@@ -60,11 +62,27 @@ export function createRaycaster({
     const upNorm = upPx / h;
     const throwPx = Math.min(THROW_PX, Math.max(34, Math.round(h * 0.12)));
     const ready = upPx >= throwPx || (upPx >= 28 && isOverDiscard(e));
+    const x = THREE.MathUtils.clamp(dxNorm * visH, -0.52, 0.52);
+    const dragThreshold = isTouch ? 12 : 6;
+    const totalTravel = Math.hypot(e.clientX - downX, e.clientY - downY);
+    const slots = cardSystem.getSlots?.();
+    const canReorder = Array.isArray(slots) && slots.length > 1;
+    const mode = ready ? 'throw' : canReorder && totalTravel >= dragThreshold ? 'reorder' : 'throw';
+
+    if (mode === 'reorder') {
+      const fromIdx = slots.findIndex((s) => s.slotKey === draggedSlotKey);
+      const targetIdx =
+        fromIdx >= 0 && cfg ? computeTargetSlotIdx(fromIdx, x, slots.length, cfg) : fromIdx;
+      return { x, y: 0.02, z: 0, ready: false, mode: 'reorder', targetIdx };
+    }
+
     return {
-      x: THREE.MathUtils.clamp(dxNorm * visH, -0.52, 0.52),
+      x,
       y: THREE.MathUtils.clamp(upNorm * visH * 0.9, -0.04, 0.56),
       z: -THREE.MathUtils.clamp(upNorm * 0.28, 0, 0.24),
-      ready
+      ready,
+      mode: 'throw',
+      targetIdx: -1
     };
   }
 
@@ -208,8 +226,9 @@ export function createRaycaster({
       if (draggedSlotKey) {
         gazeController.camCtrl.velYaw = 0;
         gazeController.camCtrl.velPitch = 0;
-        if (Math.hypot(e.clientX - downX, e.clientY - downY) >= 6) moved = true;
-        cardSystem.setDraggedSlot?.(draggedSlotKey, computeCardDragOffset(e));
+        const dragThreshold = isTouch ? 12 : 6;
+        if (Math.hypot(e.clientX - downX, e.clientY - downY) >= dragThreshold) moved = true;
+        cardSystem.setDraggedSlot?.(draggedSlotKey, computeCardDragOffset(e, isTouch));
         return;
       }
 
@@ -242,7 +261,7 @@ export function createRaycaster({
     const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
     const activeDragSlot = draggedSlotKey;
     const prevSel = prevSelectedSlotKey;
-    const dragOffset = activeDragSlot ? computeCardDragOffset(e) : null;
+    const dragOffset = activeDragSlot ? computeCardDragOffset(e, isTouch) : null;
     const dragThreshold = isTouch ? 12 : 6;
     const totalTravel = Math.hypot(e.clientX - downX, e.clientY - downY);
 
@@ -266,6 +285,15 @@ export function createRaycaster({
         onPlaySlot?.(activeDragSlot);
       } else if (totalTravel < dragThreshold) {
         selectedTouchSlotKey = prevSel === activeDragSlot ? null : activeDragSlot;
+      } else if (dragOffset?.mode === 'reorder' && dragOffset.targetIdx >= 0) {
+        selectedTouchSlotKey = null;
+        const slots = cardSystem.getSlots?.();
+        const fromIdx = Array.isArray(slots)
+          ? slots.findIndex((s) => s.slotKey === activeDragSlot)
+          : -1;
+        if (fromIdx >= 0 && dragOffset.targetIdx !== fromIdx) {
+          onReorderSlot?.(activeDragSlot, dragOffset.targetIdx);
+        }
       } else {
         selectedTouchSlotKey = null;
       }

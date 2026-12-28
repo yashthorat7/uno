@@ -89,5 +89,24 @@ export const RULE_SECTIONS = Object.freeze([
         type: 'toggle'
       }
     ]
+  },
+  {
+    id: 'match_bots',
+    title: 'Match & Bots',
+    rules: [
+      {
+        key: 'endOnFirstWinner',
+        label: 'End on first winner',
+        type: 'toggle',
+        affectsMode: false
+      },
+      {
+        key: 'replaceLeftWithBot',
+        label: 'Replace leavers with bot',
+        type: 'toggle',
+        affectsMode: false,
+        multiplayerOnly: true
+      }
+    ]
   }
 ]);

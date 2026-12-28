@@ -490,4 +490,46 @@ describe('shared playerStatus, cards, and botMatch modules', () => {
     expect(backToFree.gameMode).toBe(GAME_MODES.FREE_FORM);
     expect(backToFree.stackDraw).toBe(true);
   });
+
+  it('lists match_bots rules in catalog without affecting gameMode presets', () => {
+    expect(DEFAULT_ROOM_SETTINGS.endOnFirstWinner).toBe(false);
+    expect(DEFAULT_ROOM_SETTINGS.replaceLeftWithBot).toBe(false);
+
+    const matchBots = RULE_SECTIONS.find((section) => section.id === 'match_bots');
+    expect(matchBots).toBeDefined();
+    expect(matchBots.title).toBe('Match & Bots');
+
+    const endRule = matchBots.rules.find((rule) => rule.key === 'endOnFirstWinner');
+    expect(endRule).toMatchObject({
+      key: 'endOnFirstWinner',
+      label: 'End on first winner',
+      type: 'toggle',
+      affectsMode: false
+    });
+    expect(endRule.multiplayerOnly).toBeFalsy();
+
+    const replaceRule = matchBots.rules.find((rule) => rule.key === 'replaceLeftWithBot');
+    expect(replaceRule).toMatchObject({
+      key: 'replaceLeftWithBot',
+      label: 'Replace leavers with bot',
+      type: 'toggle',
+      affectsMode: false,
+      multiplayerOnly: true
+    });
+
+    const freeToggled = sanitizeRoomSettings(
+      { endOnFirstWinner: true, replaceLeftWithBot: true },
+      DEFAULT_ROOM_SETTINGS
+    );
+    expect(resolveGameMode(freeToggled)).toBe(GAME_MODES.FREE_FORM);
+    expect(freeToggled.gameMode).toBe(GAME_MODES.FREE_FORM);
+
+    const strictBase = sanitizeRoomSettings({ gameMode: GAME_MODES.STRICT });
+    const strictToggled = sanitizeRoomSettings(
+      { endOnFirstWinner: true, replaceLeftWithBot: true },
+      strictBase
+    );
+    expect(resolveGameMode(strictToggled)).toBe(GAME_MODES.STRICT);
+    expect(strictToggled.gameMode).toBe(GAME_MODES.STRICT);
+  });
 });

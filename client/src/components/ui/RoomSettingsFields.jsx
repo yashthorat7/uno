@@ -92,35 +92,16 @@ export function RoomSettingsFields({
       </div>
 
       {!isBots && (
-        <>
-          <ToggleSwitch
-            label="Voice Call"
-            checked={Boolean(settings.voiceCall)}
-            onChange={(voiceCall) => onChange({ voiceCall })}
-            disabled={readOnly}
-            locked={readOnly}
-            compact={compact}
-          />
-          <ToggleSwitch
-            label="Replace with Bot"
-            checked={Boolean(settings.replaceLeftWithBot)}
-            onChange={(replaceLeftWithBot) => onChange({ replaceLeftWithBot })}
-            disabled={readOnly}
-            locked={readOnly}
-            compact={compact}
-          />
-        </>
+        <ToggleSwitch
+          label="Voice Call"
+          checked={Boolean(settings.voiceCall)}
+          onChange={(voiceCall) => onChange({ voiceCall })}
+          disabled={readOnly}
+          locked={readOnly}
+          compact={compact}
+          className="mland:col-span-2"
+        />
       )}
-
-      <ToggleSwitch
-        label="End on First Winner"
-        checked={Boolean(settings.endOnFirstWinner)}
-        onChange={(endOnFirstWinner) => onChange({ endOnFirstWinner })}
-        disabled={readOnly}
-        locked={readOnly}
-        compact={compact}
-        className="mland:col-span-2"
-      />
 
       <RulesAccordion
         open={rulesOpen}
@@ -128,6 +109,7 @@ export function RoomSettingsFields({
         settings={{ ...settings, gameMode: activeGameMode }}
         onSelectMode={handleGameModeSelect}
         onChange={onChange}
+        isBots={isBots}
         readOnly={readOnly}
         compact={compact}
         className="mland:col-span-2"
