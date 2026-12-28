@@ -475,14 +475,24 @@ export function populateDynamicFace(headCenterGrp, cfg, colors, mats, batched, g
     opacity: 0
   });
   const tearWaveMat = new THREE.MeshStandardMaterial({
-    color: 0x60a5fa,
-    emissive: 0x0284c7,
-    emissiveIntensity: 0.22,
+    color: 0x7dd3fc,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 0.42,
     roughness: 0.2,
     metalness: 0.05,
     transparent: true,
     opacity: 0,
     side: THREE.DoubleSide,
+    depthWrite: false
+  });
+  const spitDropMat = new THREE.MeshStandardMaterial({
+    color: 0x7dd3fc,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 0.35,
+    roughness: 0.15,
+    metalness: 0.05,
+    transparent: true,
+    opacity: 0,
     depthWrite: false
   });
   const joyTearMat = new THREE.MeshStandardMaterial({
@@ -559,7 +569,19 @@ export function populateDynamicFace(headCenterGrp, cfg, colors, mats, batched, g
       eg.add(pill, sclera, pupil, glint, joyTear, lidTop, lidBot, arc);
       headCenterGrp.add(eg);
       eyeGrps.push(eg);
-      eyes.push({ side, group: eg, pill, sclera, pupil, glint, joyTear, lidTop, lidBot, arc });
+      eyes.push({
+        side,
+        group: eg,
+        basePos: frame.pos.clone(),
+        pill,
+        sclera,
+        pupil,
+        glint,
+        joyTear,
+        lidTop,
+        lidBot,
+        arc
+      });
       if (side > 0) {
         eyeGlintL = glint;
         joyTearL = joyTear;
@@ -582,6 +604,7 @@ export function populateDynamicFace(headCenterGrp, cfg, colors, mats, batched, g
   }
 
   let mouth = null;
+  const spitDrops = [];
   if (!hidesMouth) {
     const mouthGrp = new THREE.Group();
 
@@ -651,6 +674,12 @@ export function populateDynamicFace(headCenterGrp, cfg, colors, mats, batched, g
     const tongueMesh = new THREE.Mesh(geos.tongueOut, tongueMat);
     tongueMesh.position.set(0, -0.004, 0.006);
     tongue.add(tongueMouthRim, tongueMouthCavity, tongueMesh);
+    for (let i = 0; i < 4; i++) {
+      const drop = new THREE.Mesh(geos.sphereLo, spitDropMat);
+      drop.visible = false;
+      tongue.add(drop);
+      spitDrops.push(drop);
+    }
 
     mouthGrp.add(smile, frown, smirk, flat, wavy, teeth, laugh, shock, tongue);
     headCenterGrp.add(mouthGrp);
@@ -726,6 +755,8 @@ export function populateDynamicFace(headCenterGrp, cfg, colors, mats, batched, g
       tearWaveL,
       tearWaveR,
       tearWaveMat,
+      spitDrops,
+      spitDropMat,
       joyTearL,
       joyTearR,
       joyTearMat

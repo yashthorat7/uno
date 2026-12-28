@@ -533,13 +533,13 @@ body,
 
 .act-shell.open {
   width: 146px;
-  height: 316px;
+  height: 284px;
   border-radius: 18px;
 }
 
 .act-shell.emote-only.open {
   width: 146px;
-  height: 146px;
+  height: 114px;
   border-radius: 18px;
 }
 
@@ -610,6 +610,6 @@ body,
 
   .act-shell.emote-only.open {
     width: 146px;
-    height: 146px;
+    height: 114px;
   }
 }

@@ -177,24 +177,29 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
     expect(ghost.faceRig).toBeNull();
   });
 
-  it('removes turnArrow and 2D faceEmojiPlane and drives all 9 3D face emotes with clean reset', () => {
+  it('removes turnArrow and 2D faceEmojiPlane and drives all 6 3D face emotes with clean reset', () => {
     expect(EMOTE_DURATION_MS).toBe(10000);
     expect(FACE_EMOTES.map((e) => e.id)).toEqual([
       'laugh',
-      'smirk',
-      'shock',
       'cry',
-      'joy',
-      'confused',
-      'angry',
+      'stare',
+      'shock',
       'tongue',
       'devil'
     ]);
+    const geos = getAvatarGeos();
+    const tongueBox = new THREE.Box3().setFromBufferAttribute(
+      geos.tongueOut.getAttribute('position')
+    );
+    expect(tongueBox.max.z).toBeGreaterThan(0.13);
+    expect(tongueBox.min.y).toBeGreaterThan(-0.02);
+
     const av = createFriendAvatar({ id: 'p1', name: 'Panda', seatIndex: 0, avatarConfig: {} });
     expect(av.turnArrow).toBeUndefined();
     expect(av.faceEmojiPlane).toBeUndefined();
     expect(av.sweatDropPlane).toBeUndefined();
     expect(av.faceRig).toBeTruthy();
+    expect(av.faceRig.drops.spitDrops.length).toBeGreaterThanOrEqual(3);
 
     const emotes = createEmoteSystem();
     const list = [av];
@@ -211,42 +216,44 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
         expect(av.faceRig.eyes[0].arc.visible).toBe(true);
         expect(av.faceRig.drops.laughDropL.visible).toBe(true);
         expect(av.faceRig.drops.tearWaveL.visible).toBe(false);
-      } else if (em.id === 'smirk') {
-        expect(av.faceRig.mouth.smile.visible).toBe(false);
-        expect(av.faceRig.mouth.smirk.visible).toBe(true);
-      } else if (em.id === 'shock') {
-        expect(av.faceRig.mouth.smile.visible).toBe(false);
-        expect(av.faceRig.mouth.shock.visible).toBe(true);
-        expect(av.faceRig.eyes[0].sclera.visible).toBe(true);
       } else if (em.id === 'cry') {
         expect(av.faceRig.mouth.smile.visible).toBe(false);
         expect(av.faceRig.mouth.frown.visible).toBe(true);
         expect(av.faceRig.eyes[0].arc.visible).toBe(true);
         expect(av.faceRig.drops.tearWaveL.visible).toBe(true);
         expect(av.faceRig.drops.tearWaveR.visible).toBe(true);
-        expect(av.faceRig.drops.laughDropL.visible).toBe(true);
-      } else if (em.id === 'joy') {
-        expect(av.faceRig.mouth.smile.visible).toBe(true);
-        expect(av.faceRig.extras.eyeGlintL.visible).toBe(true);
-        expect(av.faceRig.extras.eyeGlintR.visible).toBe(true);
-        expect(av.faceRig.drops.joyTearL.visible).toBe(true);
-        expect(av.faceRig.drops.joyTearR.visible).toBe(true);
-      } else if (em.id === 'confused') {
+        expect(av.faceRig.drops.laughDropL.visible).toBe(false);
+        expect(av.faceRig.drops.laughDropR.visible).toBe(false);
+      } else if (em.id === 'stare') {
         expect(av.faceRig.mouth.smile.visible).toBe(false);
-        expect(av.faceRig.mouth.wavy.visible).toBe(true);
-      } else if (em.id === 'angry') {
+        expect(av.faceRig.mouth.flat.visible).toBe(true);
+        expect(av.faceRig.eyes[0].sclera.visible).toBe(true);
+        expect(av.faceRig.eyes[0].sclera.scale.x).toBeCloseTo(1.18, 2);
+        expect(av.faceRig.eyes[0].pupil.visible).toBe(true);
+        expect(av.faceRig.eyes[0].pupil.scale.x).toBeCloseTo(0.9, 2);
+        expect(av.faceRig.brows[0].mesh.rotation.z).toBeGreaterThan(0.4);
+        expect(av.emoteLockGaze).toBe(true);
+      } else if (em.id === 'shock') {
         expect(av.faceRig.mouth.smile.visible).toBe(false);
-        expect(av.faceRig.mouth.frown.visible).toBe(true);
-        expect(av.faceRig.tints.angryTint.visible).toBe(true);
+        expect(av.faceRig.mouth.flat.visible).toBe(true);
+        expect(av.faceRig.mouth.shock.visible).toBe(false);
+        expect(av.faceRig.eyes[0].sclera.visible).toBe(true);
+        expect(av.faceRig.eyes[0].sclera.position.z).toBeGreaterThan(0.04);
+        expect(av.faceRig.eyes[0].pupil.position.z).toBeGreaterThan(
+          av.faceRig.eyes[0].sclera.position.z
+        );
       } else if (em.id === 'tongue') {
         expect(av.faceRig.mouth.smile.visible).toBe(false);
         expect(av.faceRig.mouth.tongue.visible).toBe(true);
+        expect(av.faceRig.eyes.every((e) => e.arc.visible && !e.sclera.visible)).toBe(true);
+        expect(av.faceRig.drops.spitDrops.every((d) => d.visible)).toBe(true);
+        expect(av.faceRig.drops.spitDrops[0].position.z).toBeGreaterThanOrEqual(0.12);
       } else if (em.id === 'devil') {
         expect(av.faceRig.mouth.smile.visible).toBe(false);
         expect(av.faceRig.mouth.smirk.visible).toBe(true);
-        expect(av.faceRig.extras.devilHornL.visible).toBe(true);
-        expect(av.faceRig.extras.devilHornR.visible).toBe(true);
-        expect(av.faceRig.tints.angryTint.visible).toBe(true);
+        expect(av.faceRig.extras.devilHornL.visible).toBe(false);
+        expect(av.faceRig.extras.devilHornR.visible).toBe(false);
+        expect(av.faceRig.tints.angryTint.visible).toBe(false);
       }
     }
 
@@ -254,12 +261,14 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
     emotes.triggerEmote(av, { type: 'face', id: 'cry' });
     emotes.update(0.2, list);
     expect(av.faceRig.drops.tearWaveL.visible).toBe(true);
+    expect(av.faceRig.drops.laughDropL.visible).toBe(false);
     expect(av.faceRig.extras.devilHornL.visible).toBe(false);
     expect(av.faceRig.tints.angryTint.visible).toBe(false);
 
     emotes.triggerEmote(av, { type: 'face', id: 'shock' });
     emotes.update(0.2, list);
-    expect(av.faceRig.mouth.shock.visible).toBe(true);
+    expect(av.faceRig.mouth.flat.visible).toBe(true);
+    expect(av.faceRig.mouth.shock.visible).toBe(false);
     expect(av.faceRig.drops.tearWaveL.visible).toBe(false);
     expect(av.faceRig.drops.laughDropL.visible).toBe(false);
 
@@ -273,16 +282,20 @@ describe('avatar 3D geometry & thumbnail framing invariants', () => {
     expect(av.emoteHeadRoll).toBe(0);
     expect(av.faceRig.mouth.smile.visible).toBe(true);
     expect(av.faceRig.mouth.frown.visible).toBe(false);
+    expect(av.faceRig.mouth.flat.visible).toBe(false);
     expect(av.faceRig.mouth.shock.visible).toBe(false);
     expect(av.faceRig.mouth.tongue.visible).toBe(false);
     expect(av.faceRig.drops.tearWaveL.visible).toBe(false);
     expect(av.faceRig.drops.tearWaveR.visible).toBe(false);
+    expect(av.faceRig.drops.spitDrops.every((d) => !d.visible)).toBe(true);
     expect(av.faceRig.drops.joyTearL.visible).toBe(false);
     expect(av.faceRig.extras.eyeGlintL.visible).toBe(false);
     expect(av.faceRig.extras.devilHornL.visible).toBe(false);
     expect(av.faceRig.tints.angryTint.visible).toBe(false);
     expect(av.faceRig.brows[0].pivot.visible).toBe(false);
     expect(av.faceRig.eyes[0].pill.visible).toBe(true);
+    expect(av.faceRig.eyes[0].sclera.position.z).toBe(0);
+    expect(av.faceRig.eyes[0].pupil.position.z).toBeCloseTo(0.007, 4);
     emotes.dispose();
   });
 

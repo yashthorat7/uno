@@ -79,7 +79,8 @@ describe('winnerStage 3D podium & celebration animations', () => {
     expect(second.upper.position.y).toBeGreaterThanOrEqual(third.upper.position.y);
     expect(fourth.legsGrp.visible).toBe(false);
     expect(fourth.armPivot.visible).toBe(false);
-    expect(fourth.faceRig.drops.laughDropL.visible).toBe(true);
+    expect(fourth.faceRig.drops.laughDropL.visible).toBe(false);
+    expect(fourth.faceRig.drops.tearWaveL.visible).toBe(true);
     expect(fourth.faceRig.mouth.frown.visible).toBe(true);
 
     expect(resolveWinnerFaceMode(1, 5)).toBe('first');

@@ -1,16 +1,13 @@
 import { EMOTE_DURATION_MS } from '@uno/shared';
 
-const VALID_EMOTES = new Set([
-  'laugh',
-  'smirk',
-  'shock',
-  'cry',
-  'joy',
-  'confused',
-  'angry',
-  'tongue',
-  'devil'
-]);
+const VALID_EMOTES = new Set(['laugh', 'cry', 'stare', 'shock', 'tongue', 'devil']);
+
+const SPIT_DIRS = [
+  [-0.14, 0.045],
+  [0.145, 0.038],
+  [-0.095, -0.068],
+  [0.1, -0.062]
+];
 
 export function resetFaceParts(rig, resetEyeScale = false) {
   if (!rig) return;
@@ -19,6 +16,7 @@ export function resetFaceParts(rig, resetEyeScale = false) {
     const e = rig.eyes[i];
     e.pill.visible = true;
     e.sclera.visible = false;
+    e.sclera.position.set(0, 0, 0);
     e.sclera.scale.set(1, 1, 1);
     e.pupil.visible = false;
     e.pupil.position.set(0, 0, 0.007);
@@ -36,7 +34,10 @@ export function resetFaceParts(rig, resetEyeScale = false) {
     e.arc.scale.set(1, 1, 1);
     if (e.glint) e.glint.visible = false;
     if (e.joyTear) e.joyTear.visible = false;
-    if (resetEyeScale) e.group.scale.set(1, 1, 1);
+    if (resetEyeScale) {
+      e.group.scale.set(1, 1, 1);
+      if (e.basePos) e.group.position.copy(e.basePos);
+    }
   }
 
   for (let i = 0; i < rig.brows.length; i++) {
@@ -53,6 +54,7 @@ export function resetFaceParts(rig, resetEyeScale = false) {
     rig.mouth.frown.scale.set(1, 1, 1);
     rig.mouth.smirk.visible = false;
     rig.mouth.flat.visible = false;
+    rig.mouth.flat.scale.set(1, 1, 1);
     rig.mouth.wavy.visible = false;
     rig.mouth.wavy.scale.set(1, 1, 1);
     rig.mouth.teeth.visible = false;
@@ -88,6 +90,8 @@ export function resetFaceParts(rig, resetEyeScale = false) {
     tearWaveL,
     tearWaveR,
     tearWaveMat,
+    spitDrops,
+    spitDropMat,
     joyTearL,
     joyTearR,
     joyTearMat
@@ -106,6 +110,14 @@ export function resetFaceParts(rig, resetEyeScale = false) {
     tearWaveR.scale.set(1, 1, 1);
   }
   if (tearWaveMat) tearWaveMat.opacity = 0;
+  if (spitDrops) {
+    for (let i = 0; i < spitDrops.length; i++) {
+      spitDrops[i].visible = false;
+      spitDrops[i].position.set(0, 0, 0.02);
+      spitDrops[i].scale.set(1, 1, 1);
+    }
+  }
+  if (spitDropMat) spitDropMat.opacity = 0;
   if (joyTearL) joyTearL.visible = false;
   if (joyTearR) joyTearR.visible = false;
   if (joyTearMat) joyTearMat.opacity = 0;
@@ -129,146 +141,124 @@ export function applyFaceEmote(rig, id, elapsed, mix) {
   if (!rig) return;
   resetFaceParts(rig, false);
 
-  if (id === 'angry') {
+  if (id === 'laugh') {
     for (let i = 0; i < rig.eyes.length; i++) {
       const e = rig.eyes[i];
-      e.lidTop.visible = true;
-      e.lidTop.position.set(0, 0.034 - 0.03 * mix, 0.0115);
-      e.lidTop.rotation.z = e.side * 0.42 * mix;
+      e.group.scale.set(1, 1, 1);
+      e.pill.visible = false;
+      e.arc.visible = true;
+      e.arc.rotation.z = Math.PI * 0.075;
+      e.arc.scale.set(1.16, 1.08, 1);
     }
     for (let i = 0; i < rig.brows.length; i++) {
       const b = rig.brows[i];
       b.pivot.visible = true;
-      b.mesh.position.set(-b.side * 0.005 * mix, -0.008 * mix, 0.002);
-      b.mesh.rotation.set(0, 0, b.side * 0.48 * mix);
-      b.mesh.scale.set(1.18, 1.28, 1);
+      b.mesh.position.set(0, 0.013 * mix, 0);
+      b.mesh.rotation.set(0, 0, -b.side * 0.16 * mix);
+    }
+    if (rig.mouth) {
+      rig.mouth.smile.visible = false;
+      rig.mouth.laugh.visible = true;
+      const bounce = 0.92 + Math.abs(Math.sin(elapsed * 13)) * 0.2;
+      rig.mouth.laugh.scale.set(0.95 + 0.15 * mix, mix * bounce * 1.12, 1);
+    }
+    if (rig.drops.laughDropL && rig.drops.laughDropR) {
+      const loop = (elapsed * 1.4) % 1;
+      const ts = (0.68 + Math.sin(loop * Math.PI) * 0.28) * mix;
+      const dropZ = rig.hidesEyes ? 0.228 : 0.184;
+      rig.drops.laughDropL.visible = true;
+      rig.drops.laughDropR.visible = true;
+      rig.drops.laughDropL.position.set(0.112 + loop * 0.026, -0.006 - loop * 0.04, dropZ);
+      rig.drops.laughDropR.position.set(-0.112 - loop * 0.026, -0.006 - loop * 0.04, dropZ);
+      rig.drops.laughDropL.scale.setScalar(ts);
+      rig.drops.laughDropR.scale.setScalar(ts);
+      rig.drops.laughDropMat.opacity = (1 - loop * 0.55) * mix;
+    }
+    return;
+  }
+
+  if (id === 'cry') {
+    for (let i = 0; i < rig.eyes.length; i++) {
+      const e = rig.eyes[i];
+      e.pill.visible = false;
+      e.arc.visible = true;
+      e.arc.rotation.z = Math.PI * 1.075;
+      e.arc.scale.set(1.16, 1.04, 1);
+    }
+    for (let i = 0; i < rig.brows.length; i++) {
+      const b = rig.brows[i];
+      b.pivot.visible = true;
+      b.mesh.position.set(0, 0.012 * mix, 0);
+      b.mesh.rotation.set(0, 0, -b.side * 0.38 * mix);
     }
     if (rig.mouth) {
       rig.mouth.smile.visible = false;
       rig.mouth.frown.visible = true;
-      rig.mouth.frown.scale.set(1.06, 1.12, 1);
+      rig.mouth.frown.scale.set(1.12, 0.96 + Math.abs(Math.sin(elapsed * 10)) * 0.22, 1);
     }
-    if (rig.tints.angryTint && rig.tints.angryTintMat) {
-      rig.tints.angryTint.visible = true;
-      rig.tints.angryTintMat.color.setHex(0xef4444);
-      rig.tints.angryTintMat.opacity = (0.38 + Math.sin(elapsed * 8) * 0.1) * mix;
-    }
-    return;
-  }
-
-  if (id === 'smirk') {
-    for (let i = 0; i < rig.eyes.length; i++) {
-      const e = rig.eyes[i];
-      e.pill.visible = false;
-      e.sclera.visible = true;
-      e.sclera.scale.set(1.04, 0.96, 1);
-      e.pupil.visible = true;
-      e.pupil.position.set(0.0075 * mix, -0.004, 0.007);
-      e.pupil.scale.set(0.84, 0.84, 1);
-      e.lidTop.visible = true;
-      e.lidTop.position.set(0, 0.036 - 0.025 * mix, 0.0115);
-    }
-    for (let i = 0; i < rig.brows.length; i++) {
-      const b = rig.brows[i];
-      b.pivot.visible = true;
-      if (b.side > 0) {
-        b.mesh.position.set(0, 0.015 * mix, 0);
-        b.mesh.rotation.set(0, 0, 0.1 * mix);
-      } else {
-        b.mesh.position.set(0, -0.003 * mix, 0);
-        b.mesh.rotation.set(0, 0, -0.08 * mix);
-      }
-    }
-    if (rig.mouth) {
-      rig.mouth.smile.visible = false;
-      rig.mouth.smirk.visible = true;
+    if (rig.drops.tearWaveL && rig.drops.tearWaveR && rig.drops.tearWaveMat) {
+      const pulse = 1.06 + Math.sin(elapsed * 11) * 0.1;
+      const stretchY = 1 + Math.sin(elapsed * 7.5) * 0.14;
+      rig.drops.tearWaveL.visible = true;
+      rig.drops.tearWaveR.visible = true;
+      rig.drops.tearWaveL.scale.set(pulse, stretchY, 1);
+      rig.drops.tearWaveR.scale.set(pulse, stretchY, 1);
+      rig.drops.tearWaveMat.opacity = (0.82 + Math.sin(elapsed * 9.5) * 0.14) * mix;
     }
     return;
   }
 
-  if (id === 'shock') {
+  if (id === 'stare') {
     for (let i = 0; i < rig.eyes.length; i++) {
       const e = rig.eyes[i];
       e.group.scale.set(1, 1, 1);
       e.pill.visible = false;
       e.sclera.visible = true;
-      e.sclera.scale.set(1 + 0.2 * mix, 1 + 0.24 * mix, 1);
+      e.sclera.scale.set(1.18, 1.18, 1);
       e.pupil.visible = true;
       e.pupil.position.set(0, 0, 0.0075);
-      e.pupil.scale.set(0.46, 0.44, 1);
+      e.pupil.scale.set(0.9, 0.9, 1);
     }
     for (let i = 0; i < rig.brows.length; i++) {
       const b = rig.brows[i];
       b.pivot.visible = true;
-      b.mesh.position.set(0, 0.022 * mix, 0);
-      b.mesh.rotation.set(0, 0, -b.side * 0.12 * mix);
+      b.mesh.position.set(-b.side * 0.006 * mix, -0.01 * mix, 0.003);
+      b.mesh.rotation.set(0, 0, b.side * 0.52 * mix);
+      b.mesh.scale.set(1.22, 1.32, 1);
     }
-    if (rig.mouth && rig.mouth.shock) {
+    if (rig.mouth) {
       rig.mouth.smile.visible = false;
-      rig.mouth.shock.visible = true;
-      const tremble = 0.96 + Math.abs(Math.sin(elapsed * 18)) * 0.1;
-      rig.mouth.shock.scale.set(0.9 + 0.14 * mix, mix * tremble * 1.12, 1);
+      rig.mouth.flat.visible = true;
+      rig.mouth.flat.scale.set(0.95, 1, 1);
     }
     return;
   }
 
-  if (id === 'joy') {
+  if (id === 'shock') {
+    // offset sclera+pupil along eye local +Z so popped eyes clear glasses/monocle
+    const burst = Math.exp(-elapsed * 5.2) * 0.038 + Math.sin(elapsed * 20) * 0.004;
+    const popZ = (0.056 + burst) * mix;
     for (let i = 0; i < rig.eyes.length; i++) {
       const e = rig.eyes[i];
+      e.group.scale.set(1, 1, 1);
       e.pill.visible = false;
       e.sclera.visible = true;
-      e.sclera.scale.set(1.08, 1.06, 1);
+      e.sclera.position.set(0, 0, popZ);
+      e.sclera.scale.set(1 + 0.22 * mix, 1 + 0.26 * mix, 1);
       e.pupil.visible = true;
-      e.pupil.position.set(0, -0.001, 0.007);
-      e.pupil.scale.set(1.12, 1.12, 1);
-      if (e.glint) e.glint.visible = true;
-      if (e.joyTear) e.joyTear.visible = true;
-    }
-    if (rig.drops.joyTearMat) {
-      rig.drops.joyTearMat.opacity = (0.72 + Math.sin(elapsed * 5) * 0.16) * mix;
+      e.pupil.position.set(0, 0, popZ + 0.0085);
+      e.pupil.scale.set(0.36, 0.36, 1);
     }
     for (let i = 0; i < rig.brows.length; i++) {
       const b = rig.brows[i];
       b.pivot.visible = true;
-      b.mesh.position.set(0, 0.011 * mix, 0);
-      b.mesh.rotation.set(0, 0, -b.side * 0.18 * mix);
-    }
-    if (rig.mouth) {
-      rig.mouth.smile.visible = true;
-    }
-    return;
-  }
-
-  if (id === 'confused') {
-    for (let i = 0; i < rig.eyes.length; i++) {
-      const e = rig.eyes[i];
-      e.pill.visible = false;
-      e.sclera.visible = true;
-      e.sclera.scale.set(e.side > 0 ? 1.08 : 0.96, e.side > 0 ? 1.06 : 0.88, 1);
-      e.pupil.visible = true;
-      e.pupil.position.set(e.side > 0 ? 0.003 : -0.002, e.side > 0 ? 0.002 : -0.003, 0.007);
-      e.pupil.scale.set(0.84, 0.84, 1);
-      if (e.side < 0) {
-        e.lidTop.visible = true;
-        e.lidTop.position.set(0, 0.035 - 0.025 * mix, 0.0115);
-        e.lidTop.rotation.z = -0.14 * mix;
-      }
-    }
-    for (let i = 0; i < rig.brows.length; i++) {
-      const b = rig.brows[i];
-      b.pivot.visible = true;
-      if (b.side > 0) {
-        b.mesh.position.set(0, 0.018 * mix, 0);
-        b.mesh.rotation.set(0, 0, -0.08 * mix);
-      } else {
-        b.mesh.position.set(0, -0.006 * mix, 0);
-        b.mesh.rotation.set(0, 0, -0.28 * mix);
-      }
+      b.mesh.position.set(0, 0.028 * mix, 0);
+      b.mesh.rotation.set(0, 0, -b.side * 0.14 * mix);
     }
     if (rig.mouth) {
       rig.mouth.smile.visible = false;
-      rig.mouth.wavy.visible = true;
-      rig.mouth.wavy.scale.set(1, 0.95 + Math.sin(elapsed * 4) * 0.08, 1);
+      rig.mouth.flat.visible = true;
+      rig.mouth.flat.scale.set(1.06, 0.9, 1);
     }
     return;
   }
@@ -277,33 +267,40 @@ export function applyFaceEmote(rig, id, elapsed, mix) {
     for (let i = 0; i < rig.eyes.length; i++) {
       const e = rig.eyes[i];
       e.pill.visible = false;
-      if (e.side > 0) {
-        e.arc.visible = true;
-        e.arc.rotation.z = Math.PI * 0.075;
-        e.arc.scale.set(1.12, 1.04, 1);
-      } else {
-        e.sclera.visible = true;
-        e.sclera.scale.set(1.06, 0.98, 1);
-        e.pupil.visible = true;
-        e.pupil.position.set(-0.002, -0.002, 0.007);
-        e.pupil.scale.set(0.88, 0.88, 1);
-        e.lidTop.visible = true;
-        e.lidTop.position.set(0, 0.036 - 0.016 * mix, 0.0115);
-      }
+      e.arc.visible = true;
+      e.arc.rotation.z = Math.PI * 0.075 - e.side * 0.28 * mix;
+      e.arc.scale.set(1.16, 1.08, 1);
     }
     for (let i = 0; i < rig.brows.length; i++) {
       const b = rig.brows[i];
       b.pivot.visible = true;
       b.mesh.position.set(0, 0.012 * mix, 0);
-      b.mesh.rotation.set(0, 0, -b.side * 0.1 * mix);
+      b.mesh.rotation.set(0, 0, -b.side * 0.14 * mix);
     }
     if (rig.mouth && rig.mouth.tongue) {
       rig.mouth.smile.visible = false;
       rig.mouth.tongue.visible = true;
-      rig.mouth.tongue.scale.set(0.88 + 0.12 * mix, 0.88 + 0.12 * mix, 1);
+      rig.mouth.tongue.scale.set(0.96 + 0.14 * mix, 0.96 + 0.14 * mix, 1);
       if (rig.mouth.tongueMesh) {
-        rig.mouth.tongueMesh.rotation.z = Math.sin(elapsed * 16) * 0.24 * mix;
-        rig.mouth.tongueMesh.rotation.x = Math.sin(elapsed * 22) * 0.12 * mix;
+        rig.mouth.tongueMesh.rotation.z = Math.sin(elapsed * 24) * 0.18 * mix;
+        rig.mouth.tongueMesh.rotation.x = Math.sin(elapsed * 32) * 0.28 * mix;
+      }
+      const drops = rig.drops.spitDrops;
+      if (drops && rig.drops.spitDropMat) {
+        for (let i = 0; i < drops.length; i++) {
+          const d = drops[i];
+          const phase = (elapsed * 2.8 + i / drops.length) % 1;
+          const [dx, dy] = SPIT_DIRS[i % SPIT_DIRS.length];
+          const sz = 0.0095 * (0.55 + Math.sin(phase * Math.PI) * 0.65) * mix;
+          d.visible = true;
+          d.position.set(
+            dx * phase,
+            dy * phase + phase * (0.008 - phase * 0.026),
+            0.12 + phase * 0.14
+          );
+          d.scale.set(sz, sz, sz * 1.45);
+        }
+        rig.drops.spitDropMat.opacity = 0.88 * mix;
       }
     }
     return;
@@ -316,7 +313,7 @@ export function applyFaceEmote(rig, id, elapsed, mix) {
       e.sclera.visible = true;
       e.sclera.scale.set(1.06, 0.94, 1);
       e.pupil.visible = true;
-      e.pupil.position.set(0, -0.002, 0.0075);
+      e.pupil.position.set(Math.sin(elapsed * 1.6) * 0.006 * mix, -0.002, 0.0075);
       e.pupil.scale.set(0.76, 0.78, 1);
       e.lidTop.visible = true;
       e.lidTop.position.set(0, 0.033 - 0.025 * mix, 0.0115);
@@ -332,97 +329,6 @@ export function applyFaceEmote(rig, id, elapsed, mix) {
     if (rig.mouth) {
       rig.mouth.smile.visible = false;
       rig.mouth.smirk.visible = true;
-    }
-    if (rig.tints.angryTint && rig.tints.angryTintMat) {
-      rig.tints.angryTint.visible = true;
-      rig.tints.angryTintMat.color.setHex(0x9333ea);
-      rig.tints.angryTintMat.opacity = (0.34 + Math.sin(elapsed * 5) * 0.12) * mix;
-    }
-    if (rig.extras?.devilHornL && rig.extras?.devilHornR) {
-      const hs = 0.25 + 0.75 * mix;
-      rig.extras.devilHornL.visible = true;
-      rig.extras.devilHornR.visible = true;
-      rig.extras.devilHornL.scale.setScalar(hs);
-      rig.extras.devilHornR.scale.setScalar(hs);
-    }
-    return;
-  }
-
-  if (id === 'laugh') {
-    for (let i = 0; i < rig.eyes.length; i++) {
-      const e = rig.eyes[i];
-      e.group.scale.set(1, 1, 1);
-      e.pill.visible = false;
-      e.arc.visible = true;
-      e.arc.rotation.z = Math.PI * 0.075;
-      e.arc.scale.set(1.12, 1.05, 1);
-    }
-    for (let i = 0; i < rig.brows.length; i++) {
-      const b = rig.brows[i];
-      b.pivot.visible = true;
-      b.mesh.position.set(0, 0.011 * mix, 0);
-      b.mesh.rotation.set(0, 0, -b.side * 0.14 * mix);
-    }
-    if (rig.mouth) {
-      rig.mouth.smile.visible = false;
-      rig.mouth.laugh.visible = true;
-      const bounce = 0.92 + Math.abs(Math.sin(elapsed * 12)) * 0.14;
-      rig.mouth.laugh.scale.set(0.85 + 0.15 * mix, mix * bounce, 1);
-    }
-    if (rig.drops.laughDropL && rig.drops.laughDropR) {
-      const loop = (elapsed * 1.4) % 1;
-      const ts = (0.65 + Math.sin(loop * Math.PI) * 0.25) * mix;
-      const dropZ = rig.hidesEyes ? 0.228 : 0.184;
-      rig.drops.laughDropL.visible = true;
-      rig.drops.laughDropR.visible = true;
-      rig.drops.laughDropL.position.set(0.112 + loop * 0.024, -0.006 - loop * 0.038, dropZ);
-      rig.drops.laughDropR.position.set(-0.112 - loop * 0.024, -0.006 - loop * 0.038, dropZ);
-      rig.drops.laughDropL.scale.setScalar(ts);
-      rig.drops.laughDropR.scale.setScalar(ts);
-      rig.drops.laughDropMat.opacity = (1 - loop * 0.55) * mix;
-    }
-    return;
-  }
-
-  if (id === 'cry') {
-    for (let i = 0; i < rig.eyes.length; i++) {
-      const e = rig.eyes[i];
-      e.pill.visible = false;
-      e.arc.visible = true;
-      e.arc.rotation.z = Math.PI * 1.075;
-      e.arc.scale.set(1.14, 1.02, 1);
-    }
-    for (let i = 0; i < rig.brows.length; i++) {
-      const b = rig.brows[i];
-      b.pivot.visible = true;
-      b.mesh.position.set(0, 0.01 * mix, 0);
-      b.mesh.rotation.set(0, 0, -b.side * 0.34 * mix);
-    }
-    if (rig.mouth) {
-      rig.mouth.smile.visible = false;
-      rig.mouth.frown.visible = true;
-      rig.mouth.frown.scale.set(1.08, 0.94 + Math.abs(Math.sin(elapsed * 9)) * 0.18, 1);
-    }
-    if (rig.drops.tearWaveL && rig.drops.tearWaveR && rig.drops.tearWaveMat) {
-      const pulse = 0.96 + Math.sin(elapsed * 10) * 0.06;
-      const stretchY = 0.92 + Math.sin(elapsed * 6.5) * 0.1;
-      rig.drops.tearWaveL.visible = true;
-      rig.drops.tearWaveR.visible = true;
-      rig.drops.tearWaveL.scale.set(pulse, stretchY, 1);
-      rig.drops.tearWaveR.scale.set(pulse, stretchY, 1);
-      rig.drops.tearWaveMat.opacity = (0.68 + Math.sin(elapsed * 9) * 0.12) * mix;
-    }
-    if (rig.drops.laughDropL && rig.drops.laughDropR) {
-      const loop = (elapsed * 1.6) % 1;
-      const ts = (0.68 + Math.sin(loop * Math.PI) * 0.24) * mix;
-      const dropZ = rig.hidesEyes ? 0.228 : 0.184;
-      rig.drops.laughDropL.visible = true;
-      rig.drops.laughDropR.visible = true;
-      rig.drops.laughDropL.position.set(0.088 + Math.sin(loop * Math.PI) * 0.014, -0.02 - loop * 0.072, dropZ);
-      rig.drops.laughDropR.position.set(-0.088 - Math.sin(loop * Math.PI) * 0.014, -0.02 - loop * 0.072, dropZ);
-      rig.drops.laughDropL.scale.setScalar(ts);
-      rig.drops.laughDropR.scale.setScalar(ts);
-      rig.drops.laughDropMat.opacity = (1 - loop * 0.5) * mix;
     }
   }
 }
@@ -459,41 +365,29 @@ export function createEmoteSystem() {
         }
 
         applyFaceEmote(av.faceRig, av.emoteId, elapsed, mix);
-        av.emoteLockGaze = false;
+        av.emoteLockGaze = av.emoteId === 'stare';
 
         if (av.emoteId === 'laugh') {
           av.emoteHeadYaw = 0;
-          av.emoteHeadPitch = -Math.abs(Math.sin(elapsed * 12)) * 0.12 * mix;
-          av.emoteHeadRoll = Math.sin(elapsed * 6) * 0.08 * mix;
-        } else if (av.emoteId === 'smirk') {
-          av.emoteHeadYaw = Math.sin(elapsed * 2.2) * 0.08 * mix;
-          av.emoteHeadPitch = -0.03 * mix;
-          av.emoteHeadRoll = 0.14 * mix;
-        } else if (av.emoteId === 'shock') {
-          const jolt = Math.exp(-elapsed * 4.5) * 0.14;
-          av.emoteHeadYaw = Math.sin(elapsed * 22) * 0.025 * mix;
-          av.emoteHeadPitch = -(0.1 + jolt) * mix;
-          av.emoteHeadRoll = Math.sin(elapsed * 18) * 0.02 * mix;
+          av.emoteHeadPitch = -Math.abs(Math.sin(elapsed * 12)) * 0.16 * mix;
+          av.emoteHeadRoll = Math.sin(elapsed * 6) * 0.12 * mix;
         } else if (av.emoteId === 'cry') {
-          av.emoteHeadYaw = Math.sin(elapsed * 14) * 0.04 * mix;
-          av.emoteHeadPitch = (0.12 + Math.abs(Math.sin(elapsed * 8)) * 0.05) * mix;
-          av.emoteHeadRoll = Math.sin(elapsed * 5.2) * 0.08 * mix;
-        } else if (av.emoteId === 'joy') {
-          av.emoteHeadYaw = Math.sin(elapsed * 2.6) * 0.04 * mix;
-          av.emoteHeadPitch = (-0.04 + Math.sin(elapsed * 3.8) * 0.03) * mix;
-          av.emoteHeadRoll = Math.sin(elapsed * 2.6) * 0.08 * mix;
-        } else if (av.emoteId === 'confused') {
-          av.emoteHeadYaw = Math.sin(elapsed * 2.4) * 0.07 * mix;
-          av.emoteHeadPitch = 0.03 * mix;
-          av.emoteHeadRoll = Math.sin(elapsed * 1.9) * 0.18 * mix;
-        } else if (av.emoteId === 'angry') {
-          av.emoteHeadYaw = Math.sin(elapsed * 22) * 0.14 * mix;
-          av.emoteHeadPitch = 0.1 * mix;
-          av.emoteHeadRoll = Math.sin(elapsed * 11) * 0.07 * mix;
+          av.emoteHeadYaw = Math.sin(elapsed * 15) * 0.055 * mix;
+          av.emoteHeadPitch = (0.14 + Math.abs(Math.sin(elapsed * 8.5)) * 0.06) * mix;
+          av.emoteHeadRoll = Math.sin(elapsed * 5.5) * 0.1 * mix;
+        } else if (av.emoteId === 'stare') {
+          av.emoteHeadYaw = 0;
+          av.emoteHeadPitch = 0.04 * mix;
+          av.emoteHeadRoll = 0;
+        } else if (av.emoteId === 'shock') {
+          const jolt = Math.exp(-elapsed * 4.5) * 0.18;
+          av.emoteHeadYaw = Math.sin(elapsed * 24) * 0.03 * mix;
+          av.emoteHeadPitch = -(0.12 + jolt) * mix;
+          av.emoteHeadRoll = Math.sin(elapsed * 20) * 0.025 * mix;
         } else if (av.emoteId === 'tongue') {
-          av.emoteHeadYaw = Math.sin(elapsed * 4.5) * 0.07 * mix;
-          av.emoteHeadPitch = Math.sin(elapsed * 9) * 0.05 * mix;
-          av.emoteHeadRoll = Math.sin(elapsed * 4.5) * 0.12 * mix;
+          av.emoteHeadYaw = Math.sin(elapsed * 5) * 0.08 * mix;
+          av.emoteHeadPitch = Math.sin(elapsed * 11) * 0.06 * mix;
+          av.emoteHeadRoll = Math.sin(elapsed * 5) * 0.13 * mix;
         } else if (av.emoteId === 'devil') {
           av.emoteHeadYaw = Math.sin(elapsed * 2.8) * 0.09 * mix;
           av.emoteHeadPitch = (0.09 + Math.sin(elapsed * 5.6) * 0.04) * mix;

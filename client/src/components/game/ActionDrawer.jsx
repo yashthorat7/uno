@@ -90,8 +90,8 @@ export function ActionDrawer({
           <div
             className={`absolute bottom-0 right-0 ${
               showStickers
-                ? 'w-[144px] h-[314px] flex flex-col justify-between mland:w-[272px] mland:h-[172px] mland:grid mland:grid-cols-[132px_1fr] mland:grid-rows-[1fr_36px] mland:items-center'
-                : 'w-[144px] h-[144px] flex flex-col justify-between'
+                ? 'w-[144px] h-[282px] flex flex-col justify-between mland:w-[272px] mland:h-[172px] mland:grid mland:grid-cols-[132px_1fr] mland:grid-rows-[1fr_36px] mland:items-center'
+                : 'w-[144px] h-[112px] flex flex-col justify-between'
             }`}
           >
             <div

@@ -261,13 +261,13 @@ function makeShockMouthGeo() {
 
 function makeTongueOutGeo() {
   const pts = [
-    [0, 0.002, 0.002],
-    [0, -0.008, 0.018],
-    [0, -0.024, 0.026],
-    [0, -0.042, 0.022]
+    [0, 0, 0],
+    [0, 0.001, 0.048],
+    [0, 0.001, 0.096],
+    [0, 0, 0.145]
   ];
-  const geo = makeTube({ pts, rStart: 0.018, rEnd: 0.016, steps: 8, radial: 10 });
-  geo.scale(1.12, 1, 0.62);
+  const geo = makeTube({ pts, rStart: 0.022, rEnd: 0.019, steps: 8, radial: 10 });
+  geo.scale(1.26, 0.56, 1);
   geo.computeVertexNormals();
   return geo;
 }
@@ -282,15 +282,15 @@ function makeTearWaveGeo(side) {
 
   for (let v = 0; v <= segsV; v++) {
     const tv = v / segsV;
-    const y = THREE.MathUtils.lerp(-0.006, -0.145, tv);
-    const wave = Math.sin(tv * Math.PI * 4) * 0.014;
-    const halfSpan = THREE.MathUtils.lerp(0.068, 0.095, tv);
+    const y = THREE.MathUtils.lerp(-0.004, -0.165, tv);
+    const wave = Math.sin(tv * Math.PI * 4.5) * 0.02;
+    const halfSpan = THREE.MathUtils.lerp(0.088, 0.132, tv);
     const thC = side * (0.34 + tv * 0.05) + side * wave;
     for (let u = 0; u <= segsU; u++) {
       const tu = u / segsU;
       const th = thC + (tu - 0.5) * 2 * halfSpan;
       const f = getHeadSurfaceFrame(y, th);
-      const lift = 0.009 + Math.sin(tv * Math.PI * 6 + tu * Math.PI) * 0.0025;
+      const lift = 0.014 + Math.sin(tv * Math.PI * 6 + tu * Math.PI) * 0.004;
       const p = f.pos.addScaledVector(f.normal, lift);
       pos.push(p.x, p.y, p.z);
       uv.push(tu, tv);
